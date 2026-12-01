@@ -292,4 +292,44 @@ void VCAudioTriggers_Test::saveLoadEmptyDMXBar()
     QCOMPARE(barInfo(triggers2, 2).value("type").toInt(), int(VCAudioTriggers::FunctionBar));
 }
 
+void VCAudioTriggers_Test::envelope()
+{
+    VCAudioTriggers triggers(m_env->doc(), m_env->vc());
+    triggers.setBarsNumber(5);
+
+    // defaults: nothing written, like QLC+ 4
+    QByteArray plain = vcSaveXML(&triggers);
+    QVERIFY(!plain.contains("Gain="));
+    QCOMPARE(barInfo(triggers, 1).value("gain").toInt(), 100);
+
+    triggers.setSelectedBar(1);
+    triggers.setBarType(VCAudioTriggers::FunctionBar);
+    triggers.setBarEnvelope(150, 20, 300);
+    triggers.setSelectedBar(0);
+    triggers.setBarEnvelope(9999, -5, 400);    // clamped
+
+    QVariantMap info = barInfo(triggers, 1);
+    QCOMPARE(info.value("gain").toInt(), 150);
+    QCOMPARE(info.value("attack").toInt(), 20);
+    QCOMPARE(info.value("release").toInt(), 300);
+    QCOMPARE(barInfo(triggers, 0).value("gain").toInt(), 400);
+    QCOMPARE(barInfo(triggers, 0).value("attack").toInt(), 0);
+
+    QByteArray data = vcSaveXML(&triggers);
+    QVERIFY(data.contains("Gain=\"150\""));
+    VCXMLReader xml(data);
+    VCAudioTriggers triggers2(m_env->doc(), m_env->vc());
+    QVERIFY(triggers2.loadXML(xml.reader()));
+    info = barInfo(triggers2, 1);
+    QCOMPARE(info.value("gain").toInt(), 150);
+    QCOMPARE(info.value("attack").toInt(), 20);
+    QCOMPARE(info.value("release").toInt(), 300);
+    QCOMPARE(barInfo(triggers2, 2).value("gain").toInt(), 100);   // untouched bar
+
+    // out of range selection does nothing
+    triggers2.setSelectedBar(99);
+    triggers2.setBarEnvelope(200, 0, 0);
+    QCOMPARE(barInfo(triggers2, 1).value("gain").toInt(), 150);
+}
+
 QTEST_MAIN(VCAudioTriggers_Test)

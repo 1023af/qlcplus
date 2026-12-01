@@ -40,3 +40,9 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 | 11 | Protocolos: RDM, melhorias Art-Net/sACN (passthrough 1419), Enttec Pro MK2 input (2264) |
 | 12 | API remota documentada (REST/WebSocket JSON) e Web UI moderna |
 | 13 | Empacotamento e lançamento: build nativo Windows (MSYS2/llvm-mingw), .deb para Mint, CI e documentação de utilizador |
+
+## QLC+ 5 (qmlui) — paridade com o QLC+ 4
+- Envelope de áudio (ganho/ataque/release) nas barras do Audio Triggers (botão de onda nas propriedades).
+- Autosave com versões: cópia antes de cada gravação, snapshot a cada 5 min, menu Ficheiro → "Previous versions...".
+- Recuperação: ao abrir um projeto com autosave mais recente aparece a pergunta para recuperar.
+- /live (DJ, Teatro, Palco, Guião, Testes, Ferramentas) já é comum aos dois.

@@ -26,6 +26,9 @@
 
 #define KXMLQLCVCAudioTriggers QStringLiteral("AudioTriggers")
 
+#include <QElapsedTimer>
+#include "audioenvelope.h"
+
 class AudioCapture;
 class VirtualConsole;
 
@@ -152,6 +155,14 @@ public:
         /** Trigger state for beat-based widget actions */
         bool m_tapped = false;
         int m_skippedBeats = 0;
+
+        /** Sound-to-light smoothing (gain, attack, release), shared with
+         *  the QLC+ 4 Audio Triggers and saved with the same XML attributes */
+        AudioEnvelope m_envelope;
+
+        /** Band level after the built-in smoothing, before the envelope
+         *  (kept apart so the gain is never fed back into the smoothing) */
+        double m_smoothed = 0.0;
     };
 
     Q_INVOKABLE void selectBarForEditing(int index);
@@ -159,6 +170,8 @@ public:
 
     Q_INVOKABLE void setBarType(BarType type);
     Q_INVOKABLE void setBarThresholds(uchar minThr, uchar maxThr);
+    /** Gain (%), attack and release (ms) of the selected bar */
+    Q_INVOKABLE void setBarEnvelope(int gain, int attack, int release);
     Q_INVOKABLE void setBarFunction(quint32 functionId);
     Q_INVOKABLE void setBarWidget(quint32 widgetId);
     void setBarDmxChannels(QList<SceneValue>list);
@@ -181,6 +194,9 @@ private:
 private:
     // first bar is always volume
     QVector <AudioBar> m_spectrumBars;
+
+    /** Time between spectrum updates, for the bars' attack/release */
+    QElapsedTimer m_spectrumTimer;
 
     /** Index of the bar currently being edited.
      *  This is needed to simplify the widget editing */

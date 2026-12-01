@@ -85,6 +85,69 @@ Rectangle
             }
     }
 
+    CustomPopupDialog
+    {
+        id: envelopePopup
+        width: mainView.width / 3
+        title: qsTr("Sound-to-light smoothing")
+
+        property alias eGain: gainSpin.value
+        property alias eAttack: attackSpin.value
+        property alias eRelease: releaseSpin.value
+
+        onAccepted: widgetRef.setBarEnvelope(eGain, eAttack, eRelease)
+
+        contentItem:
+            GridLayout
+            {
+                width: parent.width
+                columns: 2
+                columnSpacing: 5
+
+                RobotoText { label: qsTr("Gain") }
+                CustomSpinBox
+                {
+                    id: gainSpin
+                    Layout.fillWidth: true
+                    suffix: "%"
+                    from: 10
+                    to: 400
+                    stepSize: 10
+                }
+
+                RobotoText { label: qsTr("Attack") }
+                CustomSpinBox
+                {
+                    id: attackSpin
+                    Layout.fillWidth: true
+                    suffix: " ms"
+                    from: 0
+                    to: 5000
+                    stepSize: 10
+                }
+
+                RobotoText { label: qsTr("Release") }
+                CustomSpinBox
+                {
+                    id: releaseSpin
+                    Layout.fillWidth: true
+                    suffix: " ms"
+                    from: 0
+                    to: 5000
+                    stepSize: 10
+                }
+
+                RobotoText
+                {
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    wrapText: true
+                    fontSize: UISettings.textSizeDefault * 0.8
+                    label: qsTr("Gain makes quiet sounds reach full level. Attack/Release smooth the rise and fall: 200-500 ms of release removes flicker.")
+                }
+            }
+    }
+
     Column
     {
         id: audioTriggerPropsColumn
@@ -256,6 +319,26 @@ Rectangle
                                             barsList.currentChecked = null
                                             barsList.currentType = VCAudioTriggers.None
                                         }
+                                    }
+                                }
+
+                                IconButton
+                                {
+                                    visible: modelData.type !== VCAudioTriggers.None
+                                    width: height
+                                    height: gridItemsHeight
+                                    faSource: FontAwesome.fa_wave_square
+                                    tooltip: qsTr("Gain") + " " + modelData.gain + "% · " +
+                                             qsTr("Attack") + " " + modelData.attack + " ms · " +
+                                             qsTr("Release") + " " + modelData.release + " ms"
+                                    checked: modelData.gain !== 100 || modelData.attack !== 0 || modelData.release !== 0
+                                    onClicked:
+                                    {
+                                        widgetRef.selectedBar = modelData.index
+                                        envelopePopup.eGain = modelData.gain
+                                        envelopePopup.eAttack = modelData.attack
+                                        envelopePopup.eRelease = modelData.release
+                                        envelopePopup.open()
                                     }
                                 }
 

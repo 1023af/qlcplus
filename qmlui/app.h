@@ -364,6 +364,33 @@ public:
     /** Load the workspace with the given $fileName */
     Q_INVOKABLE bool loadWorkspace(const QString& fileName);
 
+    /*********************************************************************
+     * Autosave recovery and previous versions (QLC+ Ultimate)
+     *********************************************************************/
+    /** If the autosave of @a fileName is newer than the file (QLC+ was
+     *  closed without saving or crashed) return its time, else "" */
+    Q_INVOKABLE QString recoverableAutosaveTime(const QString& fileName) const;
+
+    /** Open the autosave of @a fileName: Save still writes to @a fileName */
+    Q_INVOKABLE bool loadWorkspaceRecovered(const QString& fileName);
+
+    /** Previous versions of the open project, newest first:
+     *  [{ path, time, kind }] (kind: "autosave", "manual", "auto") */
+    Q_INVOKABLE QVariantList projectVersions() const;
+
+    /** Replace the open project with @a versionFile. What is open now is
+     *  kept as a version first; the next Save restores the version */
+    Q_INVOKABLE bool openProjectVersion(const QString& versionFile);
+
+    /** Folder holding the versions of the open project */
+    Q_INVOKABLE QString versionsFolder() const;
+
+private:
+    /** Load @a readFrom but present it as project @a projectName */
+    bool loadWorkspaceAs(const QString& readFrom, const QString& projectName, bool markModified);
+
+public:
+
     /** Save the current workspace with the given $fileName */
     Q_INVOKABLE bool saveWorkspace(const QString& fileName);
 

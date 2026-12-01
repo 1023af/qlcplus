@@ -48,6 +48,9 @@
 #define KXMLQLCSpectrumBar          QStringLiteral("SpectrumBar") // LEGACY
 
 #define KXMLQLCAudioBarIndex        QStringLiteral("Index")
+#define KXMLQLCAudioBarGain         QStringLiteral("Gain")
+#define KXMLQLCAudioBarAttack       QStringLiteral("Attack")
+#define KXMLQLCAudioBarRelease      QStringLiteral("Release")
 #define KXMLQLCAudioBarName         QStringLiteral("Name")
 #define KXMLQLCAudioBarType         QStringLiteral("Type")
 #define KXMLQLCAudioBarDMXChannels  QStringLiteral("DMXChannels")
@@ -409,6 +412,9 @@ QVariantList VCAudioTriggers::barsInfo() const
             barMap.insert("intVal", 0);
         }
 
+        barMap.insert("gain", bar.m_envelope.gain());
+        barMap.insert("attack", bar.m_envelope.attack());
+        barMap.insert("release", bar.m_envelope.release());
         barMap.insert("minThreshold", qRound(SCALE(float(bar.m_minThreshold), 0.0, 255.0, 0.0, 100.0)));
         barMap.insert("maxThreshold", qRound(SCALE(float(bar.m_maxThreshold), 0.0, 255.0, 0.0, 100.0)));
 
@@ -451,6 +457,18 @@ void VCAudioTriggers::setBarThresholds(uchar minThr, uchar maxThr)
     AudioBar &bar = m_spectrumBars[m_selectedBar];
     bar.m_minThreshold = SCALE(float(minThr), 0.0, 100.0, 0.0, 255.0);
     bar.m_maxThreshold = SCALE(float(maxThr), 0.0, 100.0, 0.0, 255.0);
+    emit barsInfoChanged();
+}
+
+void VCAudioTriggers::setBarEnvelope(int gain, int attack, int release)
+{
+    if (m_selectedBar < 0 || m_selectedBar >= m_spectrumBars.count())
+        return;
+
+    AudioEnvelope &env = m_spectrumBars[m_selectedBar].m_envelope;
+    env.setGain(gain);
+    env.setAttack(attack);
+    env.setRelease(release);
     emit barsInfoChanged();
 }
 
@@ -618,8 +636,14 @@ void VCAudioTriggers::slotSpectrumDataChanged(double *spectrumBands,
     static constexpr double kPowerMax = 32767.0; // 0x7FFF
     const int vol255 = qBound(0, int((double(power) * 255.0 / kPowerMax) + 0.5), 255);
 
-    m_spectrumBars[0].m_value = uchar(vol255);
-    m_audioLevels.append(vol255);
+    qint64 elapsed = 0;
+    if (m_spectrumTimer.isValid())
+        elapsed = m_spectrumTimer.restart();
+    else
+        m_spectrumTimer.start();
+
+    m_spectrumBars[0].m_value = m_spectrumBars[0].m_envelope.process(uchar(vol255), elapsed);
+    m_audioLevels.append(int(m_spectrumBars[0].m_value));
 
     // Optional perceptual shaping. 1.0 = linear.
     static constexpr double kGamma = 1.0;
@@ -636,13 +660,14 @@ void VCAudioTriggers::slotSpectrumDataChanged(double *spectrumBands,
         if (kGamma != 1.0)
             v = qPow(v, kGamma);
 
-        const double old01 = m_spectrumBars[i + 1].m_value / 255.0;
-        v = kAlpha * v + (1.0 - kAlpha) * old01;
+        AudioBar &band = m_spectrumBars[i + 1];
+        v = kAlpha * v + (1.0 - kAlpha) * band.m_smoothed;
+        band.m_smoothed = v;
         const int bandValue = qBound(0, int(v * 255.0 + 0.5), 255);
 
         // Store in bars (for DMX) and in UI list (index aligned: +1 for volume)
-        m_spectrumBars[i + 1].m_value = uchar(bandValue);
-        m_audioLevels.append(bandValue);
+        band.m_value = band.m_envelope.process(uchar(bandValue), elapsed);
+        m_audioLevels.append(int(band.m_value));
     }
 
     for (int i = 0; i < m_spectrumBars.count(); i++)
@@ -956,6 +981,12 @@ bool VCAudioTriggers::loadBarXML(QXmlStreamReader &root)
     bar.m_minThreshold = attrs.value(KXMLQLCAudioBarMinThreshold).toString().toInt();
     bar.m_maxThreshold = attrs.value(KXMLQLCAudioBarMaxThreshold).toString().toInt();
     bar.m_divisor = qMax(1, attrs.value(KXMLQLCAudioBarDivisor).toString().toInt());
+    if (attrs.hasAttribute(KXMLQLCAudioBarGain))
+        bar.m_envelope.setGain(attrs.value(KXMLQLCAudioBarGain).toString().toInt());
+    if (attrs.hasAttribute(KXMLQLCAudioBarAttack))
+        bar.m_envelope.setAttack(attrs.value(KXMLQLCAudioBarAttack).toString().toInt());
+    if (attrs.hasAttribute(KXMLQLCAudioBarRelease))
+        bar.m_envelope.setRelease(attrs.value(KXMLQLCAudioBarRelease).toString().toInt());
 
     switch (bar.m_type)
     {
@@ -1039,6 +1070,13 @@ bool VCAudioTriggers::saveBarXML(QXmlStreamWriter *doc, int index) const
     doc->writeAttribute(KXMLQLCAudioBarMaxThreshold, QString::number(bar.m_maxThreshold));
     doc->writeAttribute(KXMLQLCAudioBarDivisor, QString::number(bar.m_divisor));
     doc->writeAttribute(KXMLQLCAudioBarIndex, QString::number(index));
+    // only written when used, so untouched projects stay identical
+    if (bar.m_envelope.isDefault() == false)
+    {
+        doc->writeAttribute(KXMLQLCAudioBarGain, QString::number(bar.m_envelope.gain()));
+        doc->writeAttribute(KXMLQLCAudioBarAttack, QString::number(bar.m_envelope.attack()));
+        doc->writeAttribute(KXMLQLCAudioBarRelease, QString::number(bar.m_envelope.release()));
+    }
 
     if (bar.m_type == VCAudioTriggers::BarType::DMXBar && bar.m_dmxChannels.count() > 0)
     {

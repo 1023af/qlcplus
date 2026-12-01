@@ -103,8 +103,25 @@ Popup
         }
         else
         {
-            qlcplus.loadWorkspace(path)
+            openProject(path)
         }
+    }
+
+    /* Open a project, offering the autosave when it is newer than the file
+       (QLC+ was closed without saving or crashed) */
+    function openProject(path)
+    {
+        var when = qlcplus.recoverableAutosaveTime(path)
+        if (when !== "")
+        {
+            recoverPopup.projectPath = path
+            recoverPopup.message = qsTr("There is an automatic save of this project from %1, newer than the saved file.\n" +
+                                        "QLC+ was probably closed without saving.\n\n" +
+                                        "Recover the automatic save? (Save afterwards to keep it)").arg(when)
+            recoverPopup.open()
+            return
+        }
+        qlcplus.loadWorkspace(path)
     }
 
     function saveBeforeExit()
@@ -180,7 +197,7 @@ Popup
                     dialogSelectedFile.toString().endsWith("d4"))
                     qlcplus.loadFixture(dialogSelectedFile)
                 else
-                    qlcplus.loadWorkspace(dialogSelectedFile)
+                    openProject(dialogSelectedFile)
                 qlcplus.workingPath = dialogCurrentFolder.toString()
             }
             break
@@ -241,6 +258,104 @@ Popup
 
     CustomPopupDialog
     {
+        id: recoverPopup
+        width: mainView.width / 2
+        title: qsTr("Recover unsaved changes")
+        standardButtons: Dialog.Yes | Dialog.No | Dialog.Cancel
+
+        property string projectPath: ""
+
+        onClicked: function(role)
+        {
+            if (role === Dialog.Yes)
+                qlcplus.loadWorkspaceRecovered(projectPath)
+            else if (role === Dialog.No)
+                qlcplus.loadWorkspace(projectPath)
+            projectPath = ""
+        }
+    }
+
+    CustomPopupDialog
+    {
+        id: versionsPopup
+        width: mainView.width / 2
+        height: mainView.height * 0.7
+        title: qsTr("Previous versions")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+
+        property var versions: []
+        property int selected: -1
+
+        function kindLabel(kind)
+        {
+            if (kind === "autosave")
+                return qsTr("Latest automatic save (not saved yet)")
+            if (kind === "manual")
+                return qsTr("Before saving")
+            return qsTr("Automatic")
+        }
+
+        onOpened:
+        {
+            versions = qlcplus.projectVersions()
+            selected = versions.length ? 0 : -1
+            setButtonStatus(0, selected >= 0)
+        }
+        onSelectedChanged: if (visible) setButtonStatus(0, selected >= 0)
+
+        contentItem:
+            ColumnLayout
+            {
+                RobotoText
+                {
+                    Layout.fillWidth: true
+                    wrapText: true
+                    label: versionsPopup.versions.length ?
+                           qsTr("Pick a version to go back to. What is open now is kept as a version, " +
+                                "and the project file only changes when you save.") :
+                           qsTr("There are no versions yet. They are made when you save and every few minutes of autosave.")
+                }
+
+                ListView
+                {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: versionsPopup.versions
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate:
+                        Rectangle
+                        {
+                            width: ListView.view.width
+                            height: UISettings.listItemHeight
+                            color: index === versionsPopup.selected ? UISettings.highlight : "transparent"
+
+                            RobotoText
+                            {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                label: modelData.time + "  —  " + versionsPopup.kindLabel(modelData.kind)
+                            }
+                            MouseArea
+                            {
+                                anchors.fill: parent
+                                onClicked: versionsPopup.selected = index
+                                onDoubleClicked: { versionsPopup.selected = index; versionsPopup.accept() }
+                            }
+                        }
+                }
+            }
+
+        onAccepted:
+        {
+            if (selected >= 0 && selected < versions.length)
+                qlcplus.openProjectVersion(versions[selected].path)
+        }
+    }
+
+    CustomPopupDialog
+    {
         id: saveFirstPopup
         width: mainView.width / 2
         height: mainView.height / 3
@@ -279,7 +394,7 @@ Popup
                 else if (action == "#EXIT")
                     qlcplus.exit(true)
                 else
-                    qlcplus.loadWorkspace(action)
+                    openProject(action)
             }
             else if (role === Dialog.Cancel)
             {
@@ -398,7 +513,7 @@ Popup
                                         else
                                         {
                                             menuRoot.close()
-                                            qlcplus.loadWorkspace(entryText)
+                                            openProject(entryText)
                                         }
                                     }
                                 }
@@ -432,6 +547,20 @@ Popup
                 {
                     handleSaveAsAction()
                     menuRoot.close()
+                }
+            }
+
+            ContextMenuEntry
+            {
+                id: fileVersions
+                imgSource: "qrc:/undo.svg"
+                entryText: qsTr("Previous versions...")
+                onEntered: fileEntryEntered(null)
+
+                onClicked:
+                {
+                    menuRoot.close()
+                    versionsPopup.open()
                 }
             }
 

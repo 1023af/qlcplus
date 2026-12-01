@@ -43,6 +43,7 @@
 #include <unistd.h>
 
 #include "app.h"
+#include "projectbackup.h"
 #include "uimanager.h"
 #include "simpledesk.h"
 #include "showmanager.h"
@@ -681,7 +682,12 @@ bool App::docModified() const
 
 void App::slotDocAutosave()
 {
-    saveXML(autoSaveFileName(), true);
+    if (saveXML(autoSaveFileName(), true) != QFile::NoError)
+        return;
+
+    // keep one autosave every 5 minutes as a version to go back to
+    if (m_fileName.isEmpty() == false)
+        ProjectBackup::snapshot(autoSaveFileName(), m_fileName, 300);
 }
 
 void App::initDoc()
@@ -906,17 +912,7 @@ QString App::fileName() const
 
 QString App::autoSaveFileName() const
 {
-    QString fName = m_fileName;
-
-    if (fName.isEmpty())
-        fName = "NewProject.autosave.qxw";
-    else
-    {
-        fName.remove(".qxw");
-        fName.append(".autosave.qxw");
-    }
-
-    return fName;
+    return ProjectBackup::autosaveFile(m_fileName);
 }
 
 void App::updateRecentFilesList(QString filename)
@@ -994,6 +990,81 @@ bool App::newWorkspace()
 
 bool App::loadWorkspace(const QString &fileName)
 {
+    QString localFilename = fileName;
+    if (localFilename.startsWith("file:"))
+        localFilename = QUrl(fileName).toLocalFile();
+    return loadWorkspaceAs(localFilename, localFilename, false);
+}
+
+QString App::recoverableAutosaveTime(const QString &fileName) const
+{
+    QString local = fileName.startsWith("file:") ? QUrl(fileName).toLocalFile() : fileName;
+    QString autosave = ProjectBackup::autosaveFile(local);
+    if (ProjectBackup::hasNewerAutosave(local, autosave) == false)
+        return QString();
+    return QFileInfo(autosave).lastModified().toString("dd/MM/yyyy HH:mm");
+}
+
+bool App::loadWorkspaceRecovered(const QString &fileName)
+{
+    QString local = fileName.startsWith("file:") ? QUrl(fileName).toLocalFile() : fileName;
+    return loadWorkspaceAs(ProjectBackup::autosaveFile(local), local, true);
+}
+
+QVariantList App::projectVersions() const
+{
+    QVariantList list;
+    const QString autosave = autoSaveFileName();
+    if (ProjectBackup::hasNewerAutosave(m_fileName, autosave))
+    {
+        list.append(QVariantMap{
+            { "path", autosave },
+            { "time", QFileInfo(autosave).lastModified().toString("dd/MM/yyyy HH:mm:ss") },
+            { "kind", "autosave" } });
+    }
+    if (m_fileName.isEmpty())
+        return list;
+
+    for (const ProjectBackup::Version &v : ProjectBackup::versions(m_fileName))
+    {
+        list.append(QVariantMap{
+            { "path", v.path },
+            { "time", v.time.toString("dd/MM/yyyy HH:mm:ss") },
+            { "kind", v.kind == ProjectBackup::Manual ? "manual" : "auto" } });
+    }
+    return list;
+}
+
+QString App::versionsFolder() const
+{
+    return m_fileName.isEmpty() ? QString() : ProjectBackup::versionsDir(m_fileName);
+}
+
+bool App::openProjectVersion(const QString &versionFile)
+{
+    const QString project = m_fileName;
+
+    // nothing is lost: what is open now becomes a version first
+    if (m_doc->isModified() && saveXML(autoSaveFileName(), true) == QFile::NoError && !project.isEmpty())
+        ProjectBackup::snapshot(autoSaveFileName(), project, 0);
+
+    if (project.isEmpty())
+        return loadWorkspaceAs(versionFile, QString(), true);
+
+    // load from next to the project, so relative media paths keep working
+    const QString restore = QFileInfo(project).absolutePath() + "/" +
+                            QFileInfo(project).completeBaseName() + ".restore.qxw";
+    QFile::remove(restore);
+    if (!QFile::copy(versionFile, restore))
+        return false;
+
+    bool ok = loadWorkspaceAs(restore, project, true);
+    QFile::remove(restore);
+    return ok;
+}
+
+bool App::loadWorkspaceAs(const QString &readFrom, const QString &projectName, bool markModified)
+{
     /* Warn the connected clients before dropping everything */
     m_networkManager->notifyProjectChanging();
 
@@ -1003,17 +1074,26 @@ bool App::loadWorkspace(const QString &fileName)
     clearDocument();
     setDocLoaded(false);
 
-    QString localFilename =  fileName;
-    if (localFilename.startsWith("file:"))
-        localFilename = QUrl(fileName).toLocalFile();
-
-    if (loadXML(localFilename) == QFile::NoError)
+    if (loadXML(readFrom) == QFile::NoError)
     {
-        setTitle(QString("%1 - %2").arg(APPNAME).arg(localFilename));
+        const QString localFilename = projectName;
+        if (localFilename.isEmpty())
+            setTitle(QString("%1").arg(APPNAME));
+        else
+            setTitle(QString("%1 - %2").arg(APPNAME).arg(localFilename));
         setFileName(localFilename);
-        updateRecentFilesList(localFilename);
+        if (!localFilename.isEmpty())
+        {
+            updateRecentFilesList(localFilename);
+            m_doc->setWorkspacePath(QFileInfo(localFilename).absolutePath());
+        }
         setDocLoaded(true);
-        m_doc->resetModified();
+        // a recovered copy or an older version is "changed": Save writes it
+        // over the project, closing without saving keeps the project as it was
+        if (markModified)
+            m_doc->setModified();
+        else
+            m_doc->resetModified();
         m_videoProvider = new VideoProvider(this, m_doc);
         m_contextManager->resetContexts();
 
@@ -1266,6 +1346,10 @@ bool App::loadXML(QXmlStreamReader &doc, bool goToConsole, bool fromMemory)
 
 QFile::FileError App::saveXML(const QString& fileName, bool autosave)
 {
+    // the file being overwritten becomes a previous version
+    if (!autosave)
+        ProjectBackup::backupBeforeSave(fileName);
+
 #if defined(Q_OS_ANDROID)
     const QString outputFileName(fileName);
 #else

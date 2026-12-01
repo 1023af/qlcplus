@@ -39,6 +39,7 @@ private slots:
     void copy();
     void saveLoad();
     void saveLoadEmptyDMXBar();
+    void envelope();
 
 private:
     VCTestEnv *m_env;
