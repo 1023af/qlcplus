@@ -95,13 +95,32 @@ CustomPopupDialog
                 }
             }
 
-            RobotoText
+            RowLayout
             {
                 Layout.fillWidth: true
-                visible: label !== ""
-                wrapText: true
-                labelColor: liveTools.musicStatus.indexOf(qsTr("Cannot start")) === 0 ? "#ff6060" : UISettings.fgMedium
-                label: liveTools.musicStatus
+                visible: liveTools.running || liveTools.musicStatus !== ""
+
+                Rectangle
+                {
+                    visible: liveTools.running
+                    width: UISettings.iconSizeDefault * 0.4
+                    height: width
+                    radius: width / 2
+                    color: liveTools.receivingAudio ? "#40d040" : "#d04040"
+                }
+                RobotoText
+                {
+                    visible: liveTools.running
+                    label: liveTools.receivingAudio ? qsTr("Audio is arriving") :
+                                                      qsTr("No audio arriving: play something or choose another source")
+                }
+                RobotoText
+                {
+                    Layout.fillWidth: true
+                    wrapText: true
+                    labelColor: liveTools.musicStatus.indexOf(qsTr("Cannot start")) === 0 ? "#ff6060" : UISettings.fgMedium
+                    label: liveTools.musicStatus
+                }
             }
 
             /* meters and analysis settings */
@@ -268,7 +287,7 @@ CustomPopupDialog
                 RobotoText { Layout.preferredWidth: UISettings.bigItemHeight * 1.4; label: qsTr("Hold (ms)"); fontSize: UISettings.textSizeDefault * 0.8 }
                 RobotoText { Layout.preferredWidth: UISettings.bigItemHeight * 1.2; label: qsTr("Min %"); fontSize: UISettings.textSizeDefault * 0.8 }
                 RobotoText { Layout.preferredWidth: UISettings.bigItemHeight * 1.2; label: qsTr("Max %"); fontSize: UISettings.textSizeDefault * 0.8 }
-                Item { Layout.preferredWidth: UISettings.iconSizeDefault }
+                Item { Layout.preferredWidth: UISettings.iconSizeDefault * 2 }
             }
 
             ListView
@@ -348,6 +367,15 @@ CustomPopupDialog
                             enabled: modelData.action === 2
                             value: modelData.maxIntensity
                             onValueModified: liveTools.setRuleValue(ruleIndex, "maxIntensity", value)
+                        }
+                        IconButton
+                        {
+                            Layout.preferredWidth: UISettings.iconSizeDefault
+                            height: UISettings.iconSizeDefault
+                            faSource: FontAwesome.fa_bolt
+                            faColor: "#ffd040"
+                            tooltip: qsTr("Test: fire the function now, without music")
+                            onClicked: liveTools.testRule(ruleIndex)
                         }
                         IconButton
                         {

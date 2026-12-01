@@ -68,6 +68,11 @@ public:
     bool isRunning() const { return m_running; }
     QString errorString() const { return m_error; }
 
+    /** Audio samples received since start(): 0 means the source sends nothing */
+    qint64 samplesReceived() const { return m_samplesReceived; }
+    /** True when audio arrived in the last second */
+    bool receivingAudio() const { return m_lastSamples >= 0 && now() - m_lastSamples < 1000; }
+
     /** Re-read analyzer settings from the project configuration */
     void applySettings();
 
@@ -120,6 +125,9 @@ private:
     /** Intensity overrides: function id -> attribute override id */
     QHash<quint32, int> m_intensityOverride;
     int m_lastBpm;
+    qint64 m_samplesReceived = 0;
+    qint64 m_lastSamples = -1;
+    qint64 m_lastTrackerBeat = -1;
 };
 
 /** @} */

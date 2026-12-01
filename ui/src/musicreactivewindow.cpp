@@ -143,6 +143,20 @@ MusicReactiveWindow::MusicReactiveWindow(QWidget *parent, Doc *doc)
     connect(m_doc, &Doc::loaded, this, &MusicReactiveWindow::slotDocLoaded);
     connect(m_doc, &Doc::cleared, this, &MusicReactiveWindow::slotDocLoaded);
     updateRunningState(mr->isRunning());
+
+    // show whether the source is really sending audio
+    QTimer *signalTimer = new QTimer(this);
+    signalTimer->setInterval(500);
+    connect(signalTimer, &QTimer::timeout, this, [this]()
+    {
+        MusicReactive *engine = m_doc->musicReactive();
+        if (!engine->isRunning())
+            return;
+        const QString base = tr("Listening to: %1").arg(m_deviceCombo->currentText());
+        m_statusLabel->setText(engine->receivingAudio() ? base :
+                               base + " - " + tr("no audio arriving: play something or choose another source"));
+    });
+    signalTimer->start();
 }
 
 MusicReactiveWindow::~MusicReactiveWindow()

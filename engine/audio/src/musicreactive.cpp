@@ -84,6 +84,9 @@ bool MusicReactive::start()
     }
 
     m_running = true;
+    m_samplesReceived = 0;
+    m_lastSamples = -1;
+    m_lastTrackerBeat = -1;
     m_tick.start();
     emit runningChanged(true);
     return true;
@@ -112,6 +115,8 @@ void MusicReactive::slotSamples(const QVector<float> &mono, int sampleRate)
 
 void MusicReactive::processSamples(const float *mono, int count, int sampleRate)
 {
+    m_samplesReceived += count;
+    m_lastSamples = now();
     m_analyzer.setSampleRate(sampleRate);
     if (m_analyzer.process(mono, count) == 0 && !m_analyzer.beat())
         return;
@@ -124,11 +129,17 @@ void MusicReactive::processSamples(const float *mono, int count, int sampleRate)
         s.hit[b] = band.onset;
     }
     s.volume = qMax(s.level[0], qMax(s.level[1], s.level[2]));
-    s.beat = m_analyzer.beat();
+    // The tempo tracker needs several seconds of steady music to lock: until
+    // it reports beats, a bass hit counts as a beat so that "Beat" rules work
+    const qint64 nowMs = now();
+    if (m_analyzer.beat())
+        m_lastTrackerBeat = nowMs;
+    const bool trackerLocked = m_lastTrackerBeat >= 0 && nowMs - m_lastTrackerBeat < 2500;
+    s.beat = m_analyzer.beat() || (!trackerLocked && s.hit[0]);
     s.bpm = m_analyzer.bpm();
     s.beatPulse = s.beat ? 1.0 : m_snapshot.beatPulse * BEAT_PULSE_DECAY;
 
-    applyAnalysis(s, now());
+    applyAnalysis(s, nowMs);
 }
 
 double MusicReactive::ruleLevel(const Snapshot &s, MusicReactiveConfig::Trigger trigger)

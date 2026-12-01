@@ -23,6 +23,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QVariant>
+#include <QTimer>
 
 #include "sceneassistant.h"
 
@@ -52,7 +53,8 @@ class LiveTools final : public QObject
     Q_PROPERTY(double threshold READ threshold WRITE setThreshold NOTIFY settingsChanged)
     Q_PROPERTY(bool syncTempo READ syncTempo WRITE setSyncTempo NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
-    Q_PROPERTY(int deviceIndex READ deviceIndex NOTIFY devicesChanged)
+    Q_PROPERTY(int deviceIndex READ deviceIndex NOTIFY deviceIndexChanged)
+    Q_PROPERTY(bool receivingAudio READ receivingAudio NOTIFY signalChanged)
     Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
 
     /* Scene Assistant */
@@ -96,6 +98,13 @@ public:
 
     Q_INVOKABLE void toggleListening();
 
+    /** True when the audio source is sending samples */
+    bool receivingAudio() const;
+
+    /** Fire the function of rule @a index for a moment, to check the lights
+     *  without music */
+    Q_INVOKABLE void testRule(int index);
+
     /** [{ enabled, trigger, action, functionId, functionName, holdMs, minIntensity, maxIntensity }]
      *  intensities in percent */
     QVariantList rules() const;
@@ -130,6 +139,8 @@ signals:
     void snapshotChanged();
     void settingsChanged();
     void devicesChanged();
+    void deviceIndexChanged();
+    void signalChanged();
     void rulesChanged();
     void assistantChanged();
     void proposalChanged();
@@ -147,6 +158,8 @@ private:
 private:
     Doc *m_doc;
     QString m_musicStatus;
+    QTimer *m_signalTimer;
+    bool m_lastSignal = false;
     QVariantList m_devices;
     QList<QVariantMap> m_deviceInfo;
     int m_deviceIndex;

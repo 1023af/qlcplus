@@ -43,6 +43,7 @@
 LiveTools::LiveTools(Doc *doc, QObject *parent)
     : QObject(parent)
     , m_doc(doc)
+    , m_signalTimer(new QTimer(this))
     , m_deviceIndex(-1)
     , m_assistant(doc)
     , m_network(nullptr)
@@ -51,11 +52,30 @@ LiveTools::LiveTools(Doc *doc, QObject *parent)
     connect(m_doc, &Doc::loaded, this, &LiveTools::slotDocReloaded);
     connect(m_doc, &Doc::cleared, this, &LiveTools::slotDocReloaded);
 
+    // tell the UI when the source stops/starts sending audio
+    m_signalTimer->setInterval(400);
+    connect(m_signalTimer, &QTimer::timeout, this, [this]()
+    {
+        const bool now = receivingAudio();
+        if (now != m_lastSignal)
+        {
+            m_lastSignal = now;
+            emit signalChanged();
+        }
+    });
+
 #ifdef QLC_MUSIC_REACTIVE
     MusicReactive *mr = m_doc->musicReactive();
     connect(mr, &MusicReactive::snapshotUpdated, this, &LiveTools::snapshotChanged);
     connect(mr, &MusicReactive::runningChanged, this, [this](bool on)
     {
+        if (on)
+            m_signalTimer->start();
+        else
+            m_signalTimer->stop();
+        m_lastSignal = false;
+        emit signalChanged();
+
         if (on)
         {
             const int i = m_deviceIndex;
@@ -256,19 +276,13 @@ void LiveTools::refreshDevices()
     }
 #endif
 
-    if (m_deviceInfo.isEmpty())
-    {
-        emit devicesChanged();
-        return;
-    }
+    emit devicesChanged();
 
     // nothing chosen yet: the first entry is the system sound, the most common use
-    if (m_deviceIndex < 0)
-    {
+    if (m_deviceIndex < 0 && !m_deviceInfo.isEmpty())
         selectDevice(0);
-        return;
-    }
-    emit devicesChanged();
+    else
+        emit deviceIndexChanged();
 }
 
 void LiveTools::selectDevice(int index)
@@ -288,8 +302,10 @@ void LiveTools::selectDevice(int index)
         cfg.deviceName = d.value("name").toString();
         m_doc->setModified();
     }
+    if (m_deviceIndex == index)
+        return;
     m_deviceIndex = index;
-    emit devicesChanged();
+    emit deviceIndexChanged();
 }
 
 void LiveTools::toggleListening()
@@ -310,6 +326,41 @@ void LiveTools::toggleListening()
 #else
     setMusicStatus(tr("Music Reactive needs Qt 6"));
 #endif
+}
+
+bool LiveTools::receivingAudio() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return m_doc->musicReactive()->isRunning() && m_doc->musicReactive()->receivingAudio();
+#else
+    return false;
+#endif
+}
+
+void LiveTools::testRule(int index)
+{
+    const QList<MusicReactiveConfig::Rule> &rules = m_doc->musicReactiveConfig().rules;
+    if (index < 0 || index >= rules.count())
+        return;
+
+    const quint32 id = rules.at(index).functionId;
+    Function *func = m_doc->function(id);
+    if (func == nullptr)
+    {
+        setMusicStatus(tr("Choose a function for this rule first"));
+        return;
+    }
+    if (!func->stopped())
+        return;
+
+    func->start(m_doc->masterTimer(), FunctionParent::master());
+    const int hold = qMax(400, rules.at(index).holdMs);
+    QTimer::singleShot(hold, this, [this, id]()
+    {
+        Function *f = m_doc->function(id);
+        if (f != nullptr && !f->stopped())
+            f->stop(FunctionParent::master());
+    });
 }
 
 QVariantList LiveTools::rules() const
