@@ -245,7 +245,14 @@ void VCAudioTriggers::slotDisplaySpectrum(double *spectrumBands, int size,
         return;
 
     m_spectrum->displaySpectrum(spectrumBands, maxMagnitude, power);
-    m_volumeBar->m_value = m_spectrum->getUcharVolume();
+
+    qint64 elapsed = 0;
+    if (m_spectrumTimer.isValid())
+        elapsed = m_spectrumTimer.restart();
+    else
+        m_spectrumTimer.start();
+
+    m_volumeBar->m_value = m_volumeBar->m_envelope.process(m_spectrum->getUcharVolume(), elapsed);
 
     if (mode() == Doc::Design)
         return;
@@ -257,7 +264,7 @@ void VCAudioTriggers::slotDisplaySpectrum(double *spectrumBands, int size,
 
     for (int i = 0; i < m_spectrumBars.count(); i++)
     {
-        m_spectrumBars[i]->m_value = m_spectrum->getUcharBand(i);
+        m_spectrumBars[i]->m_value = m_spectrumBars[i]->m_envelope.process(m_spectrum->getUcharBand(i), elapsed);
         if (m_spectrumBars[i]->m_type == AudioBar::BarType::FunctionBar)
             m_spectrumBars[i]->checkFunctionThresholds(m_doc);
         else if (m_spectrumBars[i]->m_type == AudioBar::BarType::VCWidgetBar)

@@ -20,6 +20,7 @@
 #ifndef AUDIOBAR_H
 #define AUDIOBAR_H
 
+#include "audioenvelope.h"
 #include "scenevalue.h"
 #include "vcwidget.h"
 #include "function.h"
@@ -41,6 +42,9 @@ class QXmlStreamWriter;
 #define KXMLQLCAudioBarMinThreshold QStringLiteral("MinThreshold")
 #define KXMLQLCAudioBarMaxThreshold QStringLiteral("MaxThreshold")
 #define KXMLQLCAudioBarDivisor      QStringLiteral("Divisor")
+#define KXMLQLCAudioBarGain         QStringLiteral("Gain")
+#define KXMLQLCAudioBarAttack       QStringLiteral("Attack")
+#define KXMLQLCAudioBarRelease      QStringLiteral("Release")
 
 class AudioBar final
 {
@@ -108,6 +112,10 @@ public:
     int m_divisor;
 
     int m_skippedBeats;
+
+    /** Sound-to-light smoothing (gain, attack, release) applied to
+     *  the raw level before it drives DMX, functions or widgets */
+    AudioEnvelope m_envelope;
 
 private:
     FunctionParent functionParent() const;

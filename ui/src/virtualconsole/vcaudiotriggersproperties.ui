@@ -89,6 +89,21 @@
              <string>Divisor</string>
             </property>
            </column>
+           <column>
+            <property name="text">
+             <string>Gain</string>
+            </property>
+           </column>
+           <column>
+            <property name="text">
+             <string>Attack</string>
+            </property>
+           </column>
+           <column>
+            <property name="text">
+             <string>Release</string>
+            </property>
+           </column>
           </widget>
          </item>
          <item row="0" column="3">

@@ -7,6 +7,9 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 
 ## ✅ Concluído
 - Fase 0: backup em git (`main` = original, `ultimate` = trabalho) e auditoria inicial (`ULTIMATE_AUDIT.md`).
+- Fase 2 (parte): correções de segurança do Web Access (SEC-1/2/3) **compiladas e testadas** em Linux (Qt 6.4, `-Werror`): `webaccesssecurity_test` 15/15.
+- Cabos FTDI genéricos (Open DMX): buffer duplo com mutex (sem frames rasgados), `timeBeginPeriod(1)` no Windows (sem busy-loop a 100% CPU), reconexão automática após ~0,5 s sem resposta, contador de reconexões na info do dispositivo. *Compilado; não testado em hardware.*
+- Sound-to-light estilo consola: ganho, attack e release por barra nos Audio Triggers (UI 4), guardados no projeto só quando usados (projetos antigos inalterados). Testes `audioenvelope_test` 8/8 e `audiobar_test` 11/11.
 
 ## 🔄 Em curso
 - **Fase 1 — Estabilização**: ambiente de build Linux (WSL Ubuntu 24.04 ≈ Linux Mint 22), compilação com Qt 6 + CMake + Ninja, `unittest.sh` a passar e falhas reais corrigidas. *Bloqueado: a distro WSL está avariada e a instalação de uma nova aguarda aprovação.*

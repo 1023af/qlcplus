@@ -152,4 +152,59 @@ void AudioBar_Test::xml()
     QCOMPARE(bar2.m_absDmxChannels.at(0), int(fxi->universeAddress() + 0));
 }
 
+void AudioBar_Test::envelopeXml()
+{
+    // defaults: no new attributes, so old QLC+ versions read the file unchanged
+    {
+        AudioBar bar(AudioBar::BarType::FunctionBar, 0, 0);
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+        QXmlStreamWriter xmlWriter(&buffer);
+        bar.saveXML(&xmlWriter, "VolumeBar", 0);
+        xmlWriter.setDevice(nullptr);
+        QVERIFY(!buffer.data().contains("Gain"));
+        QVERIFY(!buffer.data().contains("Attack"));
+        QVERIFY(!buffer.data().contains("Release"));
+    }
+
+    // custom values survive save + load
+    AudioBar bar(AudioBar::BarType::FunctionBar, 0, 0);
+    bar.m_envelope.setGain(150);
+    bar.m_envelope.setAttack(20);
+    bar.m_envelope.setRelease(300);
+
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+    QXmlStreamWriter xmlWriter(&buffer);
+    bar.saveXML(&xmlWriter, "VolumeBar", 0);
+    xmlWriter.setDevice(nullptr);
+    buffer.close();
+
+    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
+    QXmlStreamReader xmlReader(&buffer);
+    xmlReader.readNextStartElement();
+    AudioBar bar2;
+    QVERIFY(bar2.loadXML(xmlReader, m_doc));
+    QCOMPARE(bar2.m_envelope.gain(), 150);
+    QCOMPARE(bar2.m_envelope.attack(), 20);
+    QCOMPARE(bar2.m_envelope.release(), 300);
+
+    // a project from an older version has no envelope attributes
+    QByteArray legacy("<VolumeBar Name=\"v\" Type=\"1\" MinThreshold=\"51\" MaxThreshold=\"204\" Divisor=\"1\" Index=\"0\"/>");
+    QXmlStreamReader legacyReader(legacy);
+    legacyReader.readNextStartElement();
+    AudioBar bar3;
+    QVERIFY(bar3.loadXML(legacyReader, m_doc));
+    QVERIFY(bar3.m_envelope.isDefault());
+}
+
+void AudioBar_Test::envelopeCopy()
+{
+    AudioBar bar;
+    bar.m_envelope.setRelease(250);
+    AudioBar *copy = bar.createCopy();
+    QCOMPARE(copy->m_envelope.release(), 250);
+    delete copy;
+}
+
 QTEST_MAIN(AudioBar_Test)

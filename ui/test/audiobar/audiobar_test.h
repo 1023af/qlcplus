@@ -38,6 +38,8 @@ private slots:
     void attachDmxChannels();
     void attachFunction();
     void xml();
+    void envelopeXml();
+    void envelopeCopy();
 
 private:
     Doc* m_doc;

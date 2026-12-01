@@ -54,6 +54,9 @@ private slots:
     void slotMinThresholdChanged(int val);
     void slotMaxThresholdChanged(int val);
     void slotDivisorChanged(int val);
+    void slotGainChanged(int val);
+    void slotAttackChanged(int val);
+    void slotReleaseChanged(int val);
 
 private:
     Doc *m_doc;

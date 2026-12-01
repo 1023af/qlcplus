@@ -21,6 +21,13 @@
 #include <QSettings>
 #include <QDebug>
 #include <QTime>
+#include <QElapsedTimer>
+#include <QMutexLocker>
+
+#ifdef Q_OS_WIN
+  #include <windows.h>
+  #include <mmsystem.h>
+#endif
 
 #include "enttecdmxusbopen.h"
 #include "qlcmacros.h"
@@ -28,6 +35,11 @@
 #define DMX_MAB 16
 #define DMX_BREAK 110
 #define DEFAULT_OPEN_DMX_FREQUENCY    30  // crap
+
+/* Consecutive failed frames before the device is considered lost (~0.5s at 30Hz) */
+#define OPEN_DMX_MAX_FAILURES    15
+/* Pause between reconnection attempts */
+#define OPEN_DMX_RETRY_MS        1000
 #define SETTINGS_CHANNELS "enttecdmxusbopen/channels"
 
 /****************************************************************************
@@ -40,6 +52,7 @@ EnttecDMXUSBOpen::EnttecDMXUSBOpen(DMXInterface *iface,
     , DMXUSBWidget(iface, outputLine, DEFAULT_OPEN_DMX_FREQUENCY)
     , m_running(false)
     , m_granularity(Unknown)
+    , m_reconnections(0)
 {
     QSettings settings;
     QVariant var = settings.value(SETTINGS_CHANNELS);
@@ -131,6 +144,12 @@ QString EnttecDMXUSBOpen::additionalInfo() const
     else
         gran = tr("Patch this widget to a universe to find out.");
     info += QString("<B>%1:</B> %2").arg(tr("System Timer Accuracy")).arg(gran);
+    if (m_reconnections.loadRelaxed() > 0)
+    {
+        info += QString("<BR>");
+        info += QString("<B>%1:</B> %2").arg(tr("Reconnections"))
+                                        .arg(m_reconnections.loadRelaxed());
+    }
     info += QString("</P>");
 
     return info;
@@ -146,8 +165,11 @@ bool EnttecDMXUSBOpen::writeUniverse(quint32 universe, quint32 output, const QBy
     Q_UNUSED(output)
 
     if (dataChanged)
+    {
+        QMutexLocker locker(&m_dataMutex);
         m_portsInfo[0].m_universeData.replace(1, MIN(data.size(), m_portsInfo[0].m_universeData.size() - 1),
                                                 data.constData(), MIN(data.size(), m_portsInfo[0].m_universeData.size() - 1));
+    }
     return true;
 }
 
@@ -160,8 +182,38 @@ void EnttecDMXUSBOpen::stop()
     }
 }
 
+bool EnttecDMXUSBOpen::reopenInterface()
+{
+    if (iface()->isOpen())
+        iface()->close();
+
+    if (iface()->open() == false)
+        return false;
+
+    if (iface()->reset() == false ||
+        iface()->setLineProperties() == false ||
+        iface()->setFlowControl() == false ||
+        iface()->setBaudRate() == false ||
+        iface()->purgeBuffers() == false ||
+        iface()->clearRts() == false)
+    {
+        iface()->close();
+        return false;
+    }
+
+    m_reconnections.fetchAndAddRelaxed(1);
+    qInfo() << "[Open DMX] device" << serial() << "reconnected";
+    return true;
+}
+
 void EnttecDMXUSBOpen::run()
 {
+#ifdef Q_OS_WIN
+    // Windows sleeps in 15.6ms steps by default: ask for 1ms so the DMX
+    // break and frame timing are honoured without busy-waiting a CPU core
+    timeBeginPeriod(1);
+#endif
+
     // Wait for device to settle in case the device was opened just recently
     // Also measure, whether timer granularity is OK
     QElapsedTimer time;
@@ -174,18 +226,18 @@ void EnttecDMXUSBOpen::run()
 
     if (iface()->type() == DMXInterface::QtSerial)
     {
-        if (DMXUSBWidget::open(0) == false)
+        if (DMXUSBWidget::open(0) == false || iface()->clearRts() == false)
         {
             close(0);
-            return;
-        }
-
-        if (iface()->clearRts() == false)
-        {
-            close(0);
+#ifdef Q_OS_WIN
+            timeEndPeriod(1);
+#endif
             return;
         }
     }
+
+    QByteArray frame;
+    int failures = 0;
 
     m_running = true;
     while (m_running == true)
@@ -193,26 +245,45 @@ void EnttecDMXUSBOpen::run()
         // Measure how much time passes during these calls
         time.restart();
 
-        if (iface()->setBreak(true) == false)
-            goto framesleep;
+        // Work on a private copy: the MasterTimer can update the universe
+        // at any moment and a half-written frame shows as flicker
+        {
+            QMutexLocker locker(&m_dataMutex);
+            frame = m_portsInfo[0].m_universeData;
+        }
 
-        if (m_granularity == Good)
+        bool ok = iface()->setBreak(true);
+        if (ok && m_granularity == Good)
             usleep(DMX_BREAK);
-
-        if (iface()->setBreak(false) == false)
-            goto framesleep;
-
-        if (m_granularity == Good)
+        ok = ok && iface()->setBreak(false);
+        if (ok && m_granularity == Good)
             usleep(DMX_MAB);
+        ok = ok && iface()->write(frame);
 
-        if (iface()->write(m_portsInfo[0].m_universeData) == false)
-            goto framesleep;
+        if (ok)
+        {
+            failures = 0;
+        }
+        else if (++failures >= OPEN_DMX_MAX_FAILURES)
+        {
+            qWarning() << "[Open DMX] device" << serial() << "not responding, trying to reconnect";
+            while (m_running == true && reopenInterface() == false)
+            {
+                for (int waited = 0; waited < OPEN_DMX_RETRY_MS && m_running; waited += 50)
+                    msleep(50);
+            }
+            failures = 0;
+            continue;
+        }
 
-framesleep:
         // Sleep for the remainder of the DMX frame time
         if (m_granularity == Good)
             while (time.elapsed() < (m_frameTimeUs / 1000)) { usleep(1000); }
         else
             while (time.elapsed() < (m_frameTimeUs / 1000)) { /* Busy sleep */ }
     }
+
+#ifdef Q_OS_WIN
+    timeEndPeriod(1);
+#endif
 }

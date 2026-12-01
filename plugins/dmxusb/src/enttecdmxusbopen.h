@@ -23,6 +23,8 @@
 
 #include <QByteArray>
 #include <QThread>
+#include <QMutex>
+#include <QAtomicInt>
 
 #include "dmxusbwidget.h"
 
@@ -85,9 +87,20 @@ protected:
     /** DMX writer thread worker method */
     void run() override;
 
+    /** Close and reopen a FTDI device that stopped answering
+     *  (cable pulled out and plugged in again). Returns true on success */
+    bool reopenInterface();
+
 protected:
     bool m_running;
     TimerGranularity m_granularity;
+
+    /** Protects m_portsInfo[0].m_universeData, written by the MasterTimer
+     *  thread and read by the DMX writer thread */
+    QMutex m_dataMutex;
+
+    /** Number of times the device was reopened after write failures */
+    QAtomicInt m_reconnections;
 };
 
 #endif

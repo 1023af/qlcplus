@@ -62,6 +62,7 @@ AudioBar *AudioBar::createCopy()
     copy->m_maxThreshold = m_maxThreshold;
     copy->m_divisor = m_divisor;
     copy->m_skippedBeats = m_skippedBeats;
+    copy->m_envelope = m_envelope;
 
     return copy;
 }
@@ -245,6 +246,12 @@ bool AudioBar::loadXML(QXmlStreamReader &root, Doc *doc)
         m_minThreshold = attrs.value(KXMLQLCAudioBarMinThreshold).toString().toInt();
         m_maxThreshold = attrs.value(KXMLQLCAudioBarMaxThreshold).toString().toInt();
         m_divisor = attrs.value(KXMLQLCAudioBarDivisor).toString().toInt();
+        if (attrs.hasAttribute(KXMLQLCAudioBarGain))
+            m_envelope.setGain(attrs.value(KXMLQLCAudioBarGain).toString().toInt());
+        if (attrs.hasAttribute(KXMLQLCAudioBarAttack))
+            m_envelope.setAttack(attrs.value(KXMLQLCAudioBarAttack).toString().toInt());
+        if (attrs.hasAttribute(KXMLQLCAudioBarRelease))
+            m_envelope.setRelease(attrs.value(KXMLQLCAudioBarRelease).toString().toInt());
 
         switch(m_type)
         {
@@ -319,6 +326,13 @@ bool AudioBar::saveXML(QXmlStreamWriter *doc, QString tagName, int index)
     doc->writeAttribute(KXMLQLCAudioBarMaxThreshold, QString::number(m_maxThreshold));
     doc->writeAttribute(KXMLQLCAudioBarDivisor, QString::number(m_divisor));
     doc->writeAttribute(KXMLQLCAudioBarIndex, QString::number(index));
+    // only written when used, so untouched projects stay byte-identical
+    if (m_envelope.isDefault() == false)
+    {
+        doc->writeAttribute(KXMLQLCAudioBarGain, QString::number(m_envelope.gain()));
+        doc->writeAttribute(KXMLQLCAudioBarAttack, QString::number(m_envelope.attack()));
+        doc->writeAttribute(KXMLQLCAudioBarRelease, QString::number(m_envelope.release()));
+    }
 
     if (m_type == AudioBar::BarType::DMXBar && m_dmxChannels.count() > 0)
     {

@@ -24,6 +24,7 @@
 #include <QVBoxLayout>
 #include <QToolButton>
 #include <QLabel>
+#include <QElapsedTimer>
 
 #include "audiotriggerwidget.h"
 #include "clickandgoslider.h"
@@ -91,6 +92,8 @@ protected:
     AudioTriggerWidget *m_spectrum;
     ClickAndGoSlider *m_volumeSlider;
     AudioCapture *m_inputCapture;
+    /** Time between spectrum updates, for the bars' attack/release */
+    QElapsedTimer m_spectrumTimer;
 
     AudioBar *m_volumeBar;
     QList <AudioBar *> m_spectrumBars;

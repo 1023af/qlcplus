@@ -40,6 +40,9 @@
 #define KColumnMinThreshold     4
 #define KColumnMaxThreshold     5
 #define KColumnDivisor          6
+#define KColumnGain             7
+#define KColumnAttack           8
+#define KColumnRelease          9
 
 AudioTriggersConfiguration::AudioTriggersConfiguration(VCAudioTriggers *triggers, Doc *doc,
                                                        int bandsNumber, int maxFrequency)
@@ -111,6 +114,9 @@ void AudioTriggersConfiguration::updateTreeItem(QTreeWidgetItem *item, int idx)
     m_tree->removeItemWidget(item, KColumnMinThreshold);
     m_tree->removeItemWidget(item, KColumnMaxThreshold);
     m_tree->removeItemWidget(item, KColumnDivisor);
+    m_tree->removeItemWidget(item, KColumnGain);
+    m_tree->removeItemWidget(item, KColumnAttack);
+    m_tree->removeItemWidget(item, KColumnRelease);
 
     QComboBox *combo = new QComboBox();
     combo->addItem(QIcon(":/uncheck.png"), tr("None"), idx);
@@ -209,6 +215,40 @@ void AudioTriggersConfiguration::updateTreeItem(QTreeWidgetItem *item, int idx)
         divisor->setProperty("index", idx);
         connect(divisor, SIGNAL(valueChanged(int)), this, SLOT(slotDivisorChanged(int)));
         m_tree->setItemWidget(item, KColumnDivisor, divisor);
+    }
+
+    // Sound-to-light smoothing, like the audio input settings of lighting consoles
+    if (bar->m_type != AudioBar::BarType::None)
+    {
+        QSpinBox *gain = new QSpinBox();
+        gain->setRange(AudioEnvelope::MinGain, AudioEnvelope::MaxGain);
+        gain->setSingleStep(10);
+        gain->setSuffix("%");
+        gain->setValue(bar->m_envelope.gain());
+        gain->setToolTip(tr("Input sensitivity: values above 100% make quiet sounds reach full level"));
+        gain->setProperty("index", idx);
+        connect(gain, SIGNAL(valueChanged(int)), this, SLOT(slotGainChanged(int)));
+        m_tree->setItemWidget(item, KColumnGain, gain);
+
+        QSpinBox *attack = new QSpinBox();
+        attack->setRange(0, AudioEnvelope::MaxTimeMs);
+        attack->setSingleStep(10);
+        attack->setSuffix(" ms");
+        attack->setValue(bar->m_envelope.attack());
+        attack->setToolTip(tr("Time to rise towards a louder level (0 = instant)"));
+        attack->setProperty("index", idx);
+        connect(attack, SIGNAL(valueChanged(int)), this, SLOT(slotAttackChanged(int)));
+        m_tree->setItemWidget(item, KColumnAttack, attack);
+
+        QSpinBox *release = new QSpinBox();
+        release->setRange(0, AudioEnvelope::MaxTimeMs);
+        release->setSingleStep(10);
+        release->setSuffix(" ms");
+        release->setValue(bar->m_envelope.release());
+        release->setToolTip(tr("Time to fall towards a quieter level (0 = instant). 200-500 ms removes flicker"));
+        release->setProperty("index", idx);
+        connect(release, SIGNAL(valueChanged(int)), this, SLOT(slotReleaseChanged(int)));
+        m_tree->setItemWidget(item, KColumnRelease, release);
     }
 }
 
@@ -383,4 +423,28 @@ void AudioTriggersConfiguration::slotDivisorChanged(int val)
         if (bar != NULL)
             bar->setDivisor(val);
     }
+}
+
+void AudioTriggersConfiguration::slotGainChanged(int val)
+{
+    QVariant prop = sender()->property("index");
+    AudioBar *bar = prop.isValid() ? m_triggers->getSpectrumBar(prop.toInt()) : NULL;
+    if (bar != NULL)
+        bar->m_envelope.setGain(val);
+}
+
+void AudioTriggersConfiguration::slotAttackChanged(int val)
+{
+    QVariant prop = sender()->property("index");
+    AudioBar *bar = prop.isValid() ? m_triggers->getSpectrumBar(prop.toInt()) : NULL;
+    if (bar != NULL)
+        bar->m_envelope.setAttack(val);
+}
+
+void AudioTriggersConfiguration::slotReleaseChanged(int val)
+{
+    QVariant prop = sender()->property("index");
+    AudioBar *bar = prop.isValid() ? m_triggers->getSpectrumBar(prop.toInt()) : NULL;
+    if (bar != NULL)
+        bar->m_envelope.setRelease(val);
 }
