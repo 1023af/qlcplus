@@ -4,7 +4,7 @@ on: ["push", "pull_request", "workflow_dispatch"]
 
 jobs:
   build-linux:
-    # QLC+ Ultimate: only the Windows QLC+ 4 installer is needed for now
+    # QLC+ Ultimate: only the Windows installers (QLC+ 5 and QLC+ 4) for now
     if: false
     runs-on: ubuntu-22.04
     name: QLCplus Linux ${{matrix.task}}
@@ -273,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [build-v4]
+        task: [build-v5, build-v4]
     env:
       CI_REPO_SLUG: ${{ github.repository }}
       CI_BRANCH: ${{ github.head_ref }}
