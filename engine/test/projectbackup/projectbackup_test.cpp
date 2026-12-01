@@ -24,7 +24,8 @@ QString ProjectBackup_Test::write(const QString &name, const QByteArray &data)
 {
     QString path = m_dir->filePath(name);
     QFile f(path);
-    f.open(QIODevice::WriteOnly);
+    if (f.open(QIODevice::WriteOnly) == false)
+        return QString();
     f.write(data);
     f.close();
     return path;
@@ -59,7 +60,7 @@ void ProjectBackup_Test::backupBeforeSave()
     QVERIFY(QFile::exists(copy));
     QVERIFY(copy.endsWith(" manual.qxw"));
     QFile f(copy);
-    f.open(QIODevice::ReadOnly);
+    QVERIFY(f.open(QIODevice::ReadOnly));
     QCOMPARE(f.readAll(), QByteArray("versao 1"));
 
     // same second: a second copy is kept, not overwritten
@@ -79,11 +80,11 @@ void ProjectBackup_Test::pruneKeepsNewest()
     for (int i = 0; i < 6; i++)
     {
         QFile f(ProjectBackup::versionsDir(pf) + QString("/Show 2026-01-0%1 10-00-00 manual.qxw").arg(i + 1));
-        f.open(QIODevice::WriteOnly);
+        QVERIFY(f.open(QIODevice::WriteOnly));
         f.write("m");
     }
     QFile a(ProjectBackup::versionsDir(pf) + "/Show 2026-01-01 09-00-00 auto.qxw");
-    a.open(QIODevice::WriteOnly);
+    QVERIFY(a.open(QIODevice::WriteOnly));
     a.write("a");
     a.close();
 
@@ -136,11 +137,11 @@ void ProjectBackup_Test::otherProjectsIgnored()
     QString pf = write("Show.qxw", "x");
     QDir().mkpath(ProjectBackup::versionsDir(pf));
     QFile f(ProjectBackup::versionsDir(pf) + "/Outro 2026-01-01 10-00-00 manual.qxw");
-    f.open(QIODevice::WriteOnly);
+    QVERIFY(f.open(QIODevice::WriteOnly));
     f.write("o");
     f.close();
     QFile g(ProjectBackup::versionsDir(pf) + "/Show notas.qxw");
-    g.open(QIODevice::WriteOnly);
+    QVERIFY(g.open(QIODevice::WriteOnly));
     g.write("n");
     g.close();
     QVERIFY(ProjectBackup::versions(pf).isEmpty());
