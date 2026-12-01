@@ -562,6 +562,13 @@ QString Script::convertLine(const QString& str, bool *ok)
     if (command == systemLegacy)
     {
         QString cmd = values.join(" ");
+        // Unquoted values had their double quotes escaped above: restore
+        // them, then escape the whole command as a JavaScript string
+        // literal. Backslashes must be doubled, otherwise Windows paths
+        // like C:\Program Files lose them ("\P" is a JS escape sequence).
+        cmd.replace("\\\"", "\"");
+        cmd.replace("\\", "\\\\");
+        cmd.replace("\"", "\\\"");
         cmd.prepend("\"");
         cmd.append("\"");
         values.clear();

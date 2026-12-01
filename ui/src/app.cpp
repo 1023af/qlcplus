@@ -39,6 +39,10 @@
 #include "showmanager.h"
 #include "mastertimer.h"
 #include "addresstool.h"
+#include "sceneassistantdialog.h"
+#ifdef QLC_MUSIC_REACTIVE
+#include "musicreactivewindow.h"
+#endif
 #include "simpledesk.h"
 #include "aboutbox.h"
 #include "monitor.h"
@@ -731,6 +735,13 @@ void App::initActions()
     m_addressToolAction = new QAction(QIcon(":/diptool.png"), tr("Address Tool"), this);
     connect(m_addressToolAction, SIGNAL(triggered()), this, SLOT(slotAddressTool()));
 
+#ifdef QLC_MUSIC_REACTIVE
+    m_musicReactiveAction = new QAction(QIcon(":/audioinput.png"), tr("Music Reactive"), this);
+    m_musicReactiveAction->setToolTip(tr("Make the lights react to music (microphone, line-in or system sound)"));
+    m_musicReactiveAction->setShortcut(QKeySequence("CTRL+SHIFT+M"));
+    connect(m_musicReactiveAction, &QAction::triggered, this, &App::slotMusicReactive);
+#endif
+
     m_controlBlackoutAction = new QAction(QIcon(":/blackout.png"), tr("Toggle &Blackout"), this);
     m_controlBlackoutAction->setCheckable(true);
     connect(m_controlBlackoutAction, SIGNAL(triggered(bool)), this, SLOT(slotControlBlackout()));
@@ -744,6 +755,11 @@ void App::initActions()
     connect(m_liveEditVirtualConsoleAction, SIGNAL(triggered()), this, SLOT(slotLiveEditVirtualConsole()));
     m_liveEditVirtualConsoleAction->setCheckable(true);
     m_liveEditVirtualConsoleAction->setEnabled(false);
+
+    m_sceneAssistantAction = new QAction(QIcon(":/wizard.png"), tr("Scene Assistant"), this);
+    m_sceneAssistantAction->setToolTip(tr("Describe a look in words and get Scenes, Chasers and EFX to review"));
+    m_sceneAssistantAction->setShortcut(QKeySequence("CTRL+SHIFT+A"));
+    connect(m_sceneAssistantAction, &QAction::triggered, this, &App::slotSceneAssistant);
 
     m_dumpDmxAction = new QAction(QIcon(":/add_dump.png"), tr("Dump DMX values to a function"), this);
     m_dumpDmxAction->setShortcut(QKeySequence("CTRL+D"));
@@ -813,6 +829,9 @@ void App::initToolBar()
     m_toolbar->addSeparator();
     m_toolbar->addAction(m_controlMonitorAction);
     m_toolbar->addAction(m_addressToolAction);
+#ifdef QLC_MUSIC_REACTIVE
+    m_toolbar->addAction(m_musicReactiveAction);
+#endif
     m_toolbar->addSeparator();
     m_toolbar->addAction(m_controlFullScreenAction);
     m_toolbar->addAction(m_helpIndexAction);
@@ -824,6 +843,7 @@ void App::initToolBar()
     QWidget* widget = new QWidget(this);
     widget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_toolbar->addWidget(widget);
+    m_toolbar->addAction(m_sceneAssistantAction);
     m_toolbar->addAction(m_dumpDmxAction);
     m_toolbar->addAction(m_liveEditAction);
     m_toolbar->addAction(m_liveEditVirtualConsoleAction);
@@ -1153,6 +1173,19 @@ QFile::FileError App::slotFileSaveAs()
 void App::slotControlMonitor()
 {
     Monitor::createAndShow(this, m_doc);
+}
+
+#ifdef QLC_MUSIC_REACTIVE
+void App::slotMusicReactive()
+{
+    MusicReactiveWindow::createAndShow(this, m_doc);
+}
+#endif
+
+void App::slotSceneAssistant()
+{
+    SceneAssistantDialog dialog(this, m_doc);
+    dialog.exec();
 }
 
 void App::slotAddressTool()

@@ -40,6 +40,8 @@ add_library(${module_name} ${QLC_LIB_TYPE}
     keypadparser.cpp keypadparser.h
     mastertimer.cpp mastertimer.h
     monitorproperties.cpp monitorproperties.h
+    musicreactiveconfig.cpp musicreactiveconfig.h
+    sceneassistant.cpp sceneassistant.h
     outputpatch.cpp outputpatch.h
     qlccapability.cpp qlccapability.h
     qlcchannel.cpp qlcchannel.h
@@ -90,6 +92,10 @@ target_link_libraries(${module_name} PUBLIC
 )
 
 target_link_libraries(${module_name} PRIVATE qlcplusaudio)
+if(QT_VERSION_MAJOR GREATER 5)
+    # Music Reactive engine, owned by Doc (see engine/audio/src/musicreactive.h)
+    target_compile_definitions(${module_name} PUBLIC QLC_MUSIC_REACTIVE)
+endif()
 
 if(NOT ANDROID AND NOT IOS)
     target_include_directories(${module_name} PUBLIC ../../hotplugmonitor/src)

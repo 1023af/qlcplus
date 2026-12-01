@@ -37,6 +37,9 @@
 
 #include "monitorproperties.h"
 #include "audioplugincache.h"
+#ifdef QLC_MUSIC_REACTIVE
+#include "musicreactive.h"
+#endif
 #include "rgbscriptscache.h"
 #include "serviceloader.h"
 #include "channelsgroup.h"
@@ -103,6 +106,12 @@ Doc::Doc(QObject* parent, int universes)
 
 Doc::~Doc()
 {
+#ifdef QLC_MUSIC_REACTIVE
+    // stops the audio capture and releases the functions it drives
+    delete m_musicReactive;
+    m_musicReactive = nullptr;
+#endif
+
     delete m_masterTimer;
     m_masterTimer = NULL;
 
@@ -141,6 +150,8 @@ void Doc::clearContents()
 
     if (m_monitorProps != NULL)
         m_monitorProps->reset();
+
+    m_musicReactiveConfig.reset();
 
     m_extraData.clear();
 
@@ -323,6 +334,15 @@ QSharedPointer<AudioCapture> Doc::audioInputCapture() const
     }
     return m_inputCapture;
 }
+
+#ifdef QLC_MUSIC_REACTIVE
+MusicReactive *Doc::musicReactive()
+{
+    if (m_musicReactive == nullptr)
+        m_musicReactive = new MusicReactive(this, this);
+    return m_musicReactive;
+}
+#endif
 
 void Doc::destroyAudioCapture()
 {
@@ -1422,6 +1442,10 @@ bool Doc::loadXML(QXmlStreamReader &doc, bool loadIO)
         {
             monitorProperties()->loadXML(doc, this);
         }
+        else if (doc.name() == KXMLQLCMusicReactive)
+        {
+            m_musicReactiveConfig.loadXML(doc);
+        }
         else if (doc.name() == KXMLQLCExtraData)
         {
             QString key = doc.attributes().value(KXMLQLCExtraDataName).toString();
@@ -1503,6 +1527,9 @@ bool Doc::saveXML(QXmlStreamWriter *doc) const
 
     if (m_monitorProps != NULL)
         m_monitorProps->saveXML(doc, this);
+
+    if (!m_musicReactiveConfig.isDefault())
+        m_musicReactiveConfig.saveXML(doc);
 
     for (auto it = m_extraData.cbegin(); it != m_extraData.cend(); ++it)
     {

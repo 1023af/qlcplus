@@ -70,6 +70,7 @@ add_library(${module_name}
     inputselectionwidget.cpp inputselectionwidget.h inputselectionwidget.ui
     knobwidget.cpp knobwidget.h
     monitor/monitor.cpp monitor/monitor.h
+    sceneassistantdialog.cpp sceneassistantdialog.h
     monitor/monitorbackgroundselection.cpp monitor/monitorbackgroundselection.h monitor/monitorbackgroundselection.ui
     monitor/monitorfixture.cpp monitor/monitorfixture.h
     monitor/monitorfixtureitem.cpp monitor/monitorfixtureitem.h
@@ -147,6 +148,10 @@ add_library(${module_name}
     ${QM_FILES}
 )
 
+if(QT_VERSION_MAJOR GREATER 5)
+    target_sources(${module_name} PRIVATE musicreactivewindow.cpp musicreactivewindow.h)
+endif()
+
 target_include_directories(${module_name} PUBLIC
     ../../engine/audio/src
     ../../engine/src
@@ -158,6 +163,7 @@ target_include_directories(${module_name} PUBLIC
 )
 
 target_link_libraries(${module_name} PUBLIC
+    Qt${QT_MAJOR_VERSION}::Network
     Qt${QT_MAJOR_VERSION}::Core
     Qt${QT_MAJOR_VERSION}::Gui
     Qt${QT_MAJOR_VERSION}::Multimedia

@@ -559,6 +559,54 @@ bool ScriptRunner::setFunctionAttribute(quint32 fID, QString attributeName, floa
     return true;
 }
 
+QStringList ScriptRunner::splitSystemCommand(const QString &command)
+{
+    // Split on whitespace. Text enclosed in single quotes is kept as a
+    // single token (quotes removed), so that both the program path and
+    // the arguments can contain spaces, e.g.
+    // 'C:\Program Files\App\app.exe' --play 'my song.mp3'
+    // A quote opens a group only at the start of a token and closes it
+    // only before whitespace (or at the end), so apostrophes inside words
+    // (e.g. don't) are kept literally.
+    QStringList tokens;
+    QString current;
+    bool inQuotes = false;
+    bool hasToken = false;
+
+    for (int i = 0; i < command.length(); i++)
+    {
+        const QChar c = command.at(i);
+        const bool atTokenEnd = (i + 1 == command.length()) || command.at(i + 1).isSpace();
+
+        if (c == QLatin1Char('\'') && inQuotes == false && hasToken == false)
+        {
+            inQuotes = true;
+            hasToken = true;
+        }
+        else if (c == QLatin1Char('\'') && inQuotes == true && atTokenEnd)
+        {
+            inQuotes = false;
+        }
+        else if (c.isSpace() && inQuotes == false)
+        {
+            if (hasToken)
+                tokens << current;
+            current.clear();
+            hasToken = false;
+        }
+        else
+        {
+            current.append(c);
+            hasToken = true;
+        }
+    }
+
+    if (hasToken)
+        tokens << current;
+
+    return tokens;
+}
+
 bool ScriptRunner::systemCommand(QString command)
 {
     if (m_running == false)
@@ -566,47 +614,12 @@ bool ScriptRunner::systemCommand(QString command)
 
     qDebug() << Q_FUNC_INFO;
 
-    // tokenize the command by splitting the base
-    // program name and the arguments
-    QStringList tokens = command.split(" ");
-    if (tokens.count() == 0)
+    QStringList tokens = splitSystemCommand(command);
+    if (tokens.isEmpty())
         return false;
 
-    QString programName = tokens.first();
-    QString multiPartArg;
-    QStringList programArgs;
-    for (int i = 1; i < tokens.size(); i++)
-    {
-        QString token = tokens.at(i);
-        if (token.startsWith("'") && token.endsWith("'"))
-        {
-            programArgs << token.mid(1, token.length() - 2);
-        }
-        else if (token.startsWith("'"))
-        {
-            multiPartArg.clear();
-            multiPartArg.append(token.mid(1));
-        }
-        else
-        {
-            if (multiPartArg.isEmpty())
-                programArgs << token;
-            else
-            {
-                multiPartArg.append(" ");
-                if (token.endsWith("'"))
-                {
-                    multiPartArg.append(token.mid(0, token.length() - 1));
-                    programArgs << multiPartArg;
-                    multiPartArg.clear();
-                }
-                else
-                {
-                    multiPartArg.append(token);
-                }
-            }
-        }
-    }
+    QString programName = tokens.takeFirst();
+    QStringList programArgs = tokens;
 
 #if !defined(Q_OS_IOS)
     qint64 pid;

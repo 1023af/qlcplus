@@ -15,6 +15,11 @@ target_link_libraries(script_test PRIVATE
     qlcplusengine
 )
 
+if(qmlui)
+    target_compile_definitions(script_test PRIVATE QLC_SCRIPT_V4)
+    target_link_libraries(script_test PRIVATE Qt${QT_MAJOR_VERSION}::Qml)
+endif()
+
 # Consider using qt_generate_deploy_app_script() for app deployment if
 # the project can use Qt 6.3. In that case rerun qmake2cmake with
 # --min-qt-version=6.3.

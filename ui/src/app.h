@@ -169,6 +169,10 @@ public slots:
 
     void slotControlMonitor();
     void slotAddressTool();
+    void slotSceneAssistant();
+#ifdef QLC_MUSIC_REACTIVE
+    void slotMusicReactive();
+#endif
     void slotControlFullScreen();
     void slotControlFullScreen(bool usingGeometry);
     void slotControlBlackout();
@@ -197,10 +201,14 @@ private:
     QAction* m_modeToggleAction;
     QAction* m_controlMonitorAction;
     QAction* m_addressToolAction;
+#ifdef QLC_MUSIC_REACTIVE
+    QAction* m_musicReactiveAction;
+#endif
     QAction* m_controlFullScreenAction;
     QAction* m_controlBlackoutAction;
     QAction* m_controlPanicAction;
     QAction* m_dumpDmxAction;
+    QAction* m_sceneAssistantAction;
     QAction* m_liveEditAction;
     QAction* m_liveEditVirtualConsoleAction;
 

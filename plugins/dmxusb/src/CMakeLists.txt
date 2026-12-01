@@ -29,11 +29,17 @@ add_library(${module_name}
 
 if(WIN32)
     target_link_libraries(${module_name} PRIVATE winmm)
-    set(FTD2XXDIR "C:/projects/D2XXSDK")
-    target_link_libraries(${module_name} PRIVATE ${FTD2XXDIR}/amd64/libftd2xx.a)
-    target_include_directories(${module_name} PRIVATE ${FTD2XXDIR})
-    message("Building with FTD2xx support.")
-    set(WITH_D2XX TRUE)
+    set(FTD2XXDIR "C:/projects/D2XXSDK" CACHE PATH "FTDI D2XX SDK directory")
+    if(EXISTS "${FTD2XXDIR}/amd64/libftd2xx.a")
+        target_link_libraries(${module_name} PRIVATE ${FTD2XXDIR}/amd64/libftd2xx.a)
+        target_include_directories(${module_name} PRIVATE ${FTD2XXDIR})
+        message("Building with FTD2xx support.")
+        set(WITH_D2XX TRUE)
+    else()
+        # Local builds without the proprietary SDK: DMX USB devices are
+        # still available through the serial port (VCP) interface
+        message(WARNING "FTDI D2XX SDK not found in ${FTD2XXDIR}: building DMX USB without D2XX support")
+    endif()
 endif()
 
 if(ANDROID)

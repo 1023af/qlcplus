@@ -165,6 +165,12 @@ public slots:
     bool systemCommand(QString command);
 
     /**
+     * Split a system command line into program name and arguments.
+     * Whitespace separates tokens; text in single quotes stays together.
+     */
+    static QStringList splitSystemCommand(const QString &command);
+
+    /**
      * Handle "waitTime" command (int version)
      *
      * @param ms The time in milliseconds to wait

@@ -18,6 +18,9 @@
 */
 
 #include <QtTest>
+#ifdef QLC_SCRIPT_V4
+#include <QJSEngine>
+#endif
 
 #define private public
 
@@ -25,7 +28,12 @@
 #include "mastertimer.h"
 #include "script_test.h"
 #include "universe.h"
+#ifdef QLC_SCRIPT_V4
+#include "scriptv4.h"
+#include "scriptrunner.h"
+#else
 #include "script.h"
+#endif
 #include "doc.h"
 
 #undef private
@@ -68,5 +76,55 @@ void Script_Test::initial()
 
     scr.postRun(doc.masterTimer(), ua);
 }
+
+#ifdef QLC_SCRIPT_V4
+void Script_Test::splitSystemCommand()
+{
+    // Program path with spaces (GitHub issue #2267)
+    QCOMPARE(ScriptRunner::splitSystemCommand(
+                 R"('C:\Program Files (x86)\Clementine\clementine.exe' --play)"),
+             QStringList() << R"(C:\Program Files (x86)\Clementine\clementine.exe)" << "--play");
+
+    // Plain tokens and quoted arguments keep working as before
+    QCOMPARE(ScriptRunner::splitSystemCommand("echo hello world"),
+             QStringList() << "echo" << "hello" << "world");
+    QCOMPARE(ScriptRunner::splitSystemCommand("/usr/bin/mpg123 'my song.mp3' -q"),
+             QStringList() << "/usr/bin/mpg123" << "my song.mp3" << "-q");
+    QCOMPARE(ScriptRunner::splitSystemCommand("echo 'single'"),
+             QStringList() << "echo" << "single");
+
+    // Apostrophes inside words are literal; repeated spaces are ignored
+    QCOMPARE(ScriptRunner::splitSystemCommand("say  don't   stop"),
+             QStringList() << "say" << "don't" << "stop");
+
+    // Empty quoted argument is preserved, empty command gives no tokens
+    QCOMPARE(ScriptRunner::splitSystemCommand("prog ''"),
+             QStringList() << "prog" << "");
+    QVERIFY(ScriptRunner::splitSystemCommand("   ").isEmpty());
+}
+
+void Script_Test::convertLegacySystemCommand()
+{
+    // GitHub issue #2267: backslashes were emitted unescaped in the JS string
+    QString line = Script::convertLine(
+        QString(R"(systemcommand:"C:\Program Files (x86)\Clementine\clementine.exe" arg:--play)") + "\n");
+    QCOMPARE(line, QString(R"(Engine.systemCommand("'C:\\Program Files (x86)\\Clementine\\clementine.exe' --play");)") + "\n");
+
+    // The generated JavaScript must evaluate back to the original command
+    QJSEngine engine;
+    QString jsString = line.mid(line.indexOf('(') + 1);
+    jsString.truncate(jsString.lastIndexOf(')'));
+    QJSValue value = engine.evaluate(jsString);
+    QVERIFY(!value.isError());
+    QCOMPARE(value.toString(),
+             QString(R"('C:\Program Files (x86)\Clementine\clementine.exe' --play)"));
+    QCOMPARE(ScriptRunner::splitSystemCommand(value.toString()),
+             QStringList() << R"(C:\Program Files (x86)\Clementine\clementine.exe)" << "--play");
+
+    // Unix commands without quotes are unchanged
+    QCOMPARE(Script::convertLine("systemcommand:echo arg:asdf\n"),
+             QString(R"(Engine.systemCommand("echo asdf");)") + "\n");
+}
+#endif
 
 QTEST_MAIN(Script_Test)

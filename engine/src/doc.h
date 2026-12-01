@@ -38,8 +38,10 @@
 #include "qlcpalette.h"
 #include "function.h"
 #include "fixture.h"
+#include "musicreactiveconfig.h"
 
 class AudioCapture;
+class MusicReactive;
 class ServiceLoader;
 class RGBScriptsCache;
 class AudioPluginCache;
@@ -655,6 +657,23 @@ private:
     QMap<QString, QString> m_extraData;
 
 public:
+
+    /*********************************************************************
+     * Music Reactive
+     *********************************************************************/
+public:
+    /** Music Reactive settings and rules stored in the project */
+    MusicReactiveConfig &musicReactiveConfig() { return m_musicReactiveConfig; }
+    const MusicReactiveConfig &musicReactiveConfig() const { return m_musicReactiveConfig; }
+
+#ifdef QLC_MUSIC_REACTIVE
+    /** The Music Reactive runtime engine (created on first use) */
+    MusicReactive *musicReactive();
+#endif
+
+private:
+    MusicReactiveConfig m_musicReactiveConfig;
+    MusicReactive *m_musicReactive = nullptr;
 
     /*********************************************************************
      * Load & Save

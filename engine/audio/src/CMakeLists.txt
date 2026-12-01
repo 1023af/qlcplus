@@ -60,6 +60,10 @@ if(NOT ((QT_VERSION_MAJOR LESS 6)))
     target_sources(${module_name} PRIVATE
         audiocapture_qt6.cpp audiocapture_qt6.h
         audiorenderer_qt6.cpp audiorenderer_qt6.h
+        # Music Reactive (Qt 6 only, see QLC_MUSIC_REACTIVE in engine/src)
+        audioreactiveanalyzer.cpp audioreactiveanalyzer.h
+        audioreactivecapture.cpp audioreactivecapture.h
+        musicreactive.cpp musicreactive.h
     )
 endif()
 

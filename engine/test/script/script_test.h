@@ -29,6 +29,10 @@ class Script_Test final : public QObject
 private slots:
     void initTestCase();
     void initial();
+#ifdef QLC_SCRIPT_V4
+    void splitSystemCommand();
+    void convertLegacySystemCommand();
+#endif
 };
 
 #endif
