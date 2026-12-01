@@ -21,6 +21,7 @@
 #include <QSharedPointer>
 #include <QElapsedTimer>
 #include <QColor>
+#include <QPointF>
 #include <QStringList>
 #include <QMutex>
 #include <QMap>
@@ -86,6 +87,32 @@ public:
      *  strobe is on, they are flashed by software instead */
     QList<QPair<quint32, quint32> > computeSoftStrobeKeys() const;
 
+    /*********************************************************************
+     * Moving heads and dimmer effects (generated every MasterTimer tick)
+     *********************************************************************/
+    enum MoveMode { MoveNone, MoveCircle, MoveEight, MoveWave };
+    enum DimFxMode { DimFxNone, DimFxChase, DimFxWave, DimFxRandom, DimFxPulse };
+
+    /** Pan/tilt (0.0-1.0) of the movement @a mode at @a cycles (1.0 = one
+     *  full movement) around @a centerPan/@a centerTilt with @a size 0-1 */
+    static QPointF movePoint(int mode, double cycles, double centerPan,
+                             double centerTilt, double size);
+
+    /** Dimmer level 0.0-1.0 of fixture @a index (of @a count) for the
+     *  effect @a mode at @a beats (1.0 = one beat) */
+    static double dimFxLevel(int mode, double beats, int index, int count);
+
+    /** Named positions: centro, cima, baixo, esquerda, direita, leque */
+    static bool positionPreset(const QString &name, QPointF &point);
+
+    /** Pan/tilt channels of @a fxi with their 16-bit value @a point
+     *  (fine channels included) */
+    static void panTiltValues(const Fixture *fxi, const QPointF &point,
+                              QMap<QPair<quint32, quint32>, uchar> &values);
+
+    /** Values generated at @a ms by the running movement/dimmer effect */
+    QMap<QPair<quint32, quint32>, uchar> dynamicValues(qint64 ms) const;
+
     /** Software strobe frequency (Hz) for a strobe speed 0-255 */
     static double softStrobeHz(uchar speed);
 
@@ -95,6 +122,9 @@ public:
     bool strobe() const { return m_strobe; }
     bool blinder() const { return m_blinder; }
     bool colorActive() const { return m_colorOn; }
+
+    /** A movement or dimmer effect needs per-tick output */
+    bool dynamicActive() const;
 
 private:
     void setStrobe(bool on, int speed);
@@ -120,6 +150,16 @@ private:
     bool m_colorOn;
     QColor m_color;
     QSet<quint32> m_highlight;
+
+    QString m_position;          //! empty = pan/tilt left to the show
+    QPointF m_positionPoint;
+    int m_moveMode;
+    double m_moveSize;           //! 0-1
+    int m_moveSpeed;             //! 0-255
+    bool m_moveSpread;           //! fan the movement phase across fixtures
+    int m_dimFxMode;
+    int m_dimFxSpeed;            //! 0-255, used when not synced to the BPM
+    bool m_dimFxBpm;
     QMap<QPair<quint32, quint32>, uchar> m_testChannels;
 
     /** Protects m_values and m_dirty (main thread vs MasterTimer thread) */
@@ -129,6 +169,21 @@ private:
     QList<QPair<quint32, quint32> > m_softStrobeKeys;
     uchar m_softStrobeSpeed;
     QElapsedTimer m_softStrobeClock;
+    /** Snapshot of the effect settings, read by the MasterTimer thread */
+    struct DynParams
+    {
+        int move = MoveNone;
+        double size = 0.5;
+        double moveHz = 0.2;
+        bool spread = false;
+        bool fan = false;
+        QPointF center = QPointF(0.5, 0.5);
+        int dimFx = DimFxNone;
+        double beatsPerSecond = 2.0;
+        QColor color;            //! invalid = full white for dimmer-less fixtures
+    } m_dyn;
+    bool m_dynamic;              //! a movement or dimmer effect is running
+    QElapsedTimer m_dynamicClock;
     QMap<quint32, QSharedPointer<GenericFader> > m_faders;
 };
 

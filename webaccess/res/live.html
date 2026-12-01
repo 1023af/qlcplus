@@ -127,6 +127,28 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     <div class="hint">A cor fica por cima do show (RGB, RGBW, CMY e roda de cores). O dimmer continua a ser do show. Sem canal de strobe, o strobe pisca o dimmer por software (até 12 Hz).</div>
   </div>
 
+  <div class="row">
+    <div class="card" style="flex:1;min-width:300px">
+      <h2>Moving heads</h2>
+      <div class="grid" id="posGrid" style="grid-template-columns:repeat(auto-fill,minmax(90px,1fr))"></div>
+      <div class="grid" id="moveGrid" style="grid-template-columns:repeat(auto-fill,minmax(90px,1fr));margin-top:8px"></div>
+      <div class="fader"><label><span>Tamanho</span><span id="moveSizeVal">50%</span></label>
+        <input type="range" id="moveSize" min="0" max="255" value="128"></div>
+      <div class="fader"><label><span>Velocidade</span><span id="moveSpeedVal">25%</span></label>
+        <input type="range" id="moveSpeed" min="0" max="255" value="64"></div>
+      <button class="btn on" id="moveSpread" style="width:100%">DESFASAR CABEÇAS: SIM</button>
+      <div class="hint">As posições são relativas ao alcance pan/tilt de cada luz: dependem de como estão montadas.</div>
+    </div>
+    <div class="card" style="flex:1;min-width:300px">
+      <h2>Efeitos de dimmer</h2>
+      <div class="grid" id="dimGrid" style="grid-template-columns:repeat(auto-fill,minmax(90px,1fr))"></div>
+      <button class="btn on" id="dimBpm" style="width:100%;margin-top:8px">SINCRONIZAR AO BPM: SIM</button>
+      <div class="fader"><label><span>Velocidade (sem BPM)</span><span id="dimSpeedVal">50%</span></label>
+        <input type="range" id="dimSpeed" min="0" max="255" value="128"></div>
+      <div class="hint">Chase / onda / aleatório / pulso por cima do show. Strobe e blinder têm prioridade. Usa o TAP para acertar o BPM.</div>
+    </div>
+  </div>
+
   <div class="card">
     <h2>Funções</h2>
     <div class="row" style="margin-bottom:8px">
@@ -182,7 +204,11 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 (function () {
   const $ = (id) => document.getElementById(id);
   let ws = null, retry = 0;
-  const state = { blackout: 0, gm: 255, bpm: 0, strobe: 0, speed: 128, blinder: 0, color: "off" };
+  const state = { blackout: 0, gm: 255, bpm: 0, strobe: 0, speed: 128, blinder: 0, color: "off", pos: "off", move: "none", dimfx: "none" };
+  const POSITIONS = [["Centro","centro"],["Cima","cima"],["Baixo","baixo"],["Esquerda","esquerda"],["Direita","direita"],["Leque","leque"],["Largar","off"]];
+  const MOVES = [["Parado","none"],["Círculo","circle"],["Oito","eight"],["Onda","wave"]];
+  const DIMFX = [["Off","none"],["Chase","chase"],["Onda","wave"],["Aleatório","random"],["Pulso","pulse"]];
+  let moveSpread = true, dimBpm = true;
   const COLORS = [["Vermelho","ff0000"],["Laranja","ff6000"],["Âmbar","ffa000"],["Amarelo","ffff00"],
     ["Verde","00ff00"],["Ciano","00ffff"],["Azul","0000ff"],["Roxo","8000ff"],["Magenta","ff00ff"],
     ["Rosa","ff4080"],["Branco quente","ffc080"],["Branco","ffffff"]];
@@ -222,6 +248,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       if (p[1] === "state") {
         state.blackout = +p[2]; state.gm = +p[3]; state.bpm = +p[4];
         state.strobe = +p[5]; state.speed = +p[6]; state.blinder = +p[7]; state.color = p[8] || "off";
+        state.pos = p[9] || "off"; state.move = p[10] || "none"; state.dimfx = p[11] || "none";
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -255,7 +282,40 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     if (!dragging.speed) { $("speed").value = state.speed; }
     $("speedVal").textContent = Math.round(state.speed / 2.55) + "%";
     document.querySelectorAll(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.c === state.color));
+    document.querySelectorAll("#posGrid button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.pos && state.pos !== "off"));
+    document.querySelectorAll("#moveGrid button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.move));
+    document.querySelectorAll("#dimGrid button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.dimfx));
   }
+
+  function buttons(boxId, list, onClick) {
+    for (const [label, value] of list) {
+      const b = document.createElement("button"); b.className = "btn"; b.style.minHeight = "56px";
+      b.textContent = label; b.dataset.v = value; b.onclick = () => onClick(value);
+      $(boxId).appendChild(b);
+    }
+  }
+  const sendMove = (mode) => live("move", mode, $("moveSize").value, $("moveSpeed").value, moveSpread ? 1 : 0);
+  const sendDim = (mode) => live("dimfx", mode, $("dimSpeed").value, dimBpm ? 1 : 0);
+  buttons("posGrid", POSITIONS, (v) => live("pos", v));
+  buttons("moveGrid", MOVES, (v) => sendMove(v));
+  buttons("dimGrid", DIMFX, (v) => sendDim(v));
+  for (const [id, label] of [["moveSize", "moveSizeVal"], ["moveSpeed", "moveSpeedVal"], ["dimSpeed", "dimSpeedVal"]]) {
+    $(id).addEventListener("input", () => {
+      $(label).textContent = Math.round($(id).value / 2.55) + "%";
+      if (id === "dimSpeed") { if (state.dimfx !== "none") sendDim(state.dimfx); }
+      else if (state.move !== "none") sendMove(state.move);
+    });
+  }
+  $("moveSpread").addEventListener("click", () => {
+    moveSpread = !moveSpread; $("moveSpread").classList.toggle("on", moveSpread);
+    $("moveSpread").textContent = "DESFASAR CABEÇAS: " + (moveSpread ? "SIM" : "NÃO");
+    if (state.move !== "none") sendMove(state.move);
+  });
+  $("dimBpm").addEventListener("click", () => {
+    dimBpm = !dimBpm; $("dimBpm").classList.toggle("on", dimBpm);
+    $("dimBpm").textContent = "SINCRONIZAR AO BPM: " + (dimBpm ? "SIM" : "NÃO");
+    if (state.dimfx !== "none") sendDim(state.dimfx);
+  });
 
   for (const [name, hex] of COLORS) {
     const b = document.createElement("button");

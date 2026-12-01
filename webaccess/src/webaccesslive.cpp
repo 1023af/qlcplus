@@ -19,6 +19,8 @@
 #include <QDebug>
 #include <cmath>
 #include <climits>
+#include <QtMath>
+#include <QHash>
 
 #include "webaccesslive.h"
 #include "inputoutputmap.h"
@@ -65,14 +67,40 @@ bool isWhiteMix(const QLCChannel *ch)
 }
 }
 
+static QPointF fanCenter(const QPointF &base, int index, int count)
+{
+    if (count <= 1)
+        return base;
+    return QPointF(0.3 + 0.4 * double(index) / double(count - 1), base.y());
+}
+
+static bool hasPanTilt(const Fixture *fxi)
+{
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch && (ch->group() == QLCChannel::Pan || ch->group() == QLCChannel::Tilt))
+            return true;
+    }
+    return false;
+}
+
 WebAccessLive::WebAccessLive(Doc *doc)
     : m_doc(doc)
     , m_strobe(false)
     , m_strobeSpeed(128)
     , m_blinder(false)
     , m_colorOn(false)
+    , m_moveMode(MoveNone)
+    , m_moveSize(0.5)
+    , m_moveSpeed(64)
+    , m_moveSpread(true)
+    , m_dimFxMode(DimFxNone)
+    , m_dimFxSpeed(128)
+    , m_dimFxBpm(true)
     , m_dirty(false)
     , m_softStrobeSpeed(128)
+    , m_dynamic(false)
 {
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
@@ -296,6 +324,21 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
 {
     QMap<QPair<quint32, quint32>, uchar> values = m_testChannels;
 
+    // static position (a running movement writes pan/tilt by itself)
+    if (!m_position.isEmpty() && m_moveMode == MoveNone)
+    {
+        QList<const Fixture*> movers;
+        for (const Fixture *fxi : m_doc->fixtures())
+            if (hasPanTilt(fxi))
+                movers.append(fxi);
+        for (int i = 0; i < movers.count(); i++)
+        {
+            QPointF p = m_position == "leque" ? fanCenter(m_positionPoint, i, movers.count())
+                                              : m_positionPoint;
+            panTiltValues(movers[i], p, values);
+        }
+    }
+
     for (const Fixture *fxi : m_doc->fixtures())
     {
         if (m_colorOn)
@@ -365,6 +408,175 @@ QList<QPair<quint32, quint32> > WebAccessLive::computeSoftStrobeKeys() const
     return keys;
 }
 
+/*********************************************************************
+ * Moving heads & dimmer effects
+ *********************************************************************/
+
+QPointF WebAccessLive::movePoint(int mode, double cycles, double centerPan,
+                                 double centerTilt, double size)
+{
+    const double a = 2.0 * M_PI * cycles;
+    const double r = qBound(0.0, size, 1.0) * 0.5;
+    double pan = centerPan, tilt = centerTilt;
+
+    switch (mode)
+    {
+        case MoveCircle:
+            pan += r * std::cos(a);
+            tilt += r * std::sin(a);
+        break;
+        case MoveEight:
+            pan += r * std::sin(a);
+            tilt += r * 0.5 * std::sin(2.0 * a);
+        break;
+        case MoveWave:   // side to side sweep with a small lift, "ballyhoo" style
+            pan += r * std::sin(a);
+            tilt += r * 0.3 * std::sin(3.0 * a);
+        break;
+        default:
+        break;
+    }
+    return QPointF(qBound(0.0, pan, 1.0), qBound(0.0, tilt, 1.0));
+}
+
+double WebAccessLive::dimFxLevel(int mode, double beats, int index, int count)
+{
+    if (count <= 0)
+        return 0.0;
+
+    const double frac = beats - std::floor(beats);
+    switch (mode)
+    {
+        case DimFxChase:
+            return (qint64(std::floor(beats)) % count) == index ? 1.0 : 0.0;
+        case DimFxWave:
+            return 0.5 + 0.5 * std::sin(2.0 * M_PI * (beats / 2.0 - double(index) / double(count)));
+        case DimFxRandom:
+        {
+            // a new random third of the fixtures on every beat, same result
+            // for the same beat so every tick of that beat agrees
+            quint32 h = qHash(qint64(std::floor(beats)) * 7919 + index);
+            return (h % 3) == 0 ? 1.0 : 0.0;
+        }
+        case DimFxPulse:
+            return (1.0 - frac) * (1.0 - frac);   // hit on the beat, then decay
+        default:
+            return 1.0;
+    }
+}
+
+bool WebAccessLive::positionPreset(const QString &name, QPointF &point)
+{
+    static const QMap<QString, QPointF> presets = {
+        { "centro",   QPointF(0.5, 0.5) },
+        { "cima",     QPointF(0.5, 0.3) },
+        { "baixo",    QPointF(0.5, 0.7) },
+        { "esquerda", QPointF(0.35, 0.5) },
+        { "direita",  QPointF(0.65, 0.5) },
+        { "leque",    QPointF(0.5, 0.5) },   // spread per fixture, see fanCenter
+    };
+    if (!presets.contains(name))
+        return false;
+    point = presets.value(name);
+    return true;
+}
+
+void WebAccessLive::panTiltValues(const Fixture *fxi, const QPointF &point,
+                                  QMap<QPair<quint32, quint32>, uchar> &values)
+{
+    const quint16 pan = quint16(qRound(qBound(0.0, point.x(), 1.0) * 65535.0));
+    const quint16 tilt = quint16(qRound(qBound(0.0, point.y(), 1.0) * 65535.0));
+
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch == nullptr)
+            continue;
+        quint16 v;
+        if (ch->group() == QLCChannel::Pan)
+            v = pan;
+        else if (ch->group() == QLCChannel::Tilt)
+            v = tilt;
+        else
+            continue;
+        values[qMakePair(fxi->id(), i)] =
+            ch->controlByte() == QLCChannel::LSB ? uchar(v & 0xFF) : uchar(v >> 8);
+    }
+}
+
+bool WebAccessLive::dynamicActive() const
+{
+    bool dimFx = m_dimFxMode != DimFxNone && !m_strobe && !m_blinder;
+    return m_moveMode != MoveNone || dimFx;
+}
+
+QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) const
+{
+    QMap<QPair<quint32, quint32>, uchar> values;
+    const double seconds = double(ms) / 1000.0;
+
+    QList<const Fixture*> movers, lights;
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        if (hasPanTilt(fxi))
+            movers.append(fxi);
+        lights.append(fxi);
+    }
+
+    if (m_dyn.move != MoveNone)
+    {
+        for (int i = 0; i < movers.count(); i++)
+        {
+            double phase = m_dyn.spread ? double(i) / double(movers.count()) : 0.0;
+            QPointF c = m_dyn.fan ? fanCenter(m_dyn.center, i, movers.count()) : m_dyn.center;
+            QPointF p = movePoint(m_dyn.move, seconds * m_dyn.moveHz + phase, c.x(), c.y(), m_dyn.size);
+            panTiltValues(movers[i], p, values);
+        }
+    }
+
+    if (m_dyn.dimFx != DimFxNone)
+    {
+        const double beats = seconds * m_dyn.beatsPerSecond;
+        for (int i = 0; i < lights.count(); i++)
+        {
+            const Fixture *fxi = lights[i];
+            const double level = dimFxLevel(m_dyn.dimFx, beats, i, lights.count());
+
+            QList<quint32> dimmers, mix;
+            for (quint32 c = 0; c < fxi->channels(); c++)
+            {
+                const QLCChannel *ch = fxi->channel(c);
+                if (ch == nullptr || ch->controlByte() != QLCChannel::MSB)
+                    continue;
+                if (isDimmer(ch))
+                    dimmers.append(c);
+                else if (isWhiteMix(ch))
+                    mix.append(c);
+            }
+
+            if (!dimmers.isEmpty())
+            {
+                for (quint32 c : dimmers)
+                    values[qMakePair(fxi->id(), c)] = uchar(qRound(level * 255.0));
+            }
+            else if (!mix.isEmpty())
+            {
+                // no dimmer: scale the colour LEDs (the live colour, or white)
+                QMap<QPair<quint32, quint32>, uchar> colour;
+                if (m_dyn.color.isValid())
+                    colorValues(fxi, m_dyn.color, colour);
+                for (quint32 c : mix)
+                {
+                    int base = colour.value(qMakePair(fxi->id(), c), 255);
+                    values[qMakePair(fxi->id(), c)] = uchar(qRound(level * base));
+                }
+            }
+        }
+    }
+
+    return values;
+}
+
 double WebAccessLive::softStrobeHz(uchar speed)
 {
     // the MasterTimer runs at 50Hz: above ~12Hz flashes would merge
@@ -383,8 +595,26 @@ void WebAccessLive::rebuild()
     QMap<QPair<quint32, quint32>, uchar> values = computeValues();
     QList<QPair<quint32, quint32> > softKeys = computeSoftStrobeKeys();
 
+    DynParams dyn;
+    dyn.move = m_moveMode;
+    dyn.size = m_moveSize;
+    dyn.moveHz = 0.05 + double(m_moveSpeed) * 0.95 / 255.0;    // up to 1 turn/s
+    dyn.spread = m_moveSpread;
+    dyn.fan = m_position == "leque";
+    dyn.center = m_position.isEmpty() ? QPointF(0.5, 0.5) : m_positionPoint;
+    dyn.dimFx = (m_strobe || m_blinder) ? int(DimFxNone) : m_dimFxMode;
+    int bpm = m_doc->inputOutputMap()->bpmNumber();
+    dyn.beatsPerSecond = (m_dimFxBpm && bpm > 0) ? double(bpm) / 60.0
+                                                 : 0.5 + double(m_dimFxSpeed) * 7.5 / 255.0;
+    dyn.color = m_colorOn ? m_color : QColor();
+    bool dynamic = dynamicActive();
+
     QMutexLocker locker(&m_mutex);
     m_values = values;
+    m_dyn = dyn;
+    if (dynamic && !m_dynamic)
+        m_dynamicClock.start();
+    m_dynamic = dynamic;
     if (!softKeys.isEmpty() && m_softStrobeKeys.isEmpty())
         m_softStrobeClock.start();
     m_softStrobeKeys = softKeys;
@@ -442,6 +672,9 @@ void WebAccessLive::releaseAll()
     m_strobe = false;
     m_blinder = false;
     m_colorOn = false;
+    m_position.clear();
+    m_moveMode = MoveNone;
+    m_dimFxMode = DimFxNone;
     m_highlight.clear();
     m_testChannels.clear();
     rebuild();
@@ -456,7 +689,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
     Q_UNUSED(timer)
 
     QMutexLocker locker(&m_mutex);
-    if (m_dirty == false && m_softStrobeKeys.isEmpty())
+    if (m_dirty == false && m_softStrobeKeys.isEmpty() && m_dynamic == false)
         return;
 
     auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value)
@@ -514,6 +747,17 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         }
     }
 
+    if (m_dynamic)
+    {
+        QMap<QPair<quint32, quint32>, uchar> dyn = dynamicValues(m_dynamicClock.elapsed());
+        QMapIterator<QPair<quint32, quint32>, uchar> dit(dyn);
+        while (dit.hasNext())
+        {
+            dit.next();
+            write(dit.key().first, dit.key().second, dit.value());
+        }
+    }
+
     if (!m_softStrobeKeys.isEmpty())
     {
         uchar value = softStrobeLit(m_softStrobeClock.elapsed(), m_softStrobeSpeed) ? 255 : 0;
@@ -529,14 +773,19 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
 QString WebAccessLive::stateMessage() const
 {
     InputOutputMap *io = m_doc->inputOutputMap();
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7")
+    static const char *moves[] = { "none", "circle", "eight", "wave" };
+    static const char *dimfx[] = { "none", "chase", "wave", "random", "pulse" };
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
             .arg(m_strobe ? 1 : 0)
             .arg(m_strobeSpeed)
             .arg(m_blinder ? 1 : 0)
-            .arg(m_colorOn ? m_color.name().mid(1) : QString("off"));
+            .arg(m_colorOn ? m_color.name().mid(1) : QString("off"))
+            .arg(m_position.isEmpty() ? QString("off") : m_position)
+            .arg(QString(moves[m_moveMode]))
+            .arg(QString(dimfx[m_dimFxMode]));
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -638,6 +887,7 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         if (io->beatGeneratorType() != InputOutputMap::Internal)
             io->setBeatGeneratorType(InputOutputMap::Internal);
         io->setBpmNumber(bpm);
+        rebuild();   // dimmer effects follow the new tempo
     }
     else if (cmd == "strobe")
         setStrobe(arg(1).toInt() != 0, arg(2).isEmpty() ? -1 : arg(2).toInt());
@@ -645,6 +895,48 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setBlinder(arg(1).toInt() != 0);
     else if (cmd == "color")
         setColor(arg(1));
+    else if (cmd == "pos")
+    {
+        // pos|<preset> or pos|off
+        QPointF point;
+        if (positionPreset(arg(1), point))
+        {
+            m_position = arg(1);
+            m_positionPoint = point;
+        }
+        else
+        {
+            m_position.clear();
+        }
+        rebuild();
+    }
+    else if (cmd == "move")
+    {
+        // move|none/circle/eight/wave|size 0-255|speed 0-255|spread 0/1
+        static const QMap<QString, int> modes = {
+            { "none", MoveNone }, { "circle", MoveCircle }, { "eight", MoveEight }, { "wave", MoveWave } };
+        m_moveMode = modes.value(arg(1), MoveNone);
+        if (!arg(2).isEmpty())
+            m_moveSize = qBound(0, arg(2).toInt(), 255) / 255.0;
+        if (!arg(3).isEmpty())
+            m_moveSpeed = qBound(0, arg(3).toInt(), 255);
+        if (!arg(4).isEmpty())
+            m_moveSpread = arg(4).toInt() != 0;
+        rebuild();
+    }
+    else if (cmd == "dimfx")
+    {
+        // dimfx|none/chase/wave/random/pulse|speed 0-255|bpm sync 0/1
+        static const QMap<QString, int> modes = {
+            { "none", DimFxNone }, { "chase", DimFxChase }, { "wave", DimFxWave },
+            { "random", DimFxRandom }, { "pulse", DimFxPulse } };
+        m_dimFxMode = modes.value(arg(1), DimFxNone);
+        if (!arg(2).isEmpty())
+            m_dimFxSpeed = qBound(0, arg(2).toInt(), 255);
+        if (!arg(3).isEmpty())
+            m_dimFxBpm = arg(3).toInt() != 0;
+        rebuild();
+    }
     else if (cmd == "highlight")
         setHighlight(arg(1).toUInt(), arg(2).toInt() != 0);
     else if (cmd == "channel")

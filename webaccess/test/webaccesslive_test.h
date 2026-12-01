@@ -47,6 +47,11 @@ private slots:
     void colorReleaseAndState();
     void softStrobeForParsOnly();
     void softStrobeTiming();
+    void movePoints();
+    void positionsAndFineChannels();
+    void movementCommand();
+    void dimFxLevels();
+    void dimFxCommandAndPriority();
 
 private:
     Fixture *buildLed(quint32 address);

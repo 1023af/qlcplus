@@ -438,4 +438,132 @@ void WebAccessLive_Test::softStrobeTiming()
     }
 }
 
+static Fixture *buildMover(Doc *doc, quint32 address)
+{
+    QList<QLCChannel*> chans;
+    QLCChannel *pan = makeChannel("Pan", QLCChannel::Pan);
+    QLCChannel *panFine = makeChannel("Pan fine", QLCChannel::Pan);
+    panFine->setControlByte(QLCChannel::LSB);
+    QLCChannel *tilt = makeChannel("Tilt", QLCChannel::Tilt);
+    chans << pan << panFine << tilt << makeChannel("Dimmer", QLCChannel::Intensity);
+    return buildCustom(doc, address, chans);
+}
+
+void WebAccessLive_Test::movePoints()
+{
+    // no movement: stays at the centre
+    QCOMPARE(WebAccessLive::movePoint(WebAccessLive::MoveNone, 0.3, 0.4, 0.6, 1.0), QPointF(0.4, 0.6));
+
+    // circle of size 1 around the centre: radius 0.5
+    QPointF p0 = WebAccessLive::movePoint(WebAccessLive::MoveCircle, 0.0, 0.5, 0.5, 1.0);
+    QVERIFY(qAbs(p0.x() - 1.0) < 1e-9 && qAbs(p0.y() - 0.5) < 1e-9);
+    QPointF p1 = WebAccessLive::movePoint(WebAccessLive::MoveCircle, 0.25, 0.5, 0.5, 1.0);
+    QVERIFY(qAbs(p1.x() - 0.5) < 1e-9 && qAbs(p1.y() - 1.0) < 1e-9);
+
+    // always inside 0..1, even off-centre
+    for (int mode : {WebAccessLive::MoveCircle, WebAccessLive::MoveEight, WebAccessLive::MoveWave})
+        for (double c = 0; c < 2; c += 0.05)
+        {
+            QPointF p = WebAccessLive::movePoint(mode, c, 0.9, 0.1, 1.0);
+            QVERIFY(p.x() >= 0 && p.x() <= 1 && p.y() >= 0 && p.y() <= 1);
+        }
+}
+
+void WebAccessLive_Test::positionsAndFineChannels()
+{
+    QPointF pt;
+    QVERIFY(WebAccessLive::positionPreset("centro", pt));
+    QCOMPARE(pt, QPointF(0.5, 0.5));
+    QVERIFY(!WebAccessLive::positionPreset("nowhere", pt));
+
+    Fixture *mh = buildMover(m_doc, 0);
+    QMap<Key, uchar> v;
+    WebAccessLive::panTiltValues(mh, QPointF(0.5, 1.0), v);
+    QCOMPARE(v.value(Key(mh->id(), 0)), uchar(0x80));   // 32768 >> 8
+    QCOMPARE(v.value(Key(mh->id(), 1)), uchar(0x00));   // fine byte
+    QCOMPARE(v.value(Key(mh->id(), 2)), uchar(255));
+    QVERIFY(!v.contains(Key(mh->id(), 3)));             // dimmer untouched
+}
+
+void WebAccessLive_Test::movementCommand()
+{
+    Fixture *a = buildMover(m_doc, 0);
+    Fixture *b = buildMover(m_doc, 10);
+    buildPar(20);
+    WebAccessLive live(m_doc);
+
+    live.handleCommand(QStringList() << "pos" << "cima");
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(a->id(), 2)), uchar(qRound(0.3 * 65535) >> 8));
+
+    // fan: the two heads point to different places
+    live.handleCommand(QStringList() << "pos" << "leque");
+    v = live.computeValues();
+    QVERIFY(v.value(Key(a->id(), 0)) < v.value(Key(b->id(), 0)));
+
+    // a movement replaces the static position and runs in dynamicValues()
+    QString state = live.handleCommand(QStringList() << "move" << "circle" << "255" << "128" << "1");
+    QCOMPARE(state.split('|').at(10), QString("circle"));
+    QVERIFY(live.dynamicActive());
+    QVERIFY(!live.computeValues().contains(Key(a->id(), 0)));
+    QMap<Key, uchar> d0 = live.dynamicValues(0);
+    QMap<Key, uchar> d1 = live.dynamicValues(700);
+    QVERIFY(d0.contains(Key(a->id(), 0)) && d0.contains(Key(b->id(), 2)));
+    QVERIFY(d0 != d1);                                   // it moves
+    QVERIFY(d0.value(Key(a->id(), 0)) != d0.value(Key(b->id(), 0)));   // spread phase
+
+    live.handleCommand(QStringList() << "move" << "none");
+    QVERIFY(!live.dynamicActive());
+    live.handleCommand(QStringList() << "pos" << "off");
+    QVERIFY(live.computeValues().isEmpty());
+}
+
+void WebAccessLive_Test::dimFxLevels()
+{
+    // chase: one fixture at a time, moving on every beat
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxChase, 0.5, 0, 4), 1.0);
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxChase, 0.5, 1, 4), 0.0);
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxChase, 1.5, 1, 4), 1.0);
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxChase, 4.5, 0, 4), 1.0);
+
+    // pulse: full on the beat, dark just before the next
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxPulse, 3.0, 0, 4), 1.0);
+    QVERIFY(WebAccessLive::dimFxLevel(WebAccessLive::DimFxPulse, 3.95, 0, 4) < 0.01);
+
+    // wave and random stay in range; random is stable inside a beat
+    for (double b = 0; b < 8; b += 0.1)
+        for (int i = 0; i < 6; i++)
+        {
+            double w = WebAccessLive::dimFxLevel(WebAccessLive::DimFxWave, b, i, 6);
+            QVERIFY(w >= 0.0 && w <= 1.0);
+        }
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxRandom, 2.1, 3, 6),
+             WebAccessLive::dimFxLevel(WebAccessLive::DimFxRandom, 2.9, 3, 6));
+    QCOMPARE(WebAccessLive::dimFxLevel(WebAccessLive::DimFxChase, 1.0, 0, 0), 0.0);
+}
+
+void WebAccessLive_Test::dimFxCommandAndPriority()
+{
+    Fixture *par = buildPar(0);
+    Fixture *par2 = buildPar(5);
+    WebAccessLive live(m_doc);
+
+    QString state = live.handleCommand(QStringList() << "dimfx" << "chase" << "255" << "0");
+    QCOMPARE(state.split('|').at(11), QString("chase"));
+    QVERIFY(live.dynamicActive());
+    QMap<Key, uchar> d = live.dynamicValues(0);
+    QCOMPARE(d.value(Key(par->id(), 0)), uchar(255));
+    QCOMPARE(d.value(Key(par2->id(), 0)), uchar(0));
+
+    // strobe and blinder take over the dimmers
+    live.handleCommand(QStringList() << "blinder" << "1");
+    QVERIFY(!live.dynamicActive());
+    live.handleCommand(QStringList() << "blinder" << "0");
+    QVERIFY(live.dynamicActive());
+
+    live.handleCommand(QStringList() << "release");
+    QVERIFY(!live.dynamicActive());
+    QCOMPARE(live.stateMessage().split('|').at(11), QString("none"));
+}
+
 QTEST_MAIN(WebAccessLive_Test)
