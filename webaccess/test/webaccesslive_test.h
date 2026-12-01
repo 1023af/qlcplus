@@ -55,6 +55,7 @@ private slots:
     void groupsSelection();
     void storeScene();
     void theatreCues();
+    void theatreExtras();
 
 private:
     Fixture *buildLed(quint32 address);

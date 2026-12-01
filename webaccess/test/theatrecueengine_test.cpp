@@ -176,4 +176,67 @@ void TheatreCueEngine_Test::notes()
     QCOMPARE(plain.label, QString("nota antiga"));
 }
 
+void TheatreCueEngine_Test::delay()
+{
+    TheatreCueEngine e;
+    Cue c2 = cue("2", 1000, 1000, {{Key(0, 0), 200}});
+    c2.delayMs = 500;
+    e.setCues({ cue("1", 0, 0, {{Key(0, 0), 0}}), c2 });
+    e.go(0); e.tick(0);
+    e.go(1000);
+    QCOMPARE(e.tick(1400).value(Key(0, 0)), uchar(0));     // still waiting
+    QCOMPARE(e.tick(2000).value(Key(0, 0)), uchar(100));   // half of the fade
+    QCOMPARE(e.tick(2500).value(Key(0, 0)), uchar(200));
+    QCOMPARE(e.progress(2500), 100);
+
+    // delay survives the note
+    Cue back;
+    TheatreCueEngine::unpackNote(TheatreCueEngine::packNote(c2), 0, back);
+    QCOMPARE(back.delayMs, 500);
+    QCOMPARE(back.notes, QString());
+}
+
+void TheatreCueEngine_Test::holdResume()
+{
+    TheatreCueEngine e;
+    e.setCues({ cue("1", 1000, 1000, {{Key(0, 0), 200}}, 0), cue("2", 0, 0, {{Key(0, 0), 10}}) });
+    e.go(0);
+    QCOMPARE(e.tick(500).value(Key(0, 0)), uchar(100));
+    e.pause(500);
+    QVERIFY(e.isPaused());
+    QCOMPARE(e.tick(5000).value(Key(0, 0)), uchar(100));   // frozen
+    QCOMPARE(e.currentIndex(), 0);                          // no follow while held
+    e.resume(5000);
+    QCOMPARE(e.tick(5250).value(Key(0, 0)), uchar(150));   // continues from where it was
+    e.tick(5500);
+    e.tick(5501);
+    QCOMPARE(e.currentIndex(), 1);                          // follow after the remaining fade
+}
+
+void TheatreCueEngine_Test::manualCrossfade()
+{
+    TheatreCueEngine e;
+    e.setCues({ cue("1", 0, 0, {{Key(0, 0), 0}, {Key(1, 0), 200}}),
+                cue("2", 9000, 9000, {{Key(0, 0), 200}, {Key(1, 0), 0}}, 0),
+                cue("3", 0, 0, {{Key(0, 0), 50}}) });
+    e.go(0); e.tick(0);
+    e.setManualMode(true);
+    e.go(10);
+    QVERIFY(e.isManual());
+    QCOMPARE(e.tick(99999).value(Key(0, 0)), uchar(0));     // time does nothing
+    e.setManualLevel(50, 100000);
+    QMap<Key, uchar> out = e.tick(100000);
+    QCOMPARE(out.value(Key(0, 0)), uchar(100));
+    QCOMPARE(out.value(Key(1, 0)), uchar(100));
+    QCOMPARE(e.progress(100000), 50);
+    QCOMPARE(e.currentIndex(), 1);                          // follow waits for the fader
+    e.setManualLevel(100, 100000);
+    QVERIFY(!e.isManual());
+    e.setManualLevel(0, 100001);                            // pulling back does nothing
+    QCOMPARE(e.tick(100001).value(Key(0, 0)), uchar(200));  // cue 2 complete, follow fires
+    QCOMPARE(e.currentIndex(), 2);
+    QVERIFY(!e.isManual());                                 // follow runs on time
+    QCOMPARE(e.tick(100002).value(Key(0, 0)), uchar(50));
+}
+
 QTEST_APPLESS_MAIN(TheatreCueEngine_Test)

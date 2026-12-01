@@ -191,6 +191,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       <div style="height:10px;background:#1d232c;border-radius:6px;margin-top:8px;overflow:hidden">
         <div id="cueBar" style="height:100%;width:0;background:var(--on);transition:width .25s"></div></div>
       <div class="hint" id="cueNotes"></div>
+      <div class="hint" id="cueClock" style="font-variant-numeric:tabular-nums;margin-top:6px">Espetáculo 00:00 · Nesta cue 00:00</div>
     </div>
   </div>
   <div class="row">
@@ -198,15 +199,41 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   </div>
   <div class="row">
     <button class="btn big" id="back">BACK</button>
+    <button class="btn big warn" id="cueHold">HOLD</button>
     <button class="btn big" id="cueRelease">RELEASE</button>
     <button class="btn big red" id="blackout2">BLACKOUT</button>
+  </div>
+  <div class="row">
+    <div class="card" style="flex:1;min-width:220px">
+      <h2>Ir para cue</h2>
+      <div class="row" style="margin:0"><input id="gotoNum" class="inp" style="flex:1" placeholder="nº" inputmode="decimal">
+        <button class="btn" id="gotoBtn">IR</button></div>
+    </div>
+    <div class="card" style="flex:2;min-width:260px">
+      <h2>Crossfade manual</h2>
+      <div class="row" style="margin:0;align-items:center">
+        <button class="btn" id="manualMode">FADE MANUAL: NÃO</button>
+        <input type="range" id="manualFader" min="0" max="100" value="0" style="flex:1" disabled>
+      </div>
+      <div class="hint">Ligado: cada GO espera que subas o fader (como uma mesa de teatro). Follows correm sempre a tempo.</div>
+    </div>
+    <div class="card" style="flex:1;min-width:220px">
+      <h2>Segurança</h2>
+      <button class="btn" id="cueUpdate" style="width:100%;margin-bottom:6px">UPDATE CUE ATUAL</button>
+      <button class="btn red" id="workLight" style="width:100%">LUZ DE SERVIÇO</button>
+    </div>
   </div>
   <div class="hint" style="margin-bottom:12px">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = release · B = blackout</div>
 
   <div class="card" style="margin-bottom:12px">
     <h2>Folha de cues</h2>
-    <table><thead><tr><th>Cue</th><th>Nome</th><th>In</th><th>Out</th><th>Follow</th><th></th></tr></thead>
-      <tbody id="cueTable"><tr><td colspan="6" class="empty">Sem cues.</td></tr></tbody></table>
+    <table><thead><tr><th>Cue</th><th>Nome</th><th>In</th><th>Out</th><th>Delay</th><th>Follow</th><th></th></tr></thead>
+      <tbody id="cueTable"><tr><td colspan="7" class="empty">Sem cues.</td></tr></tbody></table>
+  </div>
+
+  <div class="card" id="blindCard" style="margin-bottom:12px;display:none">
+    <h2 id="blindTitle">Pré-visualização (blind)</h2>
+    <div id="blindList" class="hint"></div>
   </div>
 
   <div class="card">
@@ -216,6 +243,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       <div class="fader" style="flex:2"><label>Nome</label><input id="fLabel" class="inp"></div>
       <div class="fader" style="min-width:80px;flex:0 0 80px"><label>In (s)</label><input id="fIn" class="inp" type="number" min="0" step="0.1" value="3"></div>
       <div class="fader" style="min-width:80px;flex:0 0 80px"><label>Out (s)</label><input id="fOut" class="inp" type="number" min="0" step="0.1" value="3"></div>
+      <div class="fader" style="min-width:80px;flex:0 0 80px"><label>Delay (s)</label><input id="fDelay" class="inp" type="number" min="0" step="0.1" placeholder="0"></div>
       <div class="fader" style="min-width:110px;flex:0 0 110px"><label>Follow (s)</label><input id="fFollow" class="inp" type="number" min="0" step="0.1" placeholder="manual"></div>
     </div>
     <div class="fader" style="margin-bottom:8px"><label>Notas (deixa, quem entra…)</label><input id="fNotes" class="inp"></div>
@@ -318,17 +346,20 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       } else if (p[1] === "cues") {
         if (p[2] === cueList()) {
           cues = [];
-          for (let i = 3; i + 5 < p.length; i += 6)
-            cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5] });
+          for (let i = 3; i + 6 < p.length; i += 7)
+            cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5], delay: +(p[i + 6] || 0) });
           renderCues();
         }
       } else if (p[1] === "cuestate") {
         const changed = cueState.index !== +p[3] || cueState.list !== p[2];
         cueState = { list: p[2], index: +p[3], progress: +p[4] };
+        applyCueFlags(p);
         renderCues();
         if (changed && p[2] !== "none" && p[2] !== cueList() && [...$("cueSelect").options].some((o) => o.value === p[2])) {
           $("cueSelect").value = p[2]; live("cues", p[2]);
         }
+      } else if (p[1] === "cueinfo") {
+        if (p[2] === cueList()) renderBlind(p);
       } else if (p[1] === "cuelist") {
         pendingList = p[2]; live("functions");
       } else if (p[1] === "cueerror") {
@@ -549,12 +580,12 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
   function renderCues() {
     const tb = $("cueTable"); tb.innerHTML = "";
-    if (!cues.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Sem cues. Monta um look no Live e grava a cue 1.</td></tr>'; }
+    if (!cues.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">Sem cues. Monta um look no Live e grava a cue 1.</td></tr>'; }
     const playing = cueState.list === cueList();
     cues.forEach((c, i) => {
       const tr = document.createElement("tr");
       if (playing && i === cueState.index) tr.className = "cur";
-      for (const t of [c.number, c.label + (c.notes ? " — " + c.notes : ""), sec(c.in), sec(c.out), c.follow < 0 ? "—" : sec(c.follow)]) {
+      for (const t of [c.number, c.label + (c.notes ? " — " + c.notes : ""), sec(c.in), sec(c.out), c.delay ? sec(c.delay) : "—", c.follow < 0 ? "—" : sec(c.follow)]) {
         const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
       }
       const act = document.createElement("td"); act.style.whiteSpace = "nowrap";
@@ -562,7 +593,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       goto.textContent = "IR"; goto.onclick = () => live("cuegoto", cueList(), i);
       const ed = document.createElement("button"); ed.className = "btn"; ed.style.padding = "6px 10px"; ed.style.minWidth = "0"; ed.style.marginLeft = "4px";
       ed.textContent = "EDITAR"; ed.onclick = () => startEdit(i);
-      act.append(goto, ed); tr.appendChild(act); tb.appendChild(tr);
+      const ver = document.createElement("button"); ver.className = "btn"; ver.style.padding = "6px 10px"; ver.style.minWidth = "0"; ver.style.marginLeft = "4px";
+      ver.textContent = "VER"; ver.onclick = () => live("cueinfo", cueList(), i);
+      act.append(goto, ed, ver); tr.appendChild(act); tb.appendChild(tr);
     });
     const cur = playing ? cues[cueState.index] : null;
     const next = cues[(playing ? cueState.index : -1) + 1];
@@ -580,13 +613,14 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     editing = i; const c = cues[i];
     $("fNum").value = c.number; $("fLabel").value = c.label; $("fIn").value = sec(c.in);
     $("fOut").value = sec(c.out); $("fFollow").value = c.follow < 0 ? "" : sec(c.follow); $("fNotes").value = c.notes;
+    $("fDelay").value = c.delay ? sec(c.delay) : "";
     $("cueFormTitle").textContent = "Editar cue " + c.number;
     $("fSave").textContent = "GUARDAR"; $("fDelete").style.display = ""; $("fCancel").style.display = "";
     $("cueFormHint").textContent = "Só muda número, nome, tempos e notas. Para mudar as luzes, grava de novo com o mesmo número.";
   }
   function stopEdit() {
     editing = -1;
-    for (const id of ["fNum", "fLabel", "fFollow", "fNotes"]) $(id).value = "";
+    for (const id of ["fNum", "fLabel", "fFollow", "fNotes", "fDelay"]) $(id).value = "";
     $("cueFormTitle").textContent = "Gravar cue"; $("fSave").textContent = "GRAVAR CUE";
     $("fDelete").style.display = "none"; $("fCancel").style.display = "none";
     $("cueFormHint").textContent = "Grava o que está no Live (cores, posições, blinder, faders dos Testes). Com tracking: só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.";
@@ -597,7 +631,8 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     if (!cueList()) return;
     const num = clean($("fNum").value.trim() || $("fNum").placeholder);
     const args = [num, clean($("fLabel").value), Math.max(0, ms($("fIn").value || "0")), Math.max(0, ms($("fOut").value || "0")),
-                  $("fFollow").value === "" ? "" : Math.max(0, ms($("fFollow").value)), clean($("fNotes").value)];
+                  $("fFollow").value === "" ? "" : Math.max(0, ms($("fFollow").value)), clean($("fNotes").value),
+                  $("fDelay").value === "" ? 0 : Math.max(0, ms($("fDelay").value))];
     if (editing >= 0) live("cueedit", cueList(), editing, ...args);
     else live("cuerecord", cueList(), ...args);
     stopEdit();
@@ -612,6 +647,50 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     if (name !== null) live("cuenew", clean(name));
   });
   $("cueSelect").addEventListener("change", () => { stopEdit(); if (cueList()) live("cues", cueList()); });
+
+  let manualMode = false, workLight = false, showStart = 0, cueStart = 0, lastIndex = -1;
+  $("cueHold").addEventListener("click", () => live("cuehold"));
+  $("gotoBtn").addEventListener("click", () => { const n = $("gotoNum").value.trim(); if (n && cueList()) live("cuegotonum", cueList(), n); });
+  $("gotoNum").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gotoBtn").click(); });
+  $("manualMode").addEventListener("click", () => live("cuemanualmode", manualMode ? 0 : 1));
+  $("manualFader").addEventListener("input", () => live("cuemanual", $("manualFader").value));
+  $("cueUpdate").addEventListener("click", () => {
+    if (cueList() && window.confirm("Gravar o Live por cima da cue que está em palco?")) live("cueupdate", cueList());
+  });
+  $("workLight").addEventListener("click", () => live("cueworklight", workLight ? 0 : 1));
+  const mmss = (t) => { const x = Math.max(0, Math.floor(t / 1000)); return String(Math.floor(x / 60)).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); };
+  setInterval(() => {
+    const now = Date.now();
+    $("cueClock").textContent = "Espetáculo " + (showStart ? mmss(now - showStart) : "00:00") + " · Nesta cue " + (cueStart ? mmss(now - cueStart) : "00:00");
+  }, 500);
+  function applyCueFlags(p) {
+    const paused = p[5] === "1", mode = p[6] === "1", manualActive = p[7] === "1";
+    manualMode = mode; workLight = p[8] === "1";
+    $("cueHold").classList.toggle("on", paused); $("cueHold").textContent = paused ? "RESUME" : "HOLD";
+    $("manualMode").classList.toggle("on", mode); $("manualMode").textContent = "FADE MANUAL: " + (mode ? "SIM" : "NÃO");
+    $("manualFader").disabled = !manualActive;
+    if (!manualActive && document.activeElement !== $("manualFader")) $("manualFader").value = 0;
+    $("workLight").classList.toggle("on", workLight);
+    const idx = +p[3];
+    if (idx !== lastIndex) {
+      if (idx >= 0 && lastIndex < 0 && !showStart) showStart = Date.now();
+      if (idx < 0) { showStart = 0; cueStart = 0; } else cueStart = Date.now();
+      lastIndex = idx;
+    }
+  }
+  function renderBlind(p) {
+    const idx = +p[3]; const c = cues[idx];
+    $("blindCard").style.display = "";
+    $("blindTitle").textContent = "Pré-visualização (blind) — cue " + (c ? c.number : idx + 1) + " · a negrito o que esta cue muda";
+    const box = $("blindList"); box.innerHTML = "";
+    if (p.length <= 4) { box.textContent = "Cue vazia."; return; }
+    for (let i = 4; i + 3 < p.length; i += 4) {
+      const line = document.createElement("div");
+      line.textContent = p[i] + " · " + p[i + 1] + ": " + Math.round(+p[i + 2] / 2.55) + "% (" + p[i + 2] + ")";
+      if (p[i + 3] === "1") { line.style.fontWeight = "700"; line.style.color = "var(--text)"; }
+      box.appendChild(line);
+    }
+  }
 
   const go = () => { if (cueList()) live("cuego", cueList()); };
   const back = () => { if (cueList()) live("cueback", cueList()); };

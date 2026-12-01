@@ -48,6 +48,7 @@ public:
         int fadeInMs = 3000;
         int fadeOutMs = 3000;
         int followMs = -1;    //! < 0: manual GO
+        int delayMs = 0;      //! wait before the fade starts
         Values values;        //! only the channels this cue changes
     };
 
@@ -68,6 +69,19 @@ public:
     bool gotoCue(int index, qint64 nowMs);
     /** Stop playback: the cue stack stops sending values */
     void release();
+
+    /** HOLD: freeze the running fade (and follow timers) / continue it */
+    void pause(qint64 nowMs);
+    void resume(qint64 nowMs);
+    bool isPaused() const { return m_paused; }
+
+    /** Manual crossfade: when on, every GO waits for the fader instead
+     *  of running on time. @a level 0-100 is the fader position */
+    void setManualMode(bool on) { m_manualMode = on; }
+    bool manualMode() const { return m_manualMode; }
+    void setManualLevel(int level, qint64 nowMs);
+    int manualLevel() const { return m_manualLevel; }
+    bool isManual() const { return m_manual; }
 
     /** Output at @a nowMs. Also fires follow cues */
     Values tick(qint64 nowMs);
@@ -93,7 +107,7 @@ public:
     static void unpackNote(const QString &note, int index, Cue &cue);
 
 private:
-    void startTransition(int target, qint64 nowMs, int inMs, int outMs);
+    void startTransition(int target, qint64 nowMs, int inMs, int outMs, bool allowManual = true);
     int transitionLength() const;
 
 private:
@@ -105,6 +119,13 @@ private:
     qint64 m_startMs = 0;
     int m_inMs = 0;
     int m_outMs = 0;
+    int m_delayMs = 0;
+    bool m_paused = false;
+    qint64 m_pausedAt = 0;
+    bool m_manualMode = false;
+    bool m_manual = false;    //! this transition follows the fader
+    int m_manualLevel = 0;
+    qint64 elapsedAt(qint64 nowMs) const;
 };
 
 #endif

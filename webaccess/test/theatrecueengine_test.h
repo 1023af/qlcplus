@@ -32,6 +32,9 @@ private slots:
     void channelLeavingFadesOut();
     void numbers();
     void notes();
+    void delay();
+    void holdResume();
+    void manualCrossfade();
 };
 
 #endif

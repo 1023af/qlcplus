@@ -683,7 +683,7 @@ void WebAccessLive_Test::theatreCues()
     // cue 1: A at 200
     cmd({"channel", QString::number(a->id()), "0", "200"});
     QStringList list = cmd({"cuerecord", cid, "1", "Abertura", "2000", "3000", "", "luz geral"}).split('|');
-    QCOMPARE(list.count(), 3 + 6);
+    QCOMPARE(list.count(), 3 + 7);
     QCOMPARE(list.at(3), QString("1"));
     QCOMPARE(list.at(4), QString("Abertura"));
     QCOMPARE(list.at(5), QString("2000"));
@@ -768,6 +768,71 @@ void WebAccessLive_Test::theatreCues()
     QVERIFY(cmd({"cuego", "9999"}).isEmpty());
     QCOMPARE(live.recordCue(9999, "1", "", 0, 0, -1, ""), -1);
     QCOMPARE(live.recordCue(cid.toUInt(), " ", "", 0, 0, -1, ""), -1);
+}
+
+void WebAccessLive_Test::theatreExtras()
+{
+    Fixture *a = buildPar(0);
+    Fixture *b = buildLed(5);
+    WebAccessLive live(m_doc);
+    auto cmd = [&live](const QStringList &c) { return live.handleCommand(c); };
+    QString cid = cmd({"cuenew", "Dança"}).split('|').at(2);
+
+    cmd({"channel", QString::number(a->id()), "0", "100"});
+    cmd({"cuerecord", cid, "1", "Um", "0", "0", "", "", "250"});
+    cmd({"channel", QString::number(a->id()), "0", "200"});
+    cmd({"cuerecord", cid, "2", "Dois", "0", "0", "", ""});
+    cmd({"channel", QString::number(a->id()), "0", "-1"});
+    QCOMPARE(live.loadCues(cid.toUInt()).at(0).delayMs, 250);
+
+    // blind preview of cue 2: A tracked at 200, own change
+    QStringList info = cmd({"cueinfo", cid, "1"}).split('|');
+    QCOMPARE(info.at(1), QString("cueinfo"));
+    QCOMPARE(info.count(), 4 + 4);
+    QCOMPARE(info.at(6), QString("200"));
+    QCOMPARE(info.at(7), QString("1"));
+    QVERIFY(cmd({"cueinfo", cid, "9"}).isEmpty());
+
+    // GOTO by number, unknown number reports an error
+    QStringList st = cmd({"cuegotonum", cid, "2"}).split('|');
+    QCOMPARE(st.at(3), QString("1"));
+    QCOMPARE(cmd({"cuegotonum", cid, "7.5"}), QString("LIVE|cueerror|%1").arg(cid));
+
+    // double GO protection
+    cmd({"cuerelease"});
+    cmd({"cuego", cid});
+    QVERIFY(cmd({"cuego", cid}).isEmpty());
+    QCOMPARE(live.cueIndex(), 0);
+
+    // hold / manual flags in the state
+    st = cmd({"cuehold"}).split('|');
+    QCOMPARE(st.at(5), QString("1"));
+    st = cmd({"cuehold"}).split('|');
+    QCOMPARE(st.at(5), QString("0"));
+    st = cmd({"cuemanualmode", "1"}).split('|');
+    QCOMPARE(st.at(6), QString("1"));
+    cmd({"cuemanualmode", "0"});
+
+    // UPDATE: change the cue on stage from the Live programmer
+    cmd({"channel", QString::number(b->id()), "1", "123"});
+    cmd({"cueupdate", cid});
+    QVector<TheatreCueEngine::Cue> cues = live.loadCues(cid.toUInt());
+    QCOMPARE(cues.at(0).values.value(Key(b->id(), 1)), uchar(123));
+    QCOMPARE(cues.at(0).delayMs, 250);                  // times kept
+    cmd({"cuerelease"});
+    QCOMPARE(cmd({"cueupdate", cid}), QString("LIVE|cueerror|%1").arg(cid));
+
+    // work light: everything full, strobe off
+    cmd({"release"});
+    cmd({"strobe", "1", "255"});
+    st = cmd({"cueworklight", "1"}).split('|');
+    QCOMPARE(st.at(8), QString("1"));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(a->id(), 0)), uchar(255));
+    QCOMPARE(v.value(Key(b->id(), 5)), uchar(10));      // shutter open, not strobing
+    QVERIFY(live.computeSoftStrobeKeys().isEmpty());
+    cmd({"cueworklight", "0"});
+    QCOMPARE(live.computeValues().value(Key(b->id(), 5)), uchar(250));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

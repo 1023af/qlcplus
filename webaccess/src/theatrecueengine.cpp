@@ -38,8 +38,49 @@ TheatreCueEngine::Values TheatreCueEngine::trackedState(int index) const
     return state;
 }
 
-void TheatreCueEngine::startTransition(int target, qint64 nowMs, int inMs, int outMs)
+qint64 TheatreCueEngine::elapsedAt(qint64 nowMs) const
 {
+    return (m_paused ? m_pausedAt : nowMs) - m_startMs;
+}
+
+void TheatreCueEngine::pause(qint64 nowMs)
+{
+    if (m_paused || m_current < 0)
+        return;
+    m_paused = true;
+    m_pausedAt = nowMs;
+}
+
+void TheatreCueEngine::resume(qint64 nowMs)
+{
+    if (!m_paused)
+        return;
+    m_startMs += nowMs - m_pausedAt;   // the frozen time does not count
+    m_paused = false;
+}
+
+void TheatreCueEngine::setManualLevel(int level, qint64 nowMs)
+{
+    if (!m_manual)
+        return;   // no transition waiting for the fader
+    m_manualLevel = qBound(0, level, 100);
+    if (m_manualLevel >= 100)
+    {
+        // completed: from now on the cue just sits there, so pulling the
+        // fader back does not undo it. Follow timers start counting now
+        m_last = m_to;
+        m_manual = false;
+        m_paused = false;
+        m_startMs = nowMs - transitionLength();
+    }
+}
+
+void TheatreCueEngine::startTransition(int target, qint64 nowMs, int inMs, int outMs, bool allowManual)
+{
+    m_paused = false;
+    m_manual = allowManual && m_manualMode;
+    m_manualLevel = 0;
+    m_delayMs = (target >= 0 && target < m_cues.count()) ? qMax(0, m_cues[target].delayMs) : 0;
     m_from = m_last;
     m_to = trackedState(target);
     m_current = target;
@@ -50,7 +91,7 @@ void TheatreCueEngine::startTransition(int target, qint64 nowMs, int inMs, int o
 
 int TheatreCueEngine::transitionLength() const
 {
-    return qMax(m_inMs, m_outMs);
+    return m_delayMs + qMax(m_inMs, m_outMs);
 }
 
 bool TheatreCueEngine::go(qint64 nowMs)
@@ -67,6 +108,7 @@ bool TheatreCueEngine::back(qint64 nowMs, int backFadeMs)
     if (m_current <= 0)
         return false;
     startTransition(m_current - 1, nowMs, backFadeMs, backFadeMs);
+    m_delayMs = 0;   // going back is never delayed
     return true;
 }
 
@@ -81,6 +123,8 @@ bool TheatreCueEngine::gotoCue(int index, qint64 nowMs)
 void TheatreCueEngine::release()
 {
     m_current = -1;
+    m_paused = false;
+    m_manual = false;
     m_from.clear();
     m_to.clear();
     m_last.clear();
@@ -90,10 +134,12 @@ int TheatreCueEngine::progress(qint64 nowMs) const
 {
     if (m_current < 0)
         return 0;
+    if (m_manual)
+        return m_manualLevel;
     int length = transitionLength();
     if (length <= 0)
         return 100;
-    return int(qBound(qint64(0), (nowMs - m_startMs) * 100 / length, qint64(100)));
+    return int(qBound(qint64(0), elapsedAt(nowMs) * 100 / length, qint64(100)));
 }
 
 TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
@@ -101,7 +147,9 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
     if (m_current < 0)
         return Values();
 
-    const qint64 elapsed = nowMs - m_startMs;
+    const qint64 elapsed = elapsedAt(nowMs);
+    // the delay holds the previous look, then the fade runs
+    const qint64 fadeElapsed = qMax(qint64(0), elapsed - m_delayMs);
     Values out;
 
     // every channel of the target state, plus channels that must fade out
@@ -118,11 +166,23 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
 
         const int time = to >= from ? m_inMs : m_outMs;
         int value = to;
-        if (time > 0 && elapsed < time)
-            value = from + int((to - from) * double(qMax<qint64>(0, elapsed)) / double(time));
+        bool done;
+        if (m_manual)
+        {
+            value = from + int((to - from) * double(m_manualLevel) / 100.0);
+            done = m_manualLevel >= 100;
+        }
+        else
+        {
+            if (elapsed < m_delayMs)
+                value = from;
+            else if (time > 0 && fadeElapsed < time)
+                value = from + int((to - from) * double(fadeElapsed) / double(time));
+            done = elapsed >= m_delayMs + time;
+        }
 
         // a channel that left the state is released once it reached 0
-        if (!inTarget && value == 0 && elapsed >= time)
+        if (!inTarget && value == 0 && done)
             continue;
         out[key] = uchar(qBound(0, value, 255));
     }
@@ -130,10 +190,12 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
 
     // follow: fire the next cue by itself
     const Cue &cue = m_cues[m_current];
-    if (cue.followMs >= 0 && m_current + 1 < m_cues.count() &&
-        elapsed >= qint64(transitionLength()) + cue.followMs)
+    if (cue.followMs >= 0 && m_current + 1 < m_cues.count() && !m_paused &&
+        !m_manual && elapsed >= qint64(transitionLength()) + cue.followMs)
     {
-        go(nowMs);
+        // follow cues always run on their own times, even in manual mode
+        int next = m_current + 1;
+        startTransition(next, nowMs, m_cues[next].fadeInMs, m_cues[next].fadeOutMs, false);
     }
 
     return out;
@@ -173,7 +235,10 @@ int TheatreCueEngine::indexOf(const QString &number) const
 QString TheatreCueEngine::packNote(const Cue &cue)
 {
     auto clean = [](QString s) { return s.replace('\t', ' ').replace('|', '/'); };
-    return clean(cue.number) + '|' + clean(cue.label) + '|' + clean(cue.notes);
+    QString note = clean(cue.number) + '|' + clean(cue.label) + '|' + clean(cue.notes);
+    if (cue.delayMs > 0)
+        note += QString("|delay=%1").arg(cue.delayMs);
+    return note;
 }
 
 void TheatreCueEngine::unpackNote(const QString &note, int index, Cue &cue)
@@ -183,6 +248,9 @@ void TheatreCueEngine::unpackNote(const QString &note, int index, Cue &cue)
     {
         cue.number = parts.at(0).trimmed();
         cue.label = parts.at(1);
+        // optional "key=value" fields after the notes
+        while (parts.count() > 3 && parts.last().startsWith("delay="))
+            cue.delayMs = qMax(0, parts.takeLast().mid(6).toInt());
         cue.notes = parts.mid(2).join('/');
     }
     else

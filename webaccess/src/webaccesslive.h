@@ -123,6 +123,7 @@ public:
     bool strobe() const { return m_strobe; }
     bool blinder() const { return m_blinder; }
     bool colorActive() const { return !m_colors.isEmpty(); }
+    bool workLight() const { return m_workLight; }
     QSet<quint32> selection() const { return m_selection; }
 
     /** A movement or dimmer effect needs per-tick output */
@@ -153,7 +154,8 @@ public:
      *  of chaser @a fid. Only channels that differ from the tracked state
      *  of the previous cue are stored. Returns the cue index, -1 on error */
     int recordCue(quint32 fid, const QString &number, const QString &label,
-                  int inMs, int outMs, int followMs, const QString &notes);
+                  int inMs, int outMs, int followMs, const QString &notes,
+                  int delayMs = 0);
 
     /** Playback state, for tests */
     int cueIndex() const;
@@ -162,11 +164,15 @@ private:
     QString cueCommand(const QString &cmd, const QStringList &args);
     QString cuesMessage(quint32 fid) const;
     QString cueStateMessage() const;
+    QString cueInfoMessage(quint32 fid, int index) const;
     void reloadCues();
 
     quint32 m_cueChaser;
     TheatreCueEngine m_cueEngine;      //! guarded by m_mutex
     QSet<QPair<quint32, quint32> > m_lastCueKeys;
+    qint64 m_lastGoMs = -100000;   //! double GO protection
+    bool m_workLight = false;      //! safety: everything full white
+    bool m_workLightActive = false;   //! copy for the MasterTimer thread
     QElapsedTimer m_cueClock;
     QString fixturesMessage() const;
     QString fixtureChannelsMessage(quint32 fxi) const;

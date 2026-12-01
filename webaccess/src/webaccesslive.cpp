@@ -381,13 +381,20 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
         }
     }
 
+    // work light: every fixture full white with open shutter, above all
+    if (m_workLight)
+    {
+        for (const Fixture *fxi : m_doc->fixtures())
+            applyFullOn(values, fxi);
+    }
+
     return values;
 }
 
 QList<QPair<quint32, quint32> > WebAccessLive::computeSoftStrobeKeys() const
 {
     QList<QPair<quint32, quint32> > keys;
-    if (m_strobe == false)
+    if (m_strobe == false || m_workLight)
         return keys;
 
     for (const Fixture *fxi : m_doc->fixtures())
@@ -637,6 +644,7 @@ void WebAccessLive::rebuild()
 
     QMutexLocker locker(&m_mutex);
     m_values = values;
+    m_workLightActive = m_workLight;
     m_dyn = dyn;
     if (dynamic && !m_dynamic)
         m_dynamicClock.start();
@@ -835,7 +843,9 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         while (dit.hasNext())
         {
             dit.next();
-            write(dit.key().first, dit.key().second, dit.value());
+            // the work light keeps its intensity and colour
+            if (!m_values.contains(dit.key()) || !m_workLightActive)
+                write(dit.key().first, dit.key().second, dit.value());
         }
     }
 
@@ -1207,7 +1217,8 @@ int WebAccessLive::cueIndex() const
 }
 
 int WebAccessLive::recordCue(quint32 fid, const QString &number, const QString &label,
-                             int inMs, int outMs, int followMs, const QString &notes)
+                             int inMs, int outMs, int followMs, const QString &notes,
+                             int delayMs)
 {
     Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
     if (chaser == nullptr || number.trimmed().isEmpty())
@@ -1223,6 +1234,7 @@ int WebAccessLive::recordCue(quint32 fid, const QString &number, const QString &
     cue.fadeInMs = qMax(0, inMs);
     cue.fadeOutMs = qMax(0, outMs);
     cue.followMs = followMs;
+    cue.delayMs = qMax(0, delayMs);
 
     int existing = sheet.indexOf(cue.number);
     int index = existing >= 0 ? existing : sheet.insertIndex(cue.number);
@@ -1281,10 +1293,37 @@ QString WebAccessLive::cuesMessage(quint32 fid) const
     QString msg = QString("LIVE|cues|%1").arg(fid);
     for (const TheatreCueEngine::Cue &cue : loadCues(fid))
     {
-        msg += QString("|%1|%2|%3|%4|%5|%6")
+        msg += QString("|%1|%2|%3|%4|%5|%6|%7")
                 .arg(clean(cue.number), clean(cue.label))
                 .arg(cue.fadeInMs).arg(cue.fadeOutMs).arg(cue.followMs)
-                .arg(clean(cue.notes));
+                .arg(clean(cue.notes))
+                .arg(cue.delayMs);
+    }
+    return msg;
+}
+
+QString WebAccessLive::cueInfoMessage(quint32 fid, int index) const
+{
+    // blind preview: the full tracked look of a cue, without playing it
+    TheatreCueEngine sheet;
+    sheet.setCues(loadCues(fid));
+    if (index < 0 || index >= sheet.cues().count())
+        return QString();
+
+    const TheatreCueEngine::Values state = sheet.trackedState(index);
+    const TheatreCueEngine::Values own = sheet.cues().at(index).values;
+    QString msg = QString("LIVE|cueinfo|%1|%2").arg(fid).arg(index);
+    for (auto it = state.cbegin(); it != state.cend(); ++it)
+    {
+        const Fixture *fxi = m_doc->fixture(it.key().first);
+        if (fxi == nullptr)
+            continue;
+        const QLCChannel *ch = fxi->channel(it.key().second);
+        msg += QString("|%1|%2|%3|%4")
+                .arg(clean(fxi->name()))
+                .arg(ch ? clean(ch->name()) : QString::number(it.key().second + 1))
+                .arg(it.value())
+                .arg(own.contains(it.key()) ? 1 : 0);
     }
     return msg;
 }
@@ -1292,10 +1331,14 @@ QString WebAccessLive::cuesMessage(quint32 fid) const
 QString WebAccessLive::cueStateMessage() const
 {
     QMutexLocker locker(&m_mutex);
-    return QString("LIVE|cuestate|%1|%2|%3")
+    return QString("LIVE|cuestate|%1|%2|%3|%4|%5|%6|%7")
             .arg(m_cueChaser == Function::invalidId() ? QString("none") : QString::number(m_cueChaser))
             .arg(m_cueEngine.currentIndex())
-            .arg(m_cueEngine.progress(m_cueClock.elapsed()));
+            .arg(m_cueEngine.progress(m_cueClock.elapsed()))
+            .arg(m_cueEngine.isPaused() ? 1 : 0)
+            .arg(m_cueEngine.manualMode() ? 1 : 0)
+            .arg(m_cueEngine.isManual() ? 1 : 0)
+            .arg(m_workLight ? 1 : 0);
 }
 
 QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
@@ -1335,7 +1378,44 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
     {
         // cuerecord|fid|number|label|inMs|outMs|followMs|notes
         if (recordCue(fid, arg(2), arg(3), arg(4).toInt(), arg(5).toInt(),
-                      arg(6).isEmpty() ? -1 : arg(6).toInt(), arg(7)) < 0)
+                      arg(6).isEmpty() ? -1 : arg(6).toInt(), arg(7), arg(8).toInt()) < 0)
+            return QString("LIVE|cueerror|%1").arg(fid);
+        return cuesMessage(fid);
+    }
+    else if (cmd == "cuehold")
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_cueEngine.isPaused())
+            m_cueEngine.resume(now);
+        else
+            m_cueEngine.pause(now);
+    }
+    else if (cmd == "cuemanualmode")
+    {
+        QMutexLocker locker(&m_mutex);
+        m_cueEngine.setManualMode(arg(1).toInt() != 0);
+    }
+    else if (cmd == "cuemanual")
+    {
+        QMutexLocker locker(&m_mutex);
+        m_cueEngine.setManualLevel(arg(1).toInt(), now);
+    }
+    else if (cmd == "cueinfo")
+        return cueInfoMessage(fid, arg(2).toInt());
+    else if (cmd == "cueworklight")
+    {
+        m_workLight = arg(1).toInt() != 0;
+        rebuild();
+    }
+    else if (cmd == "cueupdate")
+    {
+        // record the Live programmer into the cue on stage, same times
+        int current = cueIndex();
+        QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+        if (fid != m_cueChaser || current < 0 || current >= cues.count())
+            return QString("LIVE|cueerror|%1").arg(fid);
+        const TheatreCueEngine::Cue &c = cues.at(current);
+        if (recordCue(fid, c.number, c.label, c.fadeInMs, c.fadeOutMs, c.followMs, c.notes, c.delayMs) < 0)
             return QString("LIVE|cueerror|%1").arg(fid);
         return cuesMessage(fid);
     }
@@ -1364,6 +1444,7 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
             cue.number = arg(3).trimmed().isEmpty() ? QString::number(index + 1) : arg(3).trimmed();
             cue.label = arg(4);
             cue.notes = arg(8);
+            cue.delayMs = qMax(0, arg(9).toInt());
             step.fadeIn = uint(qMax(0, arg(5).toInt()));
             step.fadeOut = uint(qMax(0, arg(6).toInt()));
             int follow = arg(7).isEmpty() ? -1 : arg(7).toInt();
@@ -1397,13 +1478,27 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
 
         QMutexLocker locker(&m_mutex);
         if (cmd == "cuego")
+        {
+            // two tablets or a double tap must not skip a cue
+            if (now - m_lastGoMs < 400)
+                return QString();
+            m_lastGoMs = now;
             m_cueEngine.go(now);
+        }
+        else if (cmd == "cuegotonum")
+        {
+            int index = m_cueEngine.indexOf(arg(2).trimmed());
+            if (index < 0)
+                return QString("LIVE|cueerror|%1").arg(fid);
+            m_cueEngine.gotoCue(index, now);
+        }
         else if (cmd == "cueback")
             m_cueEngine.back(now);
         else if (cmd == "cuegoto")
             m_cueEngine.gotoCue(arg(2).toInt(), now);
         else if (cmd != "cueselect")
             return QString();
+        locker.unlock();
     }
 
     return cueStateMessage();
