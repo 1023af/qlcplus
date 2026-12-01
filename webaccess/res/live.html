@@ -66,6 +66,23 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 .inp { background: #1d232c; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 16px; width: 100%; }
 #cueTable tr.cur { background: #10263a; }
 #cueTable tr.cur td:first-child { color: var(--on); font-weight: 800; }
+#stageSvg { width: 100%; background: #0f1318; border-radius: 12px; touch-action: none; display: block; }
+#stageSvg text { fill: var(--text); font-size: 22px; pointer-events: none; font-family: system-ui, sans-serif; }
+#stageSvg .zone rect.body { stroke-width: 3; }
+#stageSvg .zone.sel rect.body { stroke-width: 7; }
+#stageSvg .fx circle { fill: #2a3240; stroke: #8a93a3; stroke-width: 3; }
+#stageSvg .fx.sel circle { fill: var(--accent); stroke: #fff; }
+.script { font: 19px/1.6 Georgia, "Times New Roman", serif; max-height: 70vh; overflow-y: auto; padding: 8px 4px; user-select: text; }
+.script .ln { display: flex; gap: 10px; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.script .ln:hover { background: #161b22; }
+.script .ln .t { flex: 1; white-space: pre-wrap; min-height: 1.2em; }
+.script .ln .n { flex: 0 0 38%; font: 13px/1.4 system-ui, sans-serif; color: var(--warn); }
+.script .ln.has { border-left: 4px solid var(--warn); }
+.script .ln.now { background: #0f3a24; }
+.script .ln.next { background: #2a2410; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; background: #1d3b2a; color: var(--on); font-weight: 700; margin: 0 4px 2px 0; cursor: pointer; }
+.pill.zone { background: #10263a; color: var(--accent); }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--accent); padding: 12px; z-index: 20; display: none; box-shadow: 0 -8px 30px #000a; }
 .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 .empty { color: var(--dim); padding: 20px; text-align: center; }
 </style>
@@ -76,6 +93,8 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   <div class="tabs">
     <button class="tab active" data-tab="dj">DJ</button>
     <button class="tab" data-tab="theatre">Teatro</button>
+    <button class="tab" data-tab="stage">Palco</button>
+    <button class="tab" data-tab="script">Guião</button>
     <button class="tab" data-tab="test">Testes</button>
   </div>
   <div class="spacer"></div>
@@ -256,6 +275,68 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   </div>
 </section>
 
+<!-- ============================== STAGE ============================ -->
+<section id="tab-stage">
+  <div class="row" style="align-items:center">
+    <button class="btn on" id="stUse">USAR</button>
+    <button class="btn" id="stEdit">EDITAR</button>
+    <span class="spacer"></span>
+    <button class="btn" id="stZone">+ ZONA</button>
+    <button class="btn" id="stTemplate">ZONAS PADRÃO</button>
+  </div>
+  <div id="stEditBar" class="row" style="display:none;align-items:center">
+    <span class="hint" id="stEditInfo" style="flex:1">Arrasta luzes e zonas. Canto inferior direito de uma zona = redimensionar.</span>
+    <button class="btn" id="stRename">RENOMEAR</button>
+    <button class="btn" id="stColor">COR</button>
+    <button class="btn red" id="stDelete">APAGAR</button>
+  </div>
+  <svg id="stageSvg" viewBox="0 0 1000 667"></svg>
+  <div class="card" id="stUnplacedCard" style="margin-top:10px">
+    <h2>Luzes por colocar (toca numa e depois no palco)</h2>
+    <div class="chips" id="stUnplaced" style="margin:0"></div>
+  </div>
+  <div class="card" style="margin-top:10px">
+    <h2 id="stSelTitle">Seleção</h2>
+    <div class="swatches" id="stSwatches"></div>
+    <div class="row" style="margin:10px 0 0">
+      <button class="btn" id="stLocate" style="flex:1">LOCALIZAR</button>
+      <button class="btn" id="stColorOff" style="flex:1">LARGAR COR</button>
+      <button class="btn" id="stClear" style="flex:1">LIMPAR SELEÇÃO</button>
+    </div>
+    <div class="hint">No modo USAR, tocar numa zona seleciona as luzes que estão dentro dela (soma-se à seleção). A seleção é a mesma do modo DJ. PD = palco direito, que visto do público fica à esquerda.</div>
+  </div>
+</section>
+
+<!-- ============================== SCRIPT =========================== -->
+<section id="tab-script">
+  <div class="row" style="align-items:center">
+    <input id="scTitle" class="inp" placeholder="Título da peça" style="flex:2;min-width:200px">
+    <button class="btn" id="scEditText">EDITAR TEXTO</button>
+    <label class="btn" style="text-align:center">CARREGAR .TXT<input type="file" id="scFile" accept=".txt,text/plain" style="display:none"></label>
+    <button class="btn" id="scSmaller">A−</button>
+    <button class="btn" id="scBigger">A+</button>
+    <button class="btn on" id="scFollow">SEGUIR CUES</button>
+  </div>
+  <textarea id="scText" class="inp" style="display:none;min-height:50vh;font-family:Georgia,serif" placeholder="Cola aqui o guião…"></textarea>
+  <div class="card"><div id="scReader" class="script"><div class="empty">Sem guião. Carrega em EDITAR TEXTO e cola o texto, ou carrega um .txt.</div></div></div>
+  <div class="hint">Toca numa linha para pôr um apontamento: que cue entra ali, que zona acender, notas. Com SEGUIR CUES a linha da cue atual fica a verde e a da próxima a amarelo.</div>
+</section>
+
+<div class="sheet" id="noteSheet">
+  <h2 id="nsTitle" style="font-size:13px;color:var(--dim);margin:0 0 8px"></h2>
+  <div class="row" style="margin-bottom:8px">
+    <div class="fader" style="flex:0 0 100px;min-width:100px"><label>Cue</label><input id="nsCue" class="inp" list="nsCues" placeholder="ex. 3"></div>
+    <div class="fader" style="flex:1;min-width:160px"><label>Zona</label><select id="nsZone"></select></div>
+  </div>
+  <div class="fader" style="margin-bottom:8px"><label>Apontamento</label><input id="nsText" class="inp" placeholder="ex. luz fria nas escadas, entra devagar"></div>
+  <datalist id="nsCues"></datalist>
+  <div class="row" style="margin:0">
+    <button class="btn" id="nsSave" style="flex:2;border-color:var(--accent);color:var(--accent)">GUARDAR</button>
+    <button class="btn red" id="nsDelete" style="flex:1">APAGAR</button>
+    <button class="btn" id="nsClose" style="flex:1">FECHAR</button>
+  </div>
+</div>
+
 <!-- ============================== TEST ============================= -->
 <section id="tab-test">
   <div class="row">
@@ -314,7 +395,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
-      live("state"); live("functions"); live("fixtures"); live("groups");
+      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -355,9 +436,16 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         cueState = { list: p[2], index: +p[3], progress: +p[4] };
         applyCueFlags(p);
         renderCues();
+        if (changed && $("tab-script").classList.contains("active")) renderScript();
         if (changed && p[2] !== "none" && p[2] !== cueList() && [...$("cueSelect").options].some((o) => o.value === p[2])) {
           $("cueSelect").value = p[2]; live("cues", p[2]);
         }
+      } else if (p[1] === "stage" || p[1] === "stageload") {
+        if (!stageDrag) { try { stage = normStage(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderStage(); }
+      } else if (p[1] === "script" || p[1] === "scriptload") {
+        if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); }
+      } else if (p[1] === "stageerror" || p[1] === "scripterror") {
+        setStatus("erro a gravar " + (p[1] === "stageerror" ? "o palco" : "o guião"), "bad");
       } else if (p[1] === "cueinfo") {
         if (p[2] === cueList()) renderBlind(p);
       } else if (p[1] === "cuelist") {
@@ -557,6 +645,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     const ids = selectedIds();
     live("select", ids.length ? ids.join(",") : "all");
     renderSelection();
+    renderStage();
   }
 
   /* ---------------------------- Theatre ---------------------------- */
@@ -707,7 +796,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     else if (e.code === "KeyB") live("blackoutToggle");
   });
   // fade progress and follow cues move by themselves: poll while visible
-  setInterval(() => { if ($("tab-theatre").classList.contains("active")) live("cuestate"); }, 400);
+  setInterval(() => { if ($("tab-theatre").classList.contains("active") || $("tab-script").classList.contains("active")) live("cuestate"); }, 400);
 
   /* ----------------------------- Test ------------------------------ */
   let fixtures = [];
@@ -733,6 +822,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     }
     renderFixtureButtons();
     renderSelection();
+    renderStage();
   }
   function renderFixtureButtons() {
     document.querySelectorAll("button[data-fx]").forEach((b) => b.classList.toggle("on", highlighted.has(b.dataset.fx)));
@@ -756,6 +846,243 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   }
   $("fxAllOn").addEventListener("click", () => { for (const fx of fixtures) { highlighted.add(fx.id); live("highlight", fx.id, 1); } renderFixtureButtons(); });
   $("testRelease").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); if (currentFixture) live("fxchannels", currentFixture.id); });
+
+  /* ----------------------------- Stage ----------------------------- */
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const W = 1000, H = 667;
+  let stage = { fixtures: {}, zones: [] };
+  let stageEdit = false, stageDrag = null, stageZoneSel = null, placing = null, stageSaveTimer = null;
+  const ZONE_COLORS = ["#3ea6ff", "#2bd576", "#ffb020", "#ff3b4e", "#b36bff", "#00d1d1", "#ff7ac6"];
+  function normStage(o) {
+    o = o && typeof o === "object" ? o : {};
+    return { fixtures: o.fixtures && typeof o.fixtures === "object" ? o.fixtures : {}, zones: Array.isArray(o.zones) ? o.zones : [] };
+  }
+  function saveStage() {
+    clearTimeout(stageSaveTimer);
+    stageSaveTimer = setTimeout(() => live("stageset", JSON.stringify(stage)), 500);
+  }
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function svgPoint(ev) {
+    const svg = $("stageSvg"); const r = svg.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) };
+  }
+  function zoneFixtures(z) {
+    return Object.entries(stage.fixtures).filter(([, p]) => p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h).map(([id]) => id);
+  }
+  function renderStage() {
+    const svg = $("stageSvg"); svg.innerHTML = "";
+    el("rect", { x: 0, y: 0, width: W, height: H, fill: "#0f1318" }, svg);
+    for (let i = 1; i < 12; i++) el("line", { x1: i * W / 12, y1: 0, x2: i * W / 12, y2: H, stroke: "#1a2029", "stroke-width": 1 }, svg);
+    for (let i = 1; i < 8; i++) el("line", { x1: 0, y1: i * H / 8, x2: W, y2: i * H / 8, stroke: "#1a2029", "stroke-width": 1 }, svg);
+    el("line", { x1: W / 2, y1: 0, x2: W / 2, y2: H, stroke: "#26303c", "stroke-width": 2, "stroke-dasharray": "8 8" }, svg);
+    const t1 = el("text", { x: W / 2, y: 26, "text-anchor": "middle", opacity: .5 }, svg); t1.textContent = "FUNDO";
+    const t2 = el("text", { x: W / 2, y: H - 10, "text-anchor": "middle", opacity: .5 }, svg); t2.textContent = "▼ PÚBLICO ▼";
+    const t3 = el("text", { x: 12, y: H / 2, opacity: .35 }, svg); t3.textContent = "PD";
+    const t4 = el("text", { x: W - 40, y: H / 2, opacity: .35 }, svg); t4.textContent = "PE";
+    const selected = new Set(selectedIds());
+    stage.zones.forEach((z) => {
+      const g = el("g", { class: "zone" + (stageZoneSel === z.id ? " sel" : "") }, svg);
+      const body = el("rect", { class: "body", x: z.x * W, y: z.y * H, width: z.w * W, height: z.h * H, rx: 10,
+        fill: z.color, "fill-opacity": .16, stroke: z.color }, g);
+      const label = el("text", { x: z.x * W + 10, y: z.y * H + 28 }, g); label.textContent = z.name;
+      body.addEventListener("pointerdown", (ev) => zoneDown(ev, z, "move"));
+      if (stageEdit) {
+        const h = el("rect", { x: (z.x + z.w) * W - 26, y: (z.y + z.h) * H - 26, width: 26, height: 26, fill: z.color, rx: 4 }, g);
+        h.addEventListener("pointerdown", (ev) => zoneDown(ev, z, "resize"));
+      }
+    });
+    for (const fx of fixtures) {
+      const pos = stage.fixtures[fx.id]; if (!pos) continue;
+      const g = el("g", { class: "fx" + (selected.has(fx.id) ? " sel" : "") }, svg);
+      const c = el("circle", { cx: pos.x * W, cy: pos.y * H, r: 20 }, g);
+      const t = el("text", { x: pos.x * W, y: pos.y * H + 44, "text-anchor": "middle", style: "font-size:17px" }, g);
+      t.textContent = fx.name.length > 14 ? fx.name.slice(0, 13) + "…" : fx.name;
+      c.addEventListener("pointerdown", (ev) => fixtureDown(ev, fx.id));
+    }
+    // unplaced fixtures
+    const box = $("stUnplaced"); box.innerHTML = "";
+    const unplaced = fixtures.filter((f) => !stage.fixtures[f.id]);
+    $("stUnplacedCard").style.display = unplaced.length ? "" : "none";
+    for (const f of unplaced)
+      box.appendChild(chip(f.name, placing === f.id, () => { placing = placing === f.id ? null : f.id; renderStage(); }));
+    const ids = selectedIds();
+    $("stSelTitle").textContent = ids.length ? "Seleção: " + ids.length + " luz(es)" : "Seleção: todas (nada escolhido)";
+    $("stEditBar").style.display = stageEdit ? "" : "none";
+    $("stEditInfo").textContent = stageZoneSel ? "Zona escolhida: " + (stage.zones.find((z) => z.id === stageZoneSel) || {}).name
+      : "Arrasta luzes e zonas. Quadrado no canto de uma zona = redimensionar.";
+  }
+  function zoneDown(ev, z, mode) {
+    ev.stopPropagation();
+    if (!stageEdit) {
+      // USAR: add the zone's fixtures to the selection
+      selGroups.clear();
+      const ids = zoneFixtures(z);
+      const allIn = ids.length && ids.every((id) => selFixtures.has(id));
+      ids.forEach((id) => allIn ? selFixtures.delete(id) : selFixtures.add(id));
+      applySelection(); renderStage();
+      return;
+    }
+    stageZoneSel = z.id;
+    const start = svgPoint(ev); const orig = { ...z };
+    stageDrag = { move: (p) => {
+      if (mode === "move") { z.x = Math.min(1 - z.w, Math.max(0, orig.x + p.x - start.x)); z.y = Math.min(1 - z.h, Math.max(0, orig.y + p.y - start.y)); }
+      else { z.w = Math.max(0.05, Math.min(1 - z.x, orig.w + p.x - start.x)); z.h = Math.max(0.05, Math.min(1 - z.y, orig.h + p.y - start.y)); }
+      renderStage(); } };
+    renderStage();
+  }
+  function fixtureDown(ev, id) {
+    ev.stopPropagation();
+    if (!stageEdit) {
+      selGroups.clear(); selFixtures.has(id) ? selFixtures.delete(id) : selFixtures.add(id);
+      applySelection(); renderStage(); return;
+    }
+    stageDrag = { move: (p) => { stage.fixtures[id] = { x: p.x, y: p.y }; renderStage(); } };
+  }
+  $("stageSvg").addEventListener("pointerdown", (ev) => {
+    if (placing) { stage.fixtures[placing] = svgPoint(ev); placing = null; saveStage(); renderStage(); return; }
+    if (stageEdit) { stageZoneSel = null; renderStage(); }
+  });
+  window.addEventListener("pointermove", (ev) => { if (stageDrag) stageDrag.move(svgPoint(ev)); });
+  window.addEventListener("pointerup", () => { if (stageDrag) { stageDrag = null; saveStage(); } });
+  function setStageEdit(on) {
+    stageEdit = on; stageZoneSel = null; placing = null;
+    $("stEdit").classList.toggle("on", on); $("stUse").classList.toggle("on", !on);
+    renderStage();
+  }
+  $("stUse").addEventListener("click", () => setStageEdit(false));
+  $("stEdit").addEventListener("click", () => setStageEdit(true));
+  const zoneName = (n) => (n || "").replace(/[|]/g, "/").slice(0, 40);
+  $("stZone").addEventListener("click", () => {
+    const name = window.prompt("Nome da zona (ex. Escadas, Palco direito, Cima):", "Zona " + (stage.zones.length + 1));
+    if (name === null) return;
+    const z = { id: "z" + Date.now(), name: zoneName(name), x: 0.35, y: 0.35, w: 0.3, h: 0.3, color: ZONE_COLORS[stage.zones.length % ZONE_COLORS.length] };
+    stage.zones.push(z); setStageEdit(true); stageZoneSel = z.id; saveStage(); renderStage();
+  });
+  $("stTemplate").addEventListener("click", () => {
+    if (stage.zones.length && !window.confirm("Juntar as 9 zonas padrão às que já tens?")) return;
+    const rows = [["Fundo", 0.06], ["Meio", 0.36], ["Proscénio", 0.66]], cols = [["PD", 0.02], ["Centro", 0.345], ["PE", 0.67]];
+    rows.forEach(([r, y], ri) => cols.forEach(([c, x], ci) => stage.zones.push({ id: "z" + Date.now() + ri + ci,
+      name: c === "Centro" ? (r === "Meio" ? "Centro" : r + " centro") : r + " " + c, x, y, w: 0.31, h: 0.28, color: ZONE_COLORS[ri] })));
+    saveStage(); renderStage();
+  });
+  const selZone = () => stage.zones.find((z) => z.id === stageZoneSel);
+  $("stRename").addEventListener("click", () => { const z = selZone(); if (!z) return; const n = window.prompt("Novo nome:", z.name); if (n !== null) { z.name = zoneName(n); saveStage(); renderStage(); } });
+  $("stColor").addEventListener("click", () => { const z = selZone(); if (!z) return; z.color = ZONE_COLORS[(ZONE_COLORS.indexOf(z.color) + 1) % ZONE_COLORS.length]; saveStage(); renderStage(); });
+  $("stDelete").addEventListener("click", () => {
+    const z = selZone(); if (z && window.confirm("Apagar a zona " + z.name + "?")) { stage.zones = stage.zones.filter((x) => x !== z); stageZoneSel = null; saveStage(); renderStage(); }
+  });
+  for (const [name, hex] of COLORS) {
+    const b = document.createElement("button"); b.className = "swatch"; b.style.minHeight = "48px"; b.style.background = "#" + hex;
+    b.textContent = name; b.onclick = () => live("color", hex); $("stSwatches").appendChild(b);
+  }
+  $("stColorOff").addEventListener("click", () => live("color", "off"));
+  $("stLocate").addEventListener("click", () => {
+    const on = !$("stLocate").classList.contains("on"); $("stLocate").classList.toggle("on", on);
+    for (const id of selectedIds()) { on ? highlighted.add(id) : highlighted.delete(id); live("highlight", id, on ? 1 : 0); }
+  });
+  $("stClear").addEventListener("click", () => { selGroups.clear(); selFixtures.clear(); applySelection(); renderStage(); });
+
+  /* ----------------------------- Script ---------------------------- */
+  let script = { title: "", text: "", notes: [] };
+  let scriptEditing = false, scriptFont = 19, scriptFollow = true, noteLine = -1, scriptSaveTimer = null;
+  function normScript(o) {
+    o = o && typeof o === "object" ? o : {};
+    return { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [] };
+  }
+  function saveScript() {
+    clearTimeout(scriptSaveTimer);
+    scriptSaveTimer = setTimeout(() => live("scriptset", JSON.stringify(script)), 500);
+  }
+  function lines() { return script.text.split(/\r?\n/); }
+  // notes remember the text of their line: if the script was edited, find it again
+  function anchorNotes() {
+    const ls = lines();
+    for (const n of script.notes) {
+      if (ls[n.line] !== undefined && ls[n.line].trim().slice(0, 40) === n.anchor) continue;
+      const found = ls.findIndex((l) => n.anchor && l.trim().slice(0, 40) === n.anchor);
+      if (found >= 0) n.line = found;
+    }
+  }
+  function notesAt(i) { return script.notes.filter((n) => n.line === i); }
+  function renderScript() {
+    $("scTitle").value = script.title;
+    const box = $("scReader"); box.innerHTML = ""; box.style.fontSize = scriptFont + "px";
+    if (!script.text.trim()) { box.innerHTML = '<div class="empty">Sem guião. Carrega em EDITAR TEXTO e cola o texto, ou carrega um .txt.</div>'; return; }
+    anchorNotes();
+    const cur = cueState.list === cueList() && cues[cueState.index] ? cues[cueState.index].number : null;
+    const nxt = cues[(cueState.list === cueList() ? cueState.index : -1) + 1];
+    lines().forEach((text, i) => {
+      const row = document.createElement("div"); row.className = "ln"; row.dataset.line = i;
+      const t = document.createElement("div"); t.className = "t"; t.textContent = text;
+      const n = document.createElement("div"); n.className = "n";
+      const ns = notesAt(i);
+      if (ns.length) row.classList.add("has");
+      for (const note of ns) {
+        if (note.cue) {
+          const pc = document.createElement("span"); pc.className = "pill"; pc.textContent = "CUE " + note.cue;
+          pc.onclick = (e) => { e.stopPropagation(); if (cueList()) live("cuegotonum", cueList(), note.cue); };
+          n.appendChild(pc);
+          if (scriptFollow && cur !== null && note.cue === cur) row.classList.add("now");
+          if (scriptFollow && nxt && note.cue === nxt.number) row.classList.add("next");
+        }
+        const z = stage.zones.find((x) => x.id === note.zone);
+        if (z) {
+          const pz = document.createElement("span"); pz.className = "pill zone"; pz.textContent = z.name;
+          pz.onclick = (e) => { e.stopPropagation(); selGroups.clear(); selFixtures.clear(); zoneFixtures(z).forEach((id) => selFixtures.add(id)); applySelection(); };
+          n.appendChild(pz);
+        }
+        if (note.text) n.appendChild(document.createTextNode(note.text + " "));
+      }
+      row.onclick = () => openNote(i);
+      row.append(t, n); box.appendChild(row);
+    });
+    if (scriptFollow) { const now = box.querySelector(".ln.now"); if (now && lastScrolledCue !== cur) { now.scrollIntoView({ block: "center", behavior: "smooth" }); lastScrolledCue = cur; } }
+  }
+  let lastScrolledCue = null;
+  function openNote(i) {
+    noteLine = i; const n = notesAt(i)[0] || {};
+    $("nsTitle").textContent = "Linha " + (i + 1) + ": " + (lines()[i] || "").slice(0, 80);
+    $("nsCue").value = n.cue || ""; $("nsText").value = n.text || "";
+    const zs = $("nsZone"); zs.innerHTML = '<option value="">— nenhuma —</option>';
+    for (const z of stage.zones) { const o = document.createElement("option"); o.value = z.id; o.textContent = z.name; zs.appendChild(o); }
+    zs.value = n.zone || "";
+    const dl = $("nsCues"); dl.innerHTML = "";
+    for (const c of cues) { const o = document.createElement("option"); o.value = c.number; o.label = c.label; dl.appendChild(o); }
+    $("noteSheet").style.display = "block";
+  }
+  $("nsSave").addEventListener("click", () => {
+    script.notes = script.notes.filter((n) => n.line !== noteLine);
+    const note = { line: noteLine, anchor: (lines()[noteLine] || "").trim().slice(0, 40),
+      cue: $("nsCue").value.trim().replace(/[|]/g, "/"), zone: $("nsZone").value, text: $("nsText").value.trim() };
+    if (note.cue || note.zone || note.text) script.notes.push(note);
+    $("noteSheet").style.display = "none"; saveScript(); renderScript();
+  });
+  $("nsDelete").addEventListener("click", () => { script.notes = script.notes.filter((n) => n.line !== noteLine); $("noteSheet").style.display = "none"; saveScript(); renderScript(); });
+  $("nsClose").addEventListener("click", () => $("noteSheet").style.display = "none");
+  $("scEditText").addEventListener("click", () => {
+    scriptEditing = !scriptEditing;
+    $("scEditText").classList.toggle("on", scriptEditing); $("scEditText").textContent = scriptEditing ? "FECHAR TEXTO" : "EDITAR TEXTO";
+    $("scText").style.display = scriptEditing ? "" : "none";
+    if (scriptEditing) $("scText").value = script.text;
+    else { script.text = $("scText").value; saveScript(); renderScript(); }
+  });
+  $("scText").addEventListener("input", () => { script.text = $("scText").value; saveScript(); });
+  $("scTitle").addEventListener("change", () => { script.title = $("scTitle").value.replace(/[|]/g, "/"); saveScript(); });
+  $("scFile").addEventListener("change", (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (script.text.trim() && !window.confirm("Substituir o texto atual? Os apontamentos ficam e tentam encontrar as suas linhas.")) return;
+    const r = new FileReader();
+    r.onload = () => { script.text = String(r.result); if (!script.title) script.title = f.name.replace(/\.txt$/i, ""); saveScript(); renderScript(); };
+    r.readAsText(f, "utf-8");
+  });
+  $("scSmaller").addEventListener("click", () => { scriptFont = Math.max(13, scriptFont - 2); renderScript(); });
+  $("scBigger").addEventListener("click", () => { scriptFont = Math.min(34, scriptFont + 2); renderScript(); });
+  $("scFollow").addEventListener("click", () => { scriptFollow = !scriptFollow; $("scFollow").classList.toggle("on", scriptFollow); renderScript(); });
 
   renderSelection();
   connect();

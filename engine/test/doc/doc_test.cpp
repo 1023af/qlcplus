@@ -1438,4 +1438,39 @@ void Doc_Test::movedFixtureOverFixtureInBetween()
     QCOMPARE(m_doc->fixtureForAddress(100), Fixture::invalidId());
 }
 
+void Doc_Test::extraData()
+{
+    QVERIFY(m_doc->extraData("stage").isEmpty());
+    m_doc->resetModified();
+    m_doc->setExtraData("stage", "{\"zones\":[\"<palco & escadas>\"]}");
+    QVERIFY(m_doc->isModified());
+    m_doc->setExtraData("script", "linha 1\nlinha 2");
+    m_doc->setExtraData("", "ignored");
+    QCOMPARE(m_doc->extraDataKeys().count(), 2);
+
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+    QXmlStreamWriter xmlWriter(&buffer);
+    xmlWriter.writeStartElement("Workspace");
+    QVERIFY(m_doc->saveXML(&xmlWriter));
+    xmlWriter.writeEndElement();
+    xmlWriter.setDevice(NULL);
+    buffer.close();
+
+    m_doc->clearContents();
+    QVERIFY(m_doc->extraDataKeys().isEmpty());
+
+    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
+    QXmlStreamReader xmlReader(&buffer);
+    xmlReader.readNextStartElement();
+    xmlReader.readNextStartElement();
+    QVERIFY(m_doc->loadXML(xmlReader));
+    QCOMPARE(m_doc->extraData("stage"), QString("{\"zones\":[\"<palco & escadas>\"]}"));
+    QCOMPARE(m_doc->extraData("script"), QString("linha 1\nlinha 2"));
+
+    // empty value removes the key
+    m_doc->setExtraData("script", QString());
+    QCOMPARE(m_doc->extraDataKeys(), QStringList() << "stage");
+}
+
 QTEST_APPLESS_MAIN(Doc_Test)

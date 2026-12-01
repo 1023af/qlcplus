@@ -17,6 +17,8 @@
 
 #include <QMutexLocker>
 #include <QDebug>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <cmath>
 #include <climits>
 #include <QtMath>
@@ -1022,6 +1024,28 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setColor(arg(1));
     else if (cmd.startsWith("cue"))
         return cueCommand(cmd, args);
+    else if (cmd == "stageget" || cmd == "scriptget")
+    {
+        // stage plot / script notes, stored in the project as JSON
+        const QString key = cmd == "stageget" ? "stage" : "script";
+        QString json = m_doc->extraData(QString("live.") + key);
+        return QString("LIVE|%1load|%2").arg(key, json.isEmpty() ? QString("{}") : json);
+    }
+    else if (cmd == "stageset" || cmd == "scriptset")
+    {
+        const QString key = cmd == "stageset" ? "stage" : "script";
+        // the JSON may contain '|': it arrives split, put it back together
+        const QString json = args.mid(1).join('|');
+        const int maxSize = key == "stage" ? 512 * 1024 : 4 * 1024 * 1024;
+        QJsonParseError error;
+        QJsonDocument parsed = QJsonDocument::fromJson(json.toUtf8(), &error);
+        if (json.size() > maxSize || error.error != QJsonParseError::NoError || !parsed.isObject())
+            return QString("LIVE|%1error").arg(key);
+        const QString compact = QString::fromUtf8(parsed.toJson(QJsonDocument::Compact));
+        m_doc->setExtraData(QString("live.") + key, compact == "{}" ? QString() : compact);
+        // "LIVE|stage|" / "LIVE|script|" replies go to every open tablet
+        return QString("LIVE|%1|%2").arg(key, compact);
+    }
     else if (cmd == "select")
     {
         // select|all or select|<fixture id>,<fixture id>,...

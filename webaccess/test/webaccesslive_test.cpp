@@ -835,4 +835,31 @@ void WebAccessLive_Test::theatreExtras()
     QCOMPARE(live.computeValues().value(Key(b->id(), 5)), uchar(250));
 }
 
+void WebAccessLive_Test::stageAndScript()
+{
+    WebAccessLive live(m_doc);
+    QCOMPARE(live.handleCommand({"stageget"}), QString("LIVE|stageload|{}"));
+
+    // the JSON is split on '|' by the web socket layer
+    QString json = "{\"zones\":[{\"name\":\"Escadas | cima\",\"x\":0.1}]}";
+    QStringList args = QStringList() << "stageset" << json.split('|');
+    QString reply = live.handleCommand(args);
+    QVERIFY(reply.startsWith("LIVE|stage|"));
+    QVERIFY(m_doc->extraData("live.stage").contains("Escadas | cima"));
+    QVERIFY(live.handleCommand({"stageget"}).contains("Escadas | cima"));
+
+    QCOMPARE(live.handleCommand({"stageset", "not json"}), QString("LIVE|stageerror"));
+    QCOMPARE(live.handleCommand({"stageset", "[1,2]"}), QString("LIVE|stageerror"));
+    QString huge = "{\"x\":\"" + QString(600 * 1024, 'a') + "\"}";
+    QCOMPARE(live.handleCommand({"stageset", huge}), QString("LIVE|stageerror"));
+
+    // script: bigger limit, separate key; "{}" clears it
+    reply = live.handleCommand({"scriptset", "{\"text\":\"ACTO I\\nCena 1\",\"notes\":[]}"});
+    QVERIFY(reply.startsWith("LIVE|script|"));
+    QVERIFY(m_doc->extraData("live.script").contains("ACTO I"));
+    live.handleCommand({"scriptset", "{}"});
+    QVERIFY(m_doc->extraData("live.script").isEmpty());
+    QVERIFY(!m_doc->extraData("live.stage").isEmpty());
+}
+
 QTEST_MAIN(WebAccessLive_Test)

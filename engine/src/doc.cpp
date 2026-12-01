@@ -60,6 +60,9 @@
 
 #define AUTOSAVE_TIMEOUT    30 // seconds
 
+#define KXMLQLCExtraData      QStringLiteral("ExtraData")
+#define KXMLQLCExtraDataName  QStringLiteral("Name")
+
 Doc::Doc(QObject* parent, int universes)
     : QObject(parent)
     , m_workspacePath("")
@@ -138,6 +141,8 @@ void Doc::clearContents()
 
     if (m_monitorProps != NULL)
         m_monitorProps->reset();
+
+    m_extraData.clear();
 
     destroyAudioCapture();
 
@@ -1417,6 +1422,13 @@ bool Doc::loadXML(QXmlStreamReader &doc, bool loadIO)
         {
             monitorProperties()->loadXML(doc, this);
         }
+        else if (doc.name() == KXMLQLCExtraData)
+        {
+            QString key = doc.attributes().value(KXMLQLCExtraDataName).toString();
+            QString value = doc.readElementText();
+            if (!key.isEmpty() && !value.isEmpty())
+                m_extraData[key] = value;
+        }
         else
         {
             qWarning() << Q_FUNC_INFO << "Unknown engine tag:" << doc.name();
@@ -1492,6 +1504,14 @@ bool Doc::saveXML(QXmlStreamWriter *doc) const
     if (m_monitorProps != NULL)
         m_monitorProps->saveXML(doc, this);
 
+    for (auto it = m_extraData.cbegin(); it != m_extraData.cend(); ++it)
+    {
+        doc->writeStartElement(KXMLQLCExtraData);
+        doc->writeAttribute(KXMLQLCExtraDataName, it.key());
+        doc->writeCharacters(it.value());
+        doc->writeEndElement();
+    }
+
     /* End the <Engine> tag */
     doc->writeEndElement();
 
@@ -1526,4 +1546,29 @@ void Doc::postLoad()
         Q_ASSERT(function != NULL);
         function->postLoad();
     }
+}
+
+/*****************************************************************************
+ * Extra data
+ *****************************************************************************/
+
+void Doc::setExtraData(const QString &key, const QString &value)
+{
+    if (key.isEmpty() || m_extraData.value(key) == value)
+        return;
+    if (value.isEmpty())
+        m_extraData.remove(key);
+    else
+        m_extraData[key] = value;
+    setModified();
+}
+
+QString Doc::extraData(const QString &key) const
+{
+    return m_extraData.value(key);
+}
+
+QStringList Doc::extraDataKeys() const
+{
+    return m_extraData.keys();
 }

@@ -71,6 +71,7 @@ private slots:
     void load();
     void loadWrongRoot();
     void save();
+    void extraData();
 
 private:
     void createFixtureNode(QXmlStreamWriter &doc, quint32 id, quint32 address, quint32 channels);

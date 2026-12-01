@@ -640,6 +640,23 @@ public:
     MonitorProperties *monitorProperties();
 
     /*********************************************************************
+     * Extra data
+     *********************************************************************/
+public:
+    /** Free text stored with the project under <ExtraData Name="key">,
+     *  for tools that need to keep their own settings in the workspace
+     *  (e.g. the web Live page stage plot and script notes).
+     *  An empty value removes the key */
+    void setExtraData(const QString &key, const QString &value);
+    QString extraData(const QString &key) const;
+    QStringList extraDataKeys() const;
+
+private:
+    QMap<QString, QString> m_extraData;
+
+public:
+
+    /*********************************************************************
      * Load & Save
      *********************************************************************/
 public:
