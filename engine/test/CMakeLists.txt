@@ -1,6 +1,7 @@
 project(test)
 
 add_subdirectory(audioenvelope)
+add_subdirectory(projectbackup)
 add_subdirectory(beattracker)
 add_subdirectory(beattrackerbench)
 add_subdirectory(bus)

@@ -164,6 +164,8 @@ public slots:
     QFile::FileError slotFileOpen();
     QFile::FileError slotFileSave();
     QFile::FileError slotFileSaveAs();
+    /** List the previous versions of the project and open one */
+    void slotFileVersions();
 
     void slotControlMonitor();
     void slotAddressTool();
@@ -190,6 +192,7 @@ private:
     QAction* m_fileOpenAction;
     QAction* m_fileSaveAction;
     QAction* m_fileSaveAsAction;
+    QAction* m_fileVersionsAction;
 
     QAction* m_modeToggleAction;
     QAction* m_controlMonitorAction;
@@ -249,6 +252,22 @@ public:
      * @return QFile::NoError if successful.
      */
     QFile::FileError loadXML(const QString& fileName);
+
+    /** Open @a fileName from the UI: if its autosave is newer (QLC+ was
+     *  closed without saving, or crashed) offer to recover it */
+    QFile::FileError openWorkspace(const QString& fileName);
+
+    /** At startup without a project: offer the autosave of an unsaved
+     *  project, if one was left behind */
+    void checkUnsavedRecovery();
+
+private:
+    /** Replace the current workspace with @a versionFile, keeping the
+     *  project name so the next Save restores it */
+    void openVersion(const QString& versionFile);
+    void updateViewsAfterLoad();
+
+public:
 
     /**
      * Load workspace contents from the given XML document.

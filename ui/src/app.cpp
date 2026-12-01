@@ -54,6 +54,7 @@
 #include "qlcconfig.h"
 #include "qlcfile.h"
 #include "apputil.h"
+#include "projectbackup.h"
 
 #if defined(WIN32) || defined(Q_OS_WIN)
 #   include "hotplugmonitor.h"
@@ -111,6 +112,7 @@ App::App()
     , m_fileOpenAction(NULL)
     , m_fileSaveAction(NULL)
     , m_fileSaveAsAction(NULL)
+    , m_fileVersionsAction(NULL)
 
     , m_modeToggleAction(NULL)
     , m_controlMonitorAction(NULL)
@@ -569,7 +571,12 @@ void App::slotDocModified(bool state)
 
 void App::slotDocAutosave()
 {
-    saveXML(autoSaveFileName(), true);
+    if (saveXML(autoSaveFileName(), true) != QFile::NoError)
+        return;
+
+    // keep one autosave every 5 minutes as a version to go back to
+    if (fileName().isEmpty() == false)
+        ProjectBackup::snapshot(autoSaveFileName(), fileName(), 300);
 }
 
 void App::slotUniverseWritten(quint32 idx, const QByteArray &ua)
@@ -662,6 +669,7 @@ void App::slotModeChanged(Doc::Mode mode)
         /* Disable editing features */
         m_fileNewAction->setEnabled(false);
         m_fileOpenAction->setEnabled(false);
+        m_fileVersionsAction->setEnabled(false);
         m_liveEditAction->setEnabled(true);
         m_liveEditVirtualConsoleAction->setEnabled(true);
 
@@ -674,6 +682,7 @@ void App::slotModeChanged(Doc::Mode mode)
         /* Enable editing features */
         m_fileNewAction->setEnabled(true);
         m_fileOpenAction->setEnabled(true);
+        m_fileVersionsAction->setEnabled(true);
         m_liveEditAction->setEnabled(false);
         m_liveEditVirtualConsoleAction->setEnabled(false);
 
@@ -704,6 +713,10 @@ void App::initActions()
 
     m_fileSaveAsAction = new QAction(QIcon(":/filesaveas.png"), tr("Save &As..."), this);
     connect(m_fileSaveAsAction, SIGNAL(triggered(bool)), this, SLOT(slotFileSaveAs()));
+
+    m_fileVersionsAction = new QAction(QIcon(":/undo.png"), tr("Previous &versions..."), this);
+    m_fileVersionsAction->setToolTip(tr("Go back to a previous version of the project"));
+    connect(m_fileVersionsAction, SIGNAL(triggered(bool)), this, SLOT(slotFileVersions()));
 
     /* Control actions */
     m_modeToggleAction = new QAction(QIcon(":/operate.png"), tr("&Operate"), this);
@@ -796,6 +809,7 @@ void App::initToolBar()
     m_toolbar->addAction(m_fileOpenAction);
     m_toolbar->addAction(m_fileSaveAction);
     m_toolbar->addAction(m_fileSaveAsAction);
+    m_toolbar->addAction(m_fileVersionsAction);
     m_toolbar->addSeparator();
     m_toolbar->addAction(m_controlMonitorAction);
     m_toolbar->addAction(m_addressToolAction);
@@ -1031,10 +1045,8 @@ QFile::FileError App::slotFileOpen()
     speedTime.restart();
 #endif
 
-    /* Load the file */
-    QFile::FileError error = loadXML(fn);
-    if (handleFileError(error) == true)
-        m_doc->resetModified();
+    /* Load the file (offering a newer autosave, if any) */
+    QFile::FileError error = openWorkspace(fn);
 
 #ifdef DEBUG_SPEED
     qDebug() << "[App] Project loaded in" << speedTime.elapsed() << "ms.";
@@ -1330,10 +1342,8 @@ void App::slotRecentFileClicked(QAction *recent)
     speedTime.restart();
 #endif
 
-    /* Load the file */
-    QFile::FileError error = loadXML(recentAbsPath);
-    if (handleFileError(error) == true)
-        m_doc->resetModified();
+    /* Load the file (offering a newer autosave, if any) */
+    openWorkspace(recentAbsPath);
 
 #ifdef DEBUG_SPEED
     qDebug() << "[App] Project loaded in" << speedTime.elapsed() << "ms.";
@@ -1367,17 +1377,7 @@ QString App::fileName() const
 
 QString App::autoSaveFileName() const
 {
-    QString fName = m_fileName;
-
-    if (fName.isEmpty())
-        fName = "NewProject.autosave.qxw";
-    else
-    {
-        fName.remove(".qxw");
-        fName.append(".autosave.qxw");
-    }
-
-    return fName;
+    return ProjectBackup::autosaveFile(m_fileName);
 }
 
 QFile::FileError App::loadXML(const QString& fileName)
@@ -1432,6 +1432,188 @@ QFile::FileError App::loadXML(const QString& fileName)
     QLCFile::releaseXMLReader(doc);
 
     return retval;
+}
+
+QFile::FileError App::openWorkspace(const QString& fileName)
+{
+    const QString autosave = ProjectBackup::autosaveFile(fileName);
+    bool recover = false;
+
+    if (ProjectBackup::hasNewerAutosave(fileName, autosave))
+    {
+        QDateTime when = QFileInfo(autosave).lastModified();
+        QMessageBox::StandardButton answer = QMessageBox::question(this, tr("Recover changes"),
+            tr("QLC+ was closed without saving \"%1\".\n\n"
+               "An automatic copy from %2 has more recent changes.\n"
+               "Do you want to open the automatic copy?\n\n"
+               "(The saved file stays untouched until you save again.)")
+                .arg(QFileInfo(fileName).fileName(), when.toString("dd/MM/yyyy HH:mm")),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        recover = answer == QMessageBox::Yes;
+    }
+
+    QFile::FileError error = loadXML(recover ? autosave : fileName);
+    if (handleFileError(error) == true)
+    {
+        if (recover)
+        {
+            // work on the recovered copy, but Save goes to the real project
+            setFileName(fileName);
+            m_doc->setWorkspacePath(QFileInfo(fileName).absolutePath());
+            m_doc->setModified();
+        }
+        else
+        {
+            m_doc->resetModified();
+        }
+    }
+    return error;
+}
+
+void App::checkUnsavedRecovery()
+{
+    const QString autosave = ProjectBackup::autosaveFile(QString());
+    if (!fileName().isEmpty() || !ProjectBackup::hasNewerAutosave(QString(), autosave))
+        return;
+
+    QDateTime when = QFileInfo(autosave).lastModified();
+    if (QMessageBox::question(this, tr("Recover changes"),
+            tr("A project that was never saved was left open on %1.\n"
+               "Do you want to recover it?").arg(when.toString("dd/MM/yyyy HH:mm")),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes)
+    {
+        QFile::remove(autosave);
+        return;
+    }
+
+    clearDocument();
+    if (handleFileError(loadXML(autosave)))
+    {
+        setFileName(QString());
+        m_doc->setModified();
+        updateViewsAfterLoad();
+    }
+}
+
+void App::updateViewsAfterLoad()
+{
+    if (FixtureManager::instance() != NULL)
+        FixtureManager::instance()->updateView();
+    if (InputOutputManager::instance() != NULL)
+        InputOutputManager::instance()->updateList();
+    if (Monitor::instance() != NULL)
+        Monitor::instance()->updateView();
+}
+
+void App::slotFileVersions()
+{
+    if (fileName().isEmpty())
+    {
+        QMessageBox::information(this, tr("Previous versions"),
+            tr("Save the project first: versions are kept next to the project file."));
+        return;
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Previous versions of %1").arg(QFileInfo(fileName()).fileName()));
+    dialog.resize(560, 420);
+    QVBoxLayout *layout = new QVBoxLayout(&dialog);
+
+    QLabel *info = new QLabel(tr("A copy is kept every time you save, and every 5 minutes while you work.\n"
+                                 "Opening a version does not delete anything: your current work is "
+                                 "kept as a version first."), &dialog);
+    info->setWordWrap(true);
+    layout->addWidget(info);
+
+    QTreeWidget *tree = new QTreeWidget(&dialog);
+    tree->setHeaderLabels(QStringList() << tr("Date") << tr("Type") << tr("Size"));
+    tree->setRootIsDecorated(false);
+    tree->setAlternatingRowColors(true);
+    layout->addWidget(tree);
+
+    const QString autosave = autoSaveFileName();
+    if (ProjectBackup::hasNewerAutosave(fileName(), autosave))
+    {
+        QTreeWidgetItem *item = new QTreeWidgetItem(tree);
+        item->setText(0, QFileInfo(autosave).lastModified().toString("dd/MM/yyyy HH:mm:ss"));
+        item->setText(1, tr("Latest automatic copy (not saved)"));
+        item->setText(2, QString("%1 KB").arg(qMax<qint64>(1, QFileInfo(autosave).size() / 1024)));
+        item->setData(0, Qt::UserRole, autosave);
+    }
+    for (const ProjectBackup::Version &v : ProjectBackup::versions(fileName()))
+    {
+        QTreeWidgetItem *item = new QTreeWidgetItem(tree);
+        item->setText(0, v.time.toString("dd/MM/yyyy HH:mm:ss"));
+        item->setText(1, v.kind == ProjectBackup::Manual ? tr("Before saving") : tr("Automatic"));
+        item->setText(2, QString("%1 KB").arg(qMax<qint64>(1, v.size / 1024)));
+        item->setData(0, Qt::UserRole, v.path);
+    }
+    tree->resizeColumnToContents(0);
+    tree->resizeColumnToContents(1);
+    if (tree->topLevelItemCount() == 0)
+    {
+        QTreeWidgetItem *item = new QTreeWidgetItem(tree);
+        item->setText(0, tr("No versions yet"));
+        item->setFlags(Qt::NoItemFlags);
+    }
+
+    QDialogButtonBox *buttons = new QDialogButtonBox(&dialog);
+    QPushButton *openButton = buttons->addButton(tr("Open this version"), QDialogButtonBox::AcceptRole);
+    QPushButton *folderButton = buttons->addButton(tr("Show folder"), QDialogButtonBox::ActionRole);
+    buttons->addButton(QDialogButtonBox::Close);
+    openButton->setEnabled(false);
+    layout->addWidget(buttons);
+
+    connect(tree, &QTreeWidget::itemSelectionChanged, &dialog, [tree, openButton]()
+    {
+        openButton->setEnabled(!tree->selectedItems().isEmpty() &&
+                               !tree->selectedItems().first()->data(0, Qt::UserRole).toString().isEmpty());
+    });
+    connect(tree, &QTreeWidget::itemDoubleClicked, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(folderButton, &QPushButton::clicked, &dialog, [this]()
+    {
+        QDir().mkpath(ProjectBackup::versionsDir(fileName()));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(ProjectBackup::versionsDir(fileName())));
+    });
+
+    if (dialog.exec() != QDialog::Accepted || tree->selectedItems().isEmpty())
+        return;
+    QString path = tree->selectedItems().first()->data(0, Qt::UserRole).toString();
+    if (!path.isEmpty())
+        openVersion(path);
+}
+
+void App::openVersion(const QString& versionFile)
+{
+    const QString project = fileName();
+
+    // nothing is lost: what is open now becomes a version first
+    if (m_doc->isModified() && saveXML(autoSaveFileName(), true) == QFile::NoError)
+        ProjectBackup::snapshot(autoSaveFileName(), project, 0);
+
+    // load from next to the project, so relative media paths keep working
+    const QString restore = QFileInfo(project).absolutePath() + "/" +
+                            QFileInfo(project).completeBaseName() + ".restore.qxw";
+    QFile::remove(restore);
+    if (!QFile::copy(versionFile, restore))
+    {
+        QMessageBox::warning(this, tr("Previous versions"), tr("Unable to read %1").arg(versionFile));
+        return;
+    }
+
+    clearDocument();
+    QFile::FileError error = loadXML(restore);
+    QFile::remove(restore);
+    if (handleFileError(error))
+    {
+        setFileName(project);
+        m_doc->setWorkspacePath(QFileInfo(project).absolutePath());
+        // marked as changed: the next Save writes this version over the project
+        m_doc->setModified();
+    }
+    updateViewsAfterLoad();
 }
 
 bool App::loadXML(QXmlStreamReader& doc, bool goToConsole, bool fromMemory)
@@ -1513,6 +1695,10 @@ bool App::loadXML(QXmlStreamReader& doc, bool goToConsole, bool fromMemory)
 
 QFile::FileError App::saveXML(const QString& fileName, bool autosave)
 {
+    // the file being overwritten becomes a previous version
+    if (!autosave)
+        ProjectBackup::backupBeforeSave(fileName);
+
     QString tempFileName(fileName);
     tempFileName += ".temp";
     QFile file(tempFileName);

@@ -372,9 +372,9 @@ void Doc::setMode(Doc::Mode mode)
 
     m_mode = mode;
 
-    if (mode == Operate)
-        m_autosaveTimer.stop();
-    else if (m_modified)
+    // keep autosaving in Operate too: cues and scenes recorded during a
+    // show or a rehearsal must not be lost
+    if (m_modified)
         m_autosaveTimer.start();
 
     // Run startup function

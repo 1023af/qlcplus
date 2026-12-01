@@ -357,6 +357,11 @@ int main(int argc, char** argv)
         if (app.loadXML(QLCArgs::workspace) == QFile::NoError)
             app.updateFileOpenMenu(QLCArgs::workspace);
     }
+    else if (QLCArgs::operate == false && QLCArgs::kioskMode == false && QLCArgs::noGui == false)
+    {
+        // an unsaved project left behind by a crash or a power cut
+        app.checkUnsavedRecovery();
+    }
     if (QLCArgs::operate == true)
         app.slotModeOperate();
     if (QLCArgs::kioskMode == true)
