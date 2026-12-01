@@ -30,6 +30,7 @@
 
 #if defined(Q_WS_X11) || defined(Q_OS_LINUX)
 class WebAccessNetwork;
+class WebAccessLive;
 #endif
 
 class VirtualConsole;
@@ -117,6 +118,8 @@ protected:
 #if defined(Q_WS_X11) || defined(Q_OS_LINUX)
     WebAccessNetwork *m_netConfig;
 #endif
+    /** DJ / Theatre / Test modes of the /live page */
+    WebAccessLive *m_live;
     QHttpServer *m_httpServer;
     QList<QHttpConnection *> m_webSocketsList;
     bool m_pendingProjectLoaded;

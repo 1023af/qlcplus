@@ -88,6 +88,14 @@ private:
 
     bool m_postPending;
 
+    /** Body bytes received for the current request (DoS guard) */
+    qint64 m_bodyBytes;
+
+public:
+    /** Requests with a bigger body are dropped (projects with embedded
+     *  media can be large, but never this large) */
+    static constexpr qint64 MaxBodyBytes = 64 * 1024 * 1024;
+
     /*************************************************************************
      * WebSocket methods
      *************************************************************************/

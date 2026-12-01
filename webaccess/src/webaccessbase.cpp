@@ -26,6 +26,7 @@
 #include <QSettings>
 
 #include "webaccessbase.h"
+#include "webaccesslive.h"
 
 #include "webaccessconfiguration.h"
 #include "webaccesssimpledesk.h"
@@ -146,6 +147,7 @@ WebAccessBase::WebAccessBase(Doc *doc, VirtualConsole *vcInstance, SimpleDesk *s
 #if defined(Q_WS_X11) || defined(Q_OS_LINUX)
     , m_netConfig(nullptr)
 #endif
+    , m_live(nullptr)
     , m_httpServer(nullptr)
     , m_pendingProjectLoaded(false)
 {
@@ -157,6 +159,10 @@ WebAccessBase::WebAccessBase(Doc *doc, VirtualConsole *vcInstance, SimpleDesk *s
         m_auth = new WebAccessAuth(QString("QLC+ web access"));
         m_auth->loadPasswordsFile(passwdFile);
     }
+
+    // the /live page is embedded: works without installing the web files
+    Q_INIT_RESOURCE(webaccesslive);
+    m_live = new WebAccessLive(m_doc);
 
     m_httpServer = new QHttpServer(this);
     connect(m_httpServer, SIGNAL(newRequest(QHttpRequest*, QHttpResponse*)),
@@ -187,6 +193,7 @@ WebAccessBase::~WebAccessBase()
 #endif
     m_webSocketsList.clear();
 
+    delete m_live;
     delete m_auth;
 }
 
@@ -529,6 +536,16 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = WebAccessConfiguration::getHTML(m_doc, m_auth);
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl == "/live")
+    {
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        QFile page(":/webaccess/live.html");
+        if (!page.open(QIODevice::ReadOnly))
+            return CommonRequestResult::NotHandled;
+        content = QString::fromUtf8(page.readAll());
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl == "/simpleDesk")
     {
         if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
@@ -702,6 +719,18 @@ bool WebAccessBase::handleCommonWebSocketCommand(QHttpConnection *conn, const We
             logUnsupported(cmdList[1]);
         }
 
+        return true;
+    }
+    else if (cmdList[0] == "QLC+LIVE")
+    {
+        if (m_auth && user && user->level < SIMPLE_DESK_AND_VC_LEVEL)
+            return true;
+
+        QString reply = m_live->handleCommand(cmdList.mid(1));
+        if (reply.startsWith("LIVE|state|"))
+            sendWebSocketMessage(reply);   // keep every open tablet in sync
+        else if (!reply.isEmpty())
+            conn->webSocketWrite(reply);
         return true;
     }
     else if (cmdList[0] == "GM_VALUE")

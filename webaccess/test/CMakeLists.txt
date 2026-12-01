@@ -33,3 +33,20 @@ target_link_libraries(webaccesssecurity_test PRIVATE
     Qt${QT_MAJOR_VERSION}::Core
     Qt${QT_MAJOR_VERSION}::Test
 )
+
+add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
+    ../src/webaccesslive.cpp
+    webaccesslive_test.cpp webaccesslive_test.h
+)
+target_include_directories(webaccesslive_test PRIVATE
+    ../src
+    ../../engine/src
+    ../../engine/audio/src
+    ../../plugins/interfaces
+)
+target_link_libraries(webaccesslive_test PRIVATE
+    Qt${QT_MAJOR_VERSION}::Core
+    Qt${QT_MAJOR_VERSION}::Gui
+    Qt${QT_MAJOR_VERSION}::Test
+    qlcplusengine
+)

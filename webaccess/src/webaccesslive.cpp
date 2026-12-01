@@ -1,0 +1,513 @@
+/*
+  Q Light Controller Plus
+  webaccesslive.cpp
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#include <QMutexLocker>
+#include <QDebug>
+
+#include "webaccesslive.h"
+#include "inputoutputmap.h"
+#include "qlccapability.h"
+#include "genericfader.h"
+#include "mastertimer.h"
+#include "qlcchannel.h"
+#include "fadechannel.h"
+#include "universe.h"
+#include "fixture.h"
+#include "chaser.h"
+#include "doc.h"
+
+namespace
+{
+/** Text safe to put inside a '|' separated web socket message */
+QString clean(const QString &s)
+{
+    QString out = s;
+    out.replace('|', '/');
+    out.replace('\n', ' ');
+    return out;
+}
+
+bool isDimmer(const QLCChannel *ch)
+{
+    return ch->group() == QLCChannel::Intensity && ch->colour() == QLCChannel::NoColour;
+}
+
+bool isWhiteMix(const QLCChannel *ch)
+{
+    if (ch->group() != QLCChannel::Intensity)
+        return false;
+    switch (ch->colour())
+    {
+        case QLCChannel::Red:
+        case QLCChannel::Green:
+        case QLCChannel::Blue:
+        case QLCChannel::White:
+            return true;
+        default:
+            return false;
+    }
+}
+}
+
+WebAccessLive::WebAccessLive(Doc *doc)
+    : m_doc(doc)
+    , m_strobe(false)
+    , m_strobeSpeed(128)
+    , m_blinder(false)
+    , m_dirty(false)
+{
+    Q_ASSERT(m_doc != nullptr);
+    m_doc->masterTimer()->registerDMXSource(this);
+}
+
+WebAccessLive::~WebAccessLive()
+{
+    m_doc->masterTimer()->unregisterDMXSource(this);
+
+    QList<Universe*> universes = m_doc->inputOutputMap()->claimUniverses();
+    QMapIterator<quint32, QSharedPointer<GenericFader> > it(m_faders);
+    while (it.hasNext())
+    {
+        it.next();
+        if (int(it.key()) < universes.count())
+            universes[it.key()]->dismissFader(it.value());
+    }
+    m_doc->inputOutputMap()->releaseUniverses(false);
+}
+
+/*********************************************************************
+ * Channel helpers
+ *********************************************************************/
+
+int WebAccessLive::strobeValue(const QLCChannel *ch, uchar speed)
+{
+    if (ch == nullptr)
+        return -1;
+
+    bool strobeChannel = ch->group() == QLCChannel::Shutter ||
+                         ch->name().contains("strobe", Qt::CaseInsensitive);
+    if (!strobeChannel)
+        return -1;
+
+    const QLCCapability *rising = nullptr;   // slow -> fast
+    const QLCCapability *falling = nullptr;  // fast -> slow
+    const QLCCapability *random = nullptr;
+
+    for (const QLCCapability *cap : ch->capabilities())
+    {
+        switch (cap->preset())
+        {
+            case QLCCapability::StrobeSlowToFast:
+            case QLCCapability::StrobeFreqRange:
+            case QLCCapability::StrobeFrequency:
+                if (rising == nullptr)
+                    rising = cap;
+                break;
+            case QLCCapability::StrobeFastToSlow:
+                if (falling == nullptr)
+                    falling = cap;
+                break;
+            case QLCCapability::StrobeRandom:
+            case QLCCapability::StrobeRandomSlowToFast:
+            case QLCCapability::StrobeRandomFastToSlow:
+                if (random == nullptr)
+                    random = cap;
+                break;
+            default:
+            {
+                // Older definitions without presets: go by the name
+                const QString name = cap->name();
+                if (name.contains("strobe", Qt::CaseInsensitive) &&
+                    !name.contains("open", Qt::CaseInsensitive) &&
+                    !name.contains("close", Qt::CaseInsensitive))
+                {
+                    if (name.contains("random", Qt::CaseInsensitive))
+                    {
+                        if (random == nullptr)
+                            random = cap;
+                    }
+                    else if (name.contains("fast to slow", Qt::CaseInsensitive))
+                    {
+                        if (falling == nullptr)
+                            falling = cap;
+                    }
+                    else if (rising == nullptr)
+                    {
+                        rising = cap;
+                    }
+                }
+            }
+            break;
+        }
+    }
+
+    if (rising == nullptr && falling == nullptr && random == nullptr)
+    {
+        // A channel named "Strobe" with no capabilities: 0 = off, up = faster
+        if (ch->capabilities().isEmpty() && ch->name().contains("strobe", Qt::CaseInsensitive))
+            return qMax(1, int(speed));
+        return -1;
+    }
+
+    if (rising != nullptr)
+        return rising->min() + (int(rising->max()) - int(rising->min())) * speed / 255;
+    if (falling != nullptr)
+        return falling->max() - (int(falling->max()) - int(falling->min())) * speed / 255;
+    return random->min() + (int(random->max()) - int(random->min())) * speed / 255;
+}
+
+int WebAccessLive::shutterOpenValue(const QLCChannel *ch)
+{
+    if (ch == nullptr || ch->group() != QLCChannel::Shutter)
+        return -1;
+
+    for (const QLCCapability *cap : ch->capabilities())
+    {
+        if (cap->preset() == QLCCapability::ShutterOpen)
+            return cap->min();
+    }
+    for (const QLCCapability *cap : ch->capabilities())
+    {
+        if (cap->name().contains("open", Qt::CaseInsensitive))
+            return cap->min();
+    }
+    return -1;
+}
+
+void WebAccessLive::applyFullOn(QMap<QPair<quint32, quint32>, uchar> &values, const Fixture *fxi) const
+{
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch == nullptr)
+            continue;
+
+        if (isDimmer(ch) || isWhiteMix(ch))
+        {
+            values[qMakePair(fxi->id(), i)] = 255;
+        }
+        else
+        {
+            int open = shutterOpenValue(ch);
+            if (open >= 0)
+                values[qMakePair(fxi->id(), i)] = uchar(open);
+        }
+    }
+}
+
+QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
+{
+    QMap<QPair<quint32, quint32>, uchar> values = m_testChannels;
+
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        if (m_blinder || m_highlight.contains(fxi->id()))
+            applyFullOn(values, fxi);
+
+        if (m_strobe == false)
+            continue;
+
+        // Strobe needs light coming out: dimmers to full, shutter strobing
+        bool canStrobe = false;
+        for (quint32 i = 0; i < fxi->channels(); i++)
+        {
+            int value = strobeValue(fxi->channel(i), m_strobeSpeed);
+            if (value >= 0)
+            {
+                values[qMakePair(fxi->id(), i)] = uchar(value);
+                canStrobe = true;
+            }
+        }
+        if (canStrobe)
+        {
+            for (quint32 i = 0; i < fxi->channels(); i++)
+            {
+                const QLCChannel *ch = fxi->channel(i);
+                if (ch != nullptr && isDimmer(ch))
+                    values[qMakePair(fxi->id(), i)] = 255;
+            }
+        }
+    }
+
+    return values;
+}
+
+void WebAccessLive::rebuild()
+{
+    QMap<QPair<quint32, quint32>, uchar> values = computeValues();
+    QMutexLocker locker(&m_mutex);
+    m_values = values;
+    m_dirty = true;
+}
+
+/*********************************************************************
+ * State changes
+ *********************************************************************/
+
+void WebAccessLive::setStrobe(bool on, int speed)
+{
+    m_strobe = on;
+    if (speed >= 0)
+        m_strobeSpeed = uchar(qBound(0, speed, 255));
+    rebuild();
+}
+
+void WebAccessLive::setBlinder(bool on)
+{
+    m_blinder = on;
+    rebuild();
+}
+
+void WebAccessLive::setHighlight(quint32 fxi, bool on)
+{
+    if (on)
+        m_highlight.insert(fxi);
+    else
+        m_highlight.remove(fxi);
+    rebuild();
+}
+
+void WebAccessLive::setTestChannel(quint32 fxi, quint32 ch, int value)
+{
+    if (value < 0)
+        m_testChannels.remove(qMakePair(fxi, ch));
+    else
+        m_testChannels[qMakePair(fxi, ch)] = uchar(qBound(0, value, 255));
+    rebuild();
+}
+
+void WebAccessLive::releaseAll()
+{
+    m_strobe = false;
+    m_blinder = false;
+    m_highlight.clear();
+    m_testChannels.clear();
+    rebuild();
+}
+
+/*********************************************************************
+ * DMX output
+ *********************************************************************/
+
+void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
+{
+    Q_UNUSED(timer)
+
+    QMutexLocker locker(&m_mutex);
+    if (m_dirty == false)
+        return;
+    m_dirty = false;
+
+    // Start from scratch every time something changes: released channels
+    // go back to whatever the rest of the show is doing
+    QMapIterator<quint32, QSharedPointer<GenericFader> > it(m_faders);
+    while (it.hasNext())
+    {
+        it.next();
+        if (int(it.key()) < universes.count())
+            universes[it.key()]->dismissFader(it.value());
+    }
+    m_faders.clear();
+
+    QMapIterator<QPair<quint32, quint32>, uchar> vit(m_values);
+    while (vit.hasNext())
+    {
+        vit.next();
+        Fixture *fixture = m_doc->fixture(vit.key().first);
+        if (fixture == nullptr)
+            continue;
+
+        quint32 channelIndex = vit.key().second;
+        quint32 absAddress = fixture->channelAddress(channelIndex);
+        if (absAddress == QLCChannel::invalid())
+            continue;
+
+        quint32 universeIndex = absAddress >> 9;
+        if (int(universeIndex) >= universes.count())
+            continue;
+
+        Universe *universe = universes[universeIndex];
+        QSharedPointer<GenericFader> fader = m_faders.value(universeIndex);
+        if (fader.isNull())
+        {
+            fader = universe->requestFader(Universe::Flashing);
+            m_faders[universeIndex] = fader;
+        }
+
+        const uchar value = vit.value();
+        fader->updateChannel(m_doc, universe, fixture->id(), channelIndex, [value](FadeChannel &fc)
+        {
+            fc.setCurrent(value);
+            fc.setTarget(value);
+        });
+    }
+}
+
+/*********************************************************************
+ * Messages
+ *********************************************************************/
+
+QString WebAccessLive::stateMessage() const
+{
+    InputOutputMap *io = m_doc->inputOutputMap();
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6")
+            .arg(io->blackout() ? 1 : 0)
+            .arg(io->grandMasterValue())
+            .arg(io->bpmNumber())
+            .arg(m_strobe ? 1 : 0)
+            .arg(m_strobeSpeed)
+            .arg(m_blinder ? 1 : 0);
+}
+
+QString WebAccessLive::functionsMessage() const
+{
+    QString msg = "LIVE|functions";
+    for (const Function *f : m_doc->functions())
+    {
+        msg += QString("|%1|%2|%3|%4")
+                .arg(f->id())
+                .arg(Function::typeToString(f->type()))
+                .arg(clean(f->name()))
+                .arg(f->isRunning() ? 1 : 0);
+    }
+    return msg;
+}
+
+QString WebAccessLive::fixturesMessage() const
+{
+    QString msg = "LIVE|fixtures";
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        bool canStrobe = false;
+        for (quint32 i = 0; i < fxi->channels() && !canStrobe; i++)
+            canStrobe = strobeValue(fxi->channel(i), 128) >= 0;
+
+        msg += QString("|%1|%2|%3|%4|%5")
+                .arg(fxi->id())
+                .arg(clean(fxi->name()))
+                .arg(fxi->universe() + 1)
+                .arg(fxi->address() + 1)
+                .arg(canStrobe ? 1 : 0);
+    }
+    return msg;
+}
+
+QString WebAccessLive::fixtureChannelsMessage(quint32 fxiId) const
+{
+    const Fixture *fxi = m_doc->fixture(fxiId);
+    if (fxi == nullptr)
+        return QString();
+
+    QString msg = QString("LIVE|channels|%1").arg(fxiId);
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        int value = m_testChannels.value(qMakePair(fxiId, i), 0);
+        msg += QString("|%1|%2").arg(ch ? clean(ch->name()) : QString::number(i + 1)).arg(value);
+    }
+    return msg;
+}
+
+QString WebAccessLive::chaserStep(quint32 fid, bool forward)
+{
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    if (chaser == nullptr)
+        return QString();
+
+    if (chaser->isRunning() == false)
+    {
+        chaser->start(m_doc->masterTimer(), FunctionParent::master());
+    }
+    else
+    {
+        ChaserAction action;
+        action.m_action = forward ? ChaserNextStep : ChaserPreviousStep;
+        action.m_masterIntensity = 1.0;
+        action.m_stepIntensity = 1.0;
+        action.m_fadeMode = Chaser::FromFunction;
+        action.m_stepIndex = -1;
+        chaser->setAction(action);
+    }
+    return QString("LIVE|step|%1").arg(fid);
+}
+
+/*********************************************************************
+ * Commands
+ *********************************************************************/
+
+QString WebAccessLive::handleCommand(const QStringList &args)
+{
+    if (args.isEmpty())
+        return QString();
+
+    const QString cmd = args.at(0);
+    auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
+    InputOutputMap *io = m_doc->inputOutputMap();
+
+    if (cmd == "state")
+        return stateMessage();
+    else if (cmd == "blackout")
+        io->setBlackout(arg(1).toInt() != 0);
+    else if (cmd == "blackoutToggle")
+        io->toggleBlackout();
+    else if (cmd == "gm")
+        io->setGrandMasterValue(uchar(qBound(0, arg(1).toInt(), 255)));
+    else if (cmd == "bpm")
+    {
+        int bpm = qBound(20, arg(1).toInt(), 300);
+        if (io->beatGeneratorType() != InputOutputMap::Internal)
+            io->setBeatGeneratorType(InputOutputMap::Internal);
+        io->setBpmNumber(bpm);
+    }
+    else if (cmd == "strobe")
+        setStrobe(arg(1).toInt() != 0, arg(2).isEmpty() ? -1 : arg(2).toInt());
+    else if (cmd == "blinder")
+        setBlinder(arg(1).toInt() != 0);
+    else if (cmd == "highlight")
+        setHighlight(arg(1).toUInt(), arg(2).toInt() != 0);
+    else if (cmd == "channel")
+        setTestChannel(arg(1).toUInt(), arg(2).toUInt(), arg(3).toInt());
+    else if (cmd == "release")
+        releaseAll();
+    else if (cmd == "functions")
+        return functionsMessage();
+    else if (cmd == "toggle")
+    {
+        Function *f = m_doc->function(arg(1).toUInt());
+        if (f == nullptr)
+            return QString();
+        if (f->isRunning())
+            f->stop(FunctionParent::master());
+        else
+            f->start(m_doc->masterTimer(), FunctionParent::master());
+        return QString("LIVE|function|%1|%2").arg(f->id()).arg(f->isRunning() ? 0 : 1);
+    }
+    else if (cmd == "go")
+        return chaserStep(arg(1).toUInt(), true);
+    else if (cmd == "back")
+        return chaserStep(arg(1).toUInt(), false);
+    else if (cmd == "stopAll")
+        m_doc->masterTimer()->stopAllFunctions();
+    else if (cmd == "fixtures")
+        return fixturesMessage();
+    else if (cmd == "fxchannels")
+        return fixtureChannelsMessage(arg(1).toUInt());
+    else
+        return QString();
+
+    return stateMessage();
+}

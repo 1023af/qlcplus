@@ -37,6 +37,8 @@ set(WEBACCESS_SOURCES
     webaccesssimpledesk.cpp webaccesssimpledesk.h
     webaccessupload.cpp webaccessupload.h
     webaccesssecurity.cpp webaccesssecurity.h
+    webaccesslive.cpp webaccesslive.h
+    webaccesslive.qrc
     ${QM_FILES}
 )
 
@@ -57,6 +59,7 @@ else()
 endif()
 
 add_library(${module_name} ${webaccess_lib_type} ${WEBACCESS_SOURCES})
+set_property(TARGET ${module_name} PROPERTY AUTORCC ON)
 
 target_include_directories(${module_name} PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}

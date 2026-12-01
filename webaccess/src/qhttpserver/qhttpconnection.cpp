@@ -44,6 +44,7 @@ QHttpConnection::QHttpConnection(QTcpSocket *socket, QObject *parent)
       m_transmitLen(0),
       m_transmitPos(0),
       m_postPending(false),
+      m_bodyBytes(0),
       m_websocketServer(nullptr),
       m_webSocket(nullptr),
       m_isWebSocket(false),
@@ -140,6 +141,16 @@ void QHttpConnection::parseRequest()
         QByteArray data = m_socket->readAll();
         http_parser_execute(m_parser, m_parserSettings, data.constData(), data.size());
 
+        if (HTTP_PARSER_ERRNO(m_parser) != HPE_OK)
+        {
+            // malformed or oversized request: stop reading and drop the client
+            qWarning() << "[qhttpconnection] Bad request:"
+                       << http_errno_name(HTTP_PARSER_ERRNO(m_parser));
+            m_socket->commitTransaction();
+            m_socket->disconnectFromHost();
+            return;
+        }
+
         if (!m_isWebSocket)
         {
             m_socket->commitTransaction();
@@ -226,6 +237,7 @@ int QHttpConnection::MessageBegin(http_parser *parser)
     theConnection->m_currentHeaders.clear();
     theConnection->m_currentUrl.clear();
     theConnection->m_currentUrl.reserve(128);
+    theConnection->m_bodyBytes = 0;
 
     // The QHttpRequest should not be parented to this, since it's memory
     // management is the responsibility of the user of the library.
@@ -361,6 +373,10 @@ int QHttpConnection::Body(http_parser *parser, const char *at, size_t length)
 {
     QHttpConnection *theConnection = static_cast<QHttpConnection *>(parser->data);
     Q_ASSERT(theConnection->m_request);
+
+    theConnection->m_bodyBytes += qint64(length);
+    if (theConnection->m_bodyBytes > MaxBodyBytes)
+        return 1; // aborts parsing, see parseRequest()
 
     Q_EMIT theConnection->m_request->data(QByteArray(at, length));
     return 0;
