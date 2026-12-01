@@ -696,6 +696,36 @@ Popup
 
         ContextMenuEntry
         {
+            faSource: FontAwesome.fa_music
+            faColor: "#e04080"
+            entryText: qsTr("Music Reactive")
+            onEntered: submenuItem = null
+            onClicked:
+            {
+                close()
+                musicReactivePopup.open()
+            }
+
+            PopupMusicReactive { id: musicReactivePopup }
+        }
+
+        ContextMenuEntry
+        {
+            faSource: FontAwesome.fa_wand_magic_sparkles
+            faColor: "#c0a0ff"
+            entryText: qsTr("Scene Assistant")
+            onEntered: submenuItem = null
+            onClicked:
+            {
+                close()
+                sceneAssistantPopup.open()
+            }
+
+            PopupSceneAssistant { id: sceneAssistantPopup }
+        }
+
+        ContextMenuEntry
+        {
             imgSource: "qrc:/diptool.svg"
             entryText: qsTr("Address tool")
             onEntered: submenuItem = null

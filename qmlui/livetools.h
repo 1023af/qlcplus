@@ -1,0 +1,161 @@
+/*
+  Q Light Controller Plus
+  livetools.h
+
+  Copyright (c) Q Light Controller Plus
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#ifndef LIVETOOLS_H
+#define LIVETOOLS_H
+
+#include <QObject>
+#include <QPointer>
+#include <QVariant>
+
+#include "sceneassistant.h"
+
+class QNetworkAccessManager;
+class QNetworkReply;
+class Doc;
+
+/**
+ * QML front end of the Music Reactive engine and of the Scene Assistant
+ * (QLC+ 5). Both engines live in the engine library and are shared with
+ * the QLC+ 4 windows: the project settings and the API key are the same.
+ */
+class LiveTools final : public QObject
+{
+    Q_OBJECT
+
+    /* Music Reactive */
+    Q_PROPERTY(bool musicAvailable READ musicAvailable CONSTANT)
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(QString musicStatus READ musicStatus NOTIFY musicStatusChanged)
+    Q_PROPERTY(QVariantList levels READ levels NOTIFY snapshotChanged)
+    Q_PROPERTY(QVariantList hits READ hits NOTIFY snapshotChanged)
+    Q_PROPERTY(int bpm READ bpm NOTIFY snapshotChanged)
+    Q_PROPERTY(bool beat READ beat NOTIFY snapshotChanged)
+    Q_PROPERTY(double sensitivity READ sensitivity WRITE setSensitivity NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoGain READ autoGain WRITE setAutoGain NOTIFY settingsChanged)
+    Q_PROPERTY(double threshold READ threshold WRITE setThreshold NOTIFY settingsChanged)
+    Q_PROPERTY(bool syncTempo READ syncTempo WRITE setSyncTempo NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(int deviceIndex READ deviceIndex NOTIFY devicesChanged)
+    Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
+
+    /* Scene Assistant */
+    Q_PROPERTY(int assistantEngine READ assistantEngine WRITE setAssistantEngine NOTIFY assistantChanged)
+    Q_PROPERTY(bool claudeConfigured READ claudeConfigured NOTIFY assistantChanged)
+    Q_PROPERTY(QString claudeModel READ claudeModel NOTIFY assistantChanged)
+    Q_PROPERTY(bool assistantBusy READ assistantBusy NOTIFY assistantChanged)
+    Q_PROPERTY(QString assistantNotes READ assistantNotes NOTIFY proposalChanged)
+    Q_PROPERTY(QVariantList proposal READ proposal NOTIFY proposalChanged)
+    Q_PROPERTY(bool canCreate READ canCreate NOTIFY proposalChanged)
+
+public:
+    explicit LiveTools(Doc *doc, QObject *parent = nullptr);
+    ~LiveTools() override;
+
+    /*********************************************************************
+     * Music Reactive
+     *********************************************************************/
+    bool musicAvailable() const;
+    bool running() const;
+    QString musicStatus() const { return m_musicStatus; }
+    QVariantList levels() const;
+    QVariantList hits() const;
+    int bpm() const;
+    bool beat() const;
+
+    double sensitivity() const;
+    void setSensitivity(double value);
+    bool autoGain() const;
+    void setAutoGain(bool enable);
+    double threshold() const;
+    void setThreshold(double value);
+    bool syncTempo() const;
+    void setSyncTempo(bool enable);
+
+    /** [{ mLabel, mValue }] for a CustomComboBox */
+    QVariantList devices() const;
+    int deviceIndex() const { return m_deviceIndex; }
+    Q_INVOKABLE void refreshDevices();
+    Q_INVOKABLE void selectDevice(int index);
+
+    Q_INVOKABLE void toggleListening();
+
+    /** [{ enabled, trigger, action, functionId, functionName, holdMs, minIntensity, maxIntensity }]
+     *  intensities in percent */
+    QVariantList rules() const;
+    Q_INVOKABLE void addRule();
+    Q_INVOKABLE void removeRule(int index);
+    Q_INVOKABLE void setRuleValue(int index, const QString &key, const QVariant &value);
+
+    /** All the project functions as [{ mLabel, mValue }], first entry "none" (-1) */
+    Q_INVOKABLE QVariantList functionList() const;
+
+    /*********************************************************************
+     * Scene Assistant
+     *********************************************************************/
+    int assistantEngine() const;
+    void setAssistantEngine(int engine);
+    bool claudeConfigured() const;
+    QString claudeModel() const;
+    bool assistantBusy() const { return !m_reply.isNull(); }
+    QString assistantNotes() const { return m_notes; }
+    QVariantList proposal() const;
+    bool canCreate() const { return !m_plan.isEmpty(); }
+
+    /** Store the Anthropic API key (empty keeps the current one) and the model */
+    Q_INVOKABLE void setClaudeSettings(const QString &apiKey, const QString &model);
+    Q_INVOKABLE void removeClaudeKey();
+    Q_INVOKABLE void generate(const QString &text);
+    Q_INVOKABLE void createProposal();
+
+signals:
+    void runningChanged();
+    void musicStatusChanged();
+    void snapshotChanged();
+    void settingsChanged();
+    void devicesChanged();
+    void rulesChanged();
+    void assistantChanged();
+    void proposalChanged();
+
+private slots:
+    void slotDocReloaded();
+    void slotReplyFinished();
+    void slotMusicError(const QString &message);
+
+private:
+    void setMusicStatus(const QString &status);
+    void applySettings();
+    void showPlan(const ScenePlan &plan);
+
+private:
+    Doc *m_doc;
+    QString m_musicStatus;
+    QVariantList m_devices;
+    QList<QVariantMap> m_deviceInfo;
+    int m_deviceIndex;
+
+    SceneAssistant m_assistant;
+    ScenePlan m_plan;
+    QString m_notes;
+    QNetworkAccessManager *m_network;
+    QPointer<QNetworkReply> m_reply;
+};
+
+#endif // LIVETOOLS_H

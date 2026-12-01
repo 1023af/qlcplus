@@ -47,6 +47,7 @@ class NetworkManager;
 class VideoProvider;
 class FixtureEditor;
 class StageWizard;
+class LiveTools;
 class Tardis;
 class QMouseEvent;
 
@@ -268,6 +269,7 @@ private:
     VideoProvider *m_videoProvider;
     NetworkManager *m_networkManager;
     UiManager *m_uiManager;
+    LiveTools *m_liveTools = nullptr;
     StageWizard *m_stageWizard;
     Tardis *m_tardis;
 

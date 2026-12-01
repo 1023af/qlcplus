@@ -46,3 +46,6 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Autosave com versões: cópia antes de cada gravação, snapshot a cada 5 min, menu Ficheiro → "Previous versions...".
 - Recuperação: ao abrir um projeto com autosave mais recente aparece a pergunta para recuperar.
 - /live (DJ, Teatro, Palco, Guião, Testes, Ferramentas) já é comum aos dois.
+- Music Reactive (menu ⋮ → "Music Reactive"): fonte de áudio, medidores graves/médios/agudos/volume, LED de batida, BPM, sensibilidade, ganho automático, limiar, sincronizar tempo, regras Flash/Toggle/Intensidade. Mesma config do projeto que o QLC+ 4.
+- Scene Assistant (menu ⋮ → "Scene Assistant"): motor local offline ou Claude (chave API partilhada com o QLC+ 4); propõe cenas/chasers/EFX/coleções e cria-as no Function Manager.
+- ClaudeSceneBackend passou para o engine (sceneassistant.h), usado pelo 4 e pelo 5.

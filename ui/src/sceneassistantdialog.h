@@ -40,25 +40,6 @@ class Doc;
  */
 
 /**
- * Optional Claude backend of the Scene Assistant. It sends the request
- * text and the fixture summary (no addresses, no file paths) to the
- * Anthropic Messages API, and validates the JSON answer with the same
- * code used for the offline engine. Only used when the operator saved an
- * API key in the assistant settings.
- */
-class ClaudeSceneBackend
-{
-public:
-    static QByteArray buildRequest(const QJsonObject &fixtureSummary, const QString &text,
-                                   const QString &model);
-    /** Extract the "looks" JSON object from a Messages API response */
-    static QJsonObject parseResponse(const QByteArray &body, QString *error);
-
-    static QString defaultModel() { return QStringLiteral("claude-sonnet-5-5"); }
-    static QString endpoint() { return QStringLiteral("https://api.anthropic.com/v1/messages"); }
-};
-
-/**
  * Scene Assistant dialog: describe a look in words, review the proposal,
  * and create the functions only when you accept. Nothing is started and
  * the DMX output is never touched by this dialog.

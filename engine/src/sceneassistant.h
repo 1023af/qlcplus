@@ -21,6 +21,7 @@
 #define SCENEASSISTANT_H
 
 #include <QJsonObject>
+#include <QByteArray>
 #include <QStringList>
 #include <QColor>
 #include <QList>
@@ -150,5 +151,21 @@ private:
 };
 
 /** @} */
+
+/**
+ * Offline helpers to ask Claude (Anthropic Messages API) for looks.
+ * The network request itself is made by the UI.
+ */
+class ClaudeSceneBackend
+{
+public:
+    static QByteArray buildRequest(const QJsonObject &fixtureSummary, const QString &text,
+                                   const QString &model);
+    /** Extract the "looks" JSON object from a Messages API response */
+    static QJsonObject parseResponse(const QByteArray &body, QString *error);
+
+    static QString defaultModel() { return QStringLiteral("claude-sonnet-5-5"); }
+    static QString endpoint() { return QStringLiteral("https://api.anthropic.com/v1/messages"); }
+};
 
 #endif // SCENEASSISTANT_H

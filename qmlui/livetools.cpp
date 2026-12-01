@@ -1,0 +1,575 @@
+/*
+  Q Light Controller Plus
+  livetools.cpp
+
+  Copyright (c) Q Light Controller Plus
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QSettings>
+#include <algorithm>
+#include <cmath>
+
+#include "livetools.h"
+#include "function.h"
+#include "doc.h"
+
+#ifdef QLC_MUSIC_REACTIVE
+#include "musicreactive.h"
+#endif
+
+// shared with the QLC+ 4 Scene Assistant dialog
+#define SETTINGS_API_KEY  "sceneassistant/apikey"
+#define SETTINGS_MODEL    "sceneassistant/model"
+#define SETTINGS_ENGINE   "sceneassistant/engine"
+
+#define ENGINE_LOCAL  0
+#define ENGINE_CLAUDE 1
+
+LiveTools::LiveTools(Doc *doc, QObject *parent)
+    : QObject(parent)
+    , m_doc(doc)
+    , m_deviceIndex(-1)
+    , m_assistant(doc)
+    , m_network(nullptr)
+{
+    Q_ASSERT(m_doc != nullptr);
+    connect(m_doc, &Doc::loaded, this, &LiveTools::slotDocReloaded);
+    connect(m_doc, &Doc::cleared, this, &LiveTools::slotDocReloaded);
+
+#ifdef QLC_MUSIC_REACTIVE
+    MusicReactive *mr = m_doc->musicReactive();
+    connect(mr, &MusicReactive::snapshotUpdated, this, &LiveTools::snapshotChanged);
+    connect(mr, &MusicReactive::runningChanged, this, [this](bool on)
+    {
+        if (on)
+        {
+            const int i = m_deviceIndex;
+            setMusicStatus(tr("Listening to: %1").arg(
+                i >= 0 && i < m_deviceInfo.count() ? m_deviceInfo.at(i).value("name").toString() : QString()));
+        }
+        else if (m_musicStatus.startsWith(tr("Listening to")))
+        {
+            setMusicStatus(QString());
+        }
+        emit runningChanged();
+        emit snapshotChanged();
+    });
+    connect(mr, &MusicReactive::errorOccurred, this, &LiveTools::slotMusicError);
+#endif
+}
+
+LiveTools::~LiveTools()
+{
+    if (m_reply)
+        m_reply->abort();
+}
+
+void LiveTools::slotDocReloaded()
+{
+    refreshDevices();
+    emit settingsChanged();
+    emit rulesChanged();
+    m_plan = ScenePlan();
+    m_notes.clear();
+    emit proposalChanged();
+}
+
+void LiveTools::setMusicStatus(const QString &status)
+{
+    if (status == m_musicStatus)
+        return;
+    m_musicStatus = status;
+    emit musicStatusChanged();
+}
+
+void LiveTools::slotMusicError(const QString &message)
+{
+    setMusicStatus(tr("Cannot start: %1").arg(message));
+    emit runningChanged();
+}
+
+/*****************************************************************************
+ * Music Reactive
+ *****************************************************************************/
+
+bool LiveTools::musicAvailable() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool LiveTools::running() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return m_doc->musicReactive()->isRunning();
+#else
+    return false;
+#endif
+}
+
+QVariantList LiveTools::levels() const
+{
+    QVariantList list;
+#ifdef QLC_MUSIC_REACTIVE
+    const MusicReactive::Snapshot &s = m_doc->musicReactive()->lastSnapshot();
+    list << s.level[0] << s.level[1] << s.level[2] << s.volume;
+#else
+    list << 0.0 << 0.0 << 0.0 << 0.0;
+#endif
+    return list;
+}
+
+QVariantList LiveTools::hits() const
+{
+    QVariantList list;
+#ifdef QLC_MUSIC_REACTIVE
+    const MusicReactive::Snapshot &s = m_doc->musicReactive()->lastSnapshot();
+    list << s.hit[0] << s.hit[1] << s.hit[2] << (s.hit[0] || s.hit[1] || s.hit[2]);
+#else
+    list << false << false << false << false;
+#endif
+    return list;
+}
+
+int LiveTools::bpm() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return int(std::lround(m_doc->musicReactive()->lastSnapshot().bpm));
+#else
+    return 0;
+#endif
+}
+
+bool LiveTools::beat() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return m_doc->musicReactive()->lastSnapshot().beat;
+#else
+    return false;
+#endif
+}
+
+void LiveTools::applySettings()
+{
+#ifdef QLC_MUSIC_REACTIVE
+    m_doc->musicReactive()->applySettings();
+#endif
+    m_doc->setModified();
+    emit settingsChanged();
+}
+
+double LiveTools::sensitivity() const
+{
+    return m_doc->musicReactiveConfig().sensitivity;
+}
+
+void LiveTools::setSensitivity(double value)
+{
+    value = qBound(0.1, value, 10.0);
+    if (qFuzzyCompare(value, sensitivity()))
+        return;
+    m_doc->musicReactiveConfig().sensitivity = value;
+    applySettings();
+}
+
+bool LiveTools::autoGain() const
+{
+    return m_doc->musicReactiveConfig().autoGain;
+}
+
+void LiveTools::setAutoGain(bool enable)
+{
+    if (enable == autoGain())
+        return;
+    m_doc->musicReactiveConfig().autoGain = enable;
+    applySettings();
+}
+
+double LiveTools::threshold() const
+{
+    return m_doc->musicReactiveConfig().onsetThreshold;
+}
+
+void LiveTools::setThreshold(double value)
+{
+    value = qBound(1.0, value, 5.0);
+    if (qFuzzyCompare(value, threshold()))
+        return;
+    m_doc->musicReactiveConfig().onsetThreshold = value;
+    applySettings();
+}
+
+bool LiveTools::syncTempo() const
+{
+    return m_doc->musicReactiveConfig().syncTempo;
+}
+
+void LiveTools::setSyncTempo(bool enable)
+{
+    if (enable == syncTempo())
+        return;
+    m_doc->musicReactiveConfig().syncTempo = enable;
+    applySettings();
+}
+
+QVariantList LiveTools::devices() const
+{
+    return m_devices;
+}
+
+void LiveTools::refreshDevices()
+{
+    m_devices.clear();
+    m_deviceInfo.clear();
+    m_deviceIndex = -1;
+
+#ifdef QLC_MUSIC_REACTIVE
+    const MusicReactiveConfig &cfg = m_doc->musicReactiveConfig();
+    const QList<AudioReactiveCapture::Device> list = AudioReactiveCapture::availableDevices();
+    for (int i = 0; i < list.count(); i++)
+    {
+        const AudioReactiveCapture::Device &d = list.at(i);
+        const bool loopback = d.kind == AudioReactiveCapture::Loopback;
+        m_deviceInfo.append(QVariantMap{ { "id", d.id }, { "name", d.name }, { "loopback", loopback } });
+        m_devices.append(QVariantMap{ { "mLabel", d.name }, { "mValue", i } });
+
+        if (loopback == (cfg.sourceKind == MusicReactiveConfig::SystemLoopback) && d.id == cfg.deviceId)
+            m_deviceIndex = i;
+    }
+#endif
+
+    if (m_deviceInfo.isEmpty())
+    {
+        emit devicesChanged();
+        return;
+    }
+
+    // nothing chosen yet: the first entry is the system sound, the most common use
+    if (m_deviceIndex < 0)
+    {
+        selectDevice(0);
+        return;
+    }
+    emit devicesChanged();
+}
+
+void LiveTools::selectDevice(int index)
+{
+    if (index < 0 || index >= m_deviceInfo.count())
+        return;
+
+    const QVariantMap &d = m_deviceInfo.at(index);
+    MusicReactiveConfig &cfg = m_doc->musicReactiveConfig();
+    const MusicReactiveConfig::SourceKind kind = d.value("loopback").toBool() ?
+                MusicReactiveConfig::SystemLoopback : MusicReactiveConfig::InputDevice;
+
+    if (cfg.sourceKind != kind || cfg.deviceId != d.value("id").toString())
+    {
+        cfg.sourceKind = kind;
+        cfg.deviceId = d.value("id").toString();
+        cfg.deviceName = d.value("name").toString();
+        m_doc->setModified();
+    }
+    m_deviceIndex = index;
+    emit devicesChanged();
+}
+
+void LiveTools::toggleListening()
+{
+#ifdef QLC_MUSIC_REACTIVE
+    MusicReactive *mr = m_doc->musicReactive();
+    if (mr->isRunning())
+    {
+        mr->stop();
+        return;
+    }
+    if (m_deviceInfo.isEmpty())
+        refreshDevices();
+    setMusicStatus(QString());
+    if (!mr->start() && m_musicStatus.isEmpty())
+        setMusicStatus(tr("Cannot start: %1").arg(mr->errorString()));
+    emit runningChanged();
+#else
+    setMusicStatus(tr("Music Reactive needs Qt 6"));
+#endif
+}
+
+QVariantList LiveTools::rules() const
+{
+    QVariantList list;
+    for (const MusicReactiveConfig::Rule &r : m_doc->musicReactiveConfig().rules)
+    {
+        Function *func = m_doc->function(r.functionId);
+        list.append(QVariantMap{
+            { "enabled", r.enabled },
+            { "trigger", int(r.trigger) },
+            { "action", int(r.action) },
+            { "functionId", func ? int(r.functionId) : -1 },
+            { "functionName", func ? func->name() : QString() },
+            { "holdMs", r.holdMs },
+            { "minIntensity", int(std::lround(r.minIntensity * 100)) },
+            { "maxIntensity", int(std::lround(r.maxIntensity * 100)) } });
+    }
+    return list;
+}
+
+void LiveTools::addRule()
+{
+    m_doc->musicReactiveConfig().rules.append(MusicReactiveConfig::Rule());
+    m_doc->setModified();
+    emit rulesChanged();
+}
+
+void LiveTools::removeRule(int index)
+{
+    QList<MusicReactiveConfig::Rule> &rules = m_doc->musicReactiveConfig().rules;
+    if (index < 0 || index >= rules.count())
+        return;
+#ifdef QLC_MUSIC_REACTIVE
+    // a function no longer driven by a rule must not stay started/overridden
+    m_doc->musicReactive()->releaseAll();
+#endif
+    rules.removeAt(index);
+    m_doc->setModified();
+    emit rulesChanged();
+}
+
+void LiveTools::setRuleValue(int index, const QString &key, const QVariant &value)
+{
+    QList<MusicReactiveConfig::Rule> &rules = m_doc->musicReactiveConfig().rules;
+    if (index < 0 || index >= rules.count())
+        return;
+
+    MusicReactiveConfig::Rule r = rules.at(index);
+    if (key == "enabled")
+        r.enabled = value.toBool();
+    else if (key == "trigger")
+        r.trigger = MusicReactiveConfig::Trigger(qBound(0, value.toInt(), int(MusicReactiveConfig::Volume)));
+    else if (key == "action")
+        r.action = MusicReactiveConfig::Action(qBound(0, value.toInt(), int(MusicReactiveConfig::Intensity)));
+    else if (key == "functionId")
+        r.functionId = value.toInt() < 0 ? Function::invalidId() : quint32(value.toInt());
+    else if (key == "holdMs")
+        r.holdMs = qBound(10, value.toInt(), 60000);
+    else if (key == "minIntensity")
+        r.minIntensity = qBound(0, value.toInt(), 100) / 100.0;
+    else if (key == "maxIntensity")
+        r.maxIntensity = qBound(0, value.toInt(), 100) / 100.0;
+    else
+        return;
+
+    if (r == rules.at(index))
+        return;
+
+#ifdef QLC_MUSIC_REACTIVE
+    // the old function, trigger or action must not keep its state
+    m_doc->musicReactive()->releaseAll();
+#endif
+    rules[index] = r;
+    m_doc->setModified();
+    emit rulesChanged();
+}
+
+QVariantList LiveTools::functionList() const
+{
+    QList<Function *> funcs = m_doc->functions();
+    std::sort(funcs.begin(), funcs.end(), [](const Function *a, const Function *b)
+    {
+        return a->name().compare(b->name(), Qt::CaseInsensitive) < 0;
+    });
+
+    QVariantList list;
+    list.append(QVariantMap{ { "mLabel", tr("Choose function...") }, { "mValue", -1 } });
+    for (Function *f : std::as_const(funcs))
+    {
+        if (f->isVisible() == false)
+            continue;
+        list.append(QVariantMap{
+            { "mLabel", QString("%1 (%2)").arg(f->name(), Function::typeToString(f->type())) },
+            { "mValue", int(f->id()) } });
+    }
+    return list;
+}
+
+/*****************************************************************************
+ * Scene Assistant
+ *****************************************************************************/
+
+int LiveTools::assistantEngine() const
+{
+    return QSettings().value(SETTINGS_ENGINE, ENGINE_LOCAL).toInt() == ENGINE_CLAUDE ? ENGINE_CLAUDE : ENGINE_LOCAL;
+}
+
+void LiveTools::setAssistantEngine(int engine)
+{
+    if (engine == assistantEngine())
+        return;
+    QSettings().setValue(SETTINGS_ENGINE, engine == ENGINE_CLAUDE ? ENGINE_CLAUDE : ENGINE_LOCAL);
+    emit assistantChanged();
+}
+
+bool LiveTools::claudeConfigured() const
+{
+    return !QSettings().value(SETTINGS_API_KEY).toString().isEmpty();
+}
+
+QString LiveTools::claudeModel() const
+{
+    return QSettings().value(SETTINGS_MODEL, ClaudeSceneBackend::defaultModel()).toString();
+}
+
+void LiveTools::setClaudeSettings(const QString &apiKey, const QString &model)
+{
+    QSettings settings;
+    // an empty key keeps the one already stored (see removeClaudeKey)
+    if (!apiKey.trimmed().isEmpty())
+        settings.setValue(SETTINGS_API_KEY, apiKey.trimmed());
+    if (!model.trimmed().isEmpty())
+        settings.setValue(SETTINGS_MODEL, model.trimmed());
+    emit assistantChanged();
+}
+
+void LiveTools::removeClaudeKey()
+{
+    QSettings().remove(SETTINGS_API_KEY);
+    emit assistantChanged();
+}
+
+QVariantList LiveTools::proposal() const
+{
+    QVariantList list;
+    for (const ProposedFunction &f : m_plan.functions)
+    {
+        QString kind;
+        switch (f.kind)
+        {
+            case ProposedFunction::SceneKind:      kind = "scene"; break;
+            case ProposedFunction::ChaserKind:     kind = "chaser"; break;
+            case ProposedFunction::EFXKind:        kind = "efx"; break;
+            case ProposedFunction::CollectionKind: kind = "collection"; break;
+        }
+        list.append(QVariantMap{ { "name", f.name }, { "description", f.description }, { "kind", kind } });
+    }
+    return list;
+}
+
+void LiveTools::showPlan(const ScenePlan &plan)
+{
+    m_plan = plan;
+    QStringList notes = plan.notes;
+    notes.removeDuplicates();
+    if (plan.isEmpty())
+        notes.prepend(tr("Nothing to create: try naming colours, fixture types or groups."));
+    m_notes = notes.join("\n");
+    emit proposalChanged();
+}
+
+void LiveTools::generate(const QString &text)
+{
+    const QString request = text.trimmed();
+    if (request.isEmpty() || assistantBusy())
+        return;
+
+    m_plan = ScenePlan();
+    if (m_doc->fixtures().isEmpty())
+    {
+        m_notes = tr("The project has no fixtures yet: add some fixtures first.");
+        emit proposalChanged();
+        return;
+    }
+
+    if (assistantEngine() == ENGINE_LOCAL)
+    {
+        showPlan(m_assistant.propose(request));
+        return;
+    }
+
+    if (!claudeConfigured())
+    {
+        m_notes = tr("Set an Anthropic API key to use Claude. "
+                     "Only the fixture list (names, types, capabilities) and your text are sent.");
+        emit proposalChanged();
+        return;
+    }
+
+    if (m_network == nullptr)
+        m_network = new QNetworkAccessManager(this);
+
+    QSettings settings;
+    QNetworkRequest req{QUrl(ClaudeSceneBackend::endpoint())};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    req.setRawHeader("x-api-key", settings.value(SETTINGS_API_KEY).toString().toUtf8());
+    req.setRawHeader("anthropic-version", "2023-06-01");
+    req.setTransferTimeout(60000);
+
+    const QByteArray body = ClaudeSceneBackend::buildRequest(m_assistant.fixtureSummary(), request, claudeModel());
+
+    m_notes = tr("Asking Claude...");
+    emit proposalChanged();
+    m_reply = m_network->post(req, body);
+    connect(m_reply, &QNetworkReply::finished, this, &LiveTools::slotReplyFinished);
+    emit assistantChanged();
+}
+
+void LiveTools::slotReplyFinished()
+{
+    QNetworkReply *reply = qobject_cast<QNetworkReply *>(sender());
+    if (reply == nullptr)
+        return;
+
+    const QByteArray body = reply->readAll();
+    const bool networkError = reply->error() != QNetworkReply::NoError && body.isEmpty();
+    const QString networkMessage = reply->errorString();
+    reply->deleteLater();
+    m_reply.clear();
+    emit assistantChanged();
+
+    if (networkError)
+    {
+        m_notes = tr("Claude is not reachable: %1. You can use the local engine.").arg(networkMessage);
+        emit proposalChanged();
+        return;
+    }
+
+    QString error;
+    const QJsonObject looks = ClaudeSceneBackend::parseResponse(body, &error);
+    const QList<LookIntent> intents = looks.isEmpty() ? QList<LookIntent>()
+                                                      : m_assistant.intentsFromJson(looks, &error);
+    if (intents.isEmpty())
+    {
+        m_notes = tr("Claude error: %1").arg(error);
+        emit proposalChanged();
+        return;
+    }
+    showPlan(m_assistant.plan(intents));
+}
+
+void LiveTools::createProposal()
+{
+    if (m_plan.isEmpty())
+        return;
+
+    const QList<quint32> created = m_plan.apply(m_doc);
+    m_doc->setModified();
+    m_plan = ScenePlan();
+    m_notes = tr("%n function(s) created in the Function Manager (not started).", "", int(created.count()));
+    emit proposalChanged();
+}

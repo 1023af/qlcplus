@@ -44,6 +44,7 @@
 
 #include "app.h"
 #include "projectbackup.h"
+#include "livetools.h"
 #include "uimanager.h"
 #include "simpledesk.h"
 #include "showmanager.h"
@@ -237,6 +238,9 @@ void App::startup()
     m_stageWizard = new StageWizard(m_doc, m_fixtureManager, m_functionManager,
                                     m_virtualConsole, m_contextManager, this);
     rootContext()->setContextProperty("stageWizard", m_stageWizard);
+
+    m_liveTools = new LiveTools(m_doc, this);
+    rootContext()->setContextProperty("liveTools", m_liveTools);
 
     m_contextManager->registerContext(m_virtualConsole);
     m_contextManager->registerContext(m_simpleDesk);

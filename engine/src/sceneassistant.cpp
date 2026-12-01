@@ -18,7 +18,9 @@
 */
 
 #include <QRegularExpression>
+#include <QJsonDocument>
 #include <QJsonArray>
+#include <QObject>
 #include <QSet>
 #include <cmath>
 
@@ -813,4 +815,82 @@ QList<LookIntent> SceneAssistant::intentsFromJson(const QJsonObject &json, QStri
     if (intents.isEmpty() && error)
         *error = QObject::tr("The answer contains no usable look");
     return intents;
+}
+
+/*****************************************************************************
+ * Claude backend
+ *****************************************************************************/
+
+QByteArray ClaudeSceneBackend::buildRequest(const QJsonObject &fixtureSummary, const QString &text,
+                                            const QString &model)
+{
+    const QString system = QStringLiteral(
+        "You are a lighting designer assistant inside the QLC+ lighting console. "
+        "Translate the operator request into looks for the fixtures listed in the project. "
+        "Answer ONLY with a JSON object, no prose, with this exact shape: "
+        "{\"looks\":[{\"label\":string,\"fixtures\":[fixture id numbers],"
+        "\"colors\":[\"#rrggbb\", ...],\"intensity\":number 0..1,"
+        "\"speed\":\"none|slow|medium|fast\",\"movement\":\"none|circle|eight|sweep|wave\"}]}. "
+        "Use only fixture ids from the project. One look per group of fixtures with the same "
+        "treatment. Several colors in a look make a color chase. Use movement only for fixtures "
+        "with the \"pantilt\" capability. The request can be in Portuguese or English.");
+
+    QJsonObject user;
+    user["project"] = fixtureSummary;
+    user["request"] = text;
+
+    QJsonObject message;
+    message["role"] = "user";
+    message["content"] = QString::fromUtf8(QJsonDocument(user).toJson(QJsonDocument::Compact));
+
+    QJsonObject body;
+    body["model"] = model.isEmpty() ? defaultModel() : model;
+    body["max_tokens"] = 2048;
+    body["system"] = system;
+    body["messages"] = QJsonArray() << message;
+    return QJsonDocument(body).toJson(QJsonDocument::Compact);
+}
+
+QJsonObject ClaudeSceneBackend::parseResponse(const QByteArray &body, QString *error)
+{
+    QJsonParseError perr;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &perr);
+    if (!doc.isObject())
+    {
+        if (error)
+            *error = QObject::tr("Invalid answer from the server: %1").arg(perr.errorString());
+        return QJsonObject();
+    }
+
+    const QJsonObject root = doc.object();
+    if (root.contains("error"))
+    {
+        if (error)
+            *error = root.value("error").toObject().value("message").toString();
+        return QJsonObject();
+    }
+
+    QString text;
+    for (const QJsonValue &block : root.value("content").toArray())
+        if (block.toObject().value("type").toString() == "text")
+            text += block.toObject().value("text").toString();
+
+    // the model may wrap the JSON in a code fence or some text
+    const int start = text.indexOf('{');
+    const int end = text.lastIndexOf('}');
+    if (start < 0 || end <= start)
+    {
+        if (error)
+            *error = QObject::tr("The answer contains no JSON");
+        return QJsonObject();
+    }
+
+    const QJsonDocument looks = QJsonDocument::fromJson(text.mid(start, end - start + 1).toUtf8(), &perr);
+    if (!looks.isObject())
+    {
+        if (error)
+            *error = QObject::tr("The answer is not valid JSON: %1").arg(perr.errorString());
+        return QJsonObject();
+    }
+    return looks.object();
 }
