@@ -30,8 +30,9 @@
 
 #if defined(Q_WS_X11) || defined(Q_OS_LINUX)
 class WebAccessNetwork;
-class WebAccessLive;
 #endif
+
+class WebAccessLive;
 
 class VirtualConsole;
 class SimpleDesk;
