@@ -1,0 +1,110 @@
+/*
+  Q Light Controller Plus
+  theatrecueengine.h
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#ifndef THEATRECUEENGINE_H
+#define THEATRECUEENGINE_H
+
+#include <QVector>
+#include <QString>
+#include <QMap>
+#include <QPair>
+
+/**
+ * Theatre style cue stack playback, independent from the rest of QLC+ so it
+ * can be tested on its own.
+ *
+ * - Tracking: a cue only stores what changes. The state of cue N is every
+ *   value of cues 0..N, later cues overriding earlier ones.
+ * - Split fades: channels going up use the cue fade-in time, channels going
+ *   down use the fade-out time.
+ * - Follow: a cue with followMs >= 0 fires the next one by itself, followMs
+ *   after its own fade has completed. followMs < 0 waits for GO.
+ */
+class TheatreCueEngine final
+{
+public:
+    typedef QPair<quint32, quint32> Key;   // fixture id, channel index
+    typedef QMap<Key, uchar> Values;
+
+    struct Cue
+    {
+        QString number;       //! "1", "1.5", "12"...
+        QString label;
+        QString notes;
+        int fadeInMs = 3000;
+        int fadeOutMs = 3000;
+        int followMs = -1;    //! < 0: manual GO
+        Values values;        //! only the channels this cue changes
+    };
+
+    TheatreCueEngine() = default;
+
+    /** Replace the cue list. Playback keeps going from the current output */
+    void setCues(const QVector<Cue> &cues);
+    const QVector<Cue> &cues() const { return m_cues; }
+
+    /** Tracked state of cue @a index (all values of cues 0..index) */
+    Values trackedState(int index) const;
+
+    /** Next cue (wraps to nothing past the end) */
+    bool go(qint64 nowMs);
+    /** Previous cue, with @a backFadeMs fade */
+    bool back(qint64 nowMs, int backFadeMs = 1000);
+    /** Jump to cue @a index with its own times */
+    bool gotoCue(int index, qint64 nowMs);
+    /** Stop playback: the cue stack stops sending values */
+    void release();
+
+    /** Output at @a nowMs. Also fires follow cues */
+    Values tick(qint64 nowMs);
+
+    bool isActive() const { return m_current >= 0; }
+    int currentIndex() const { return m_current; }
+    /** 0-100 progress of the running fade (100 when complete) */
+    int progress(qint64 nowMs) const;
+
+    /*********************************************************************
+     * Cue number helpers
+     *********************************************************************/
+    /** "1.5" < "2" < "10": numeric compare, falls back to text */
+    static bool numberLess(const QString &a, const QString &b);
+    /** Index where cue @a number must be inserted to keep the order */
+    int insertIndex(const QString &number) const;
+    /** Index of cue @a number, -1 if missing */
+    int indexOf(const QString &number) const;
+
+    /** Cue number, label and notes are kept in a chaser step note
+     *  as "number|label|notes" (readable in the Chaser editor too) */
+    static QString packNote(const Cue &cue);
+    static void unpackNote(const QString &note, int index, Cue &cue);
+
+private:
+    void startTransition(int target, qint64 nowMs, int inMs, int outMs);
+    int transitionLength() const;
+
+private:
+    QVector<Cue> m_cues;
+    int m_current = -1;
+    Values m_from;
+    Values m_to;
+    Values m_last;            //! last output, start point of the next fade
+    qint64 m_startMs = 0;
+    int m_inMs = 0;
+    int m_outMs = 0;
+};
+
+#endif

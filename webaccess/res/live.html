@@ -63,6 +63,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 .selbar { position: sticky; top: 58px; z-index: 4; background: var(--bg); padding: 6px 0 10px; }
 .selbar .chip { font-size: 14px; padding: 9px 14px; }
 .selbar .chip.active { background: #10263a; }
+.inp { background: #1d232c; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 16px; width: 100%; }
+#cueTable tr.cur { background: #10263a; }
+#cueTable tr.cur td:first-child { color: var(--on); font-weight: 800; }
 .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 .empty { color: var(--dim); padding: 20px; text-align: center; }
 </style>
@@ -173,20 +176,56 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================ THEATRE ============================ -->
 <section id="tab-theatre">
-  <div class="card" style="margin-bottom:12px">
-    <h2>Cue list (Chaser / Sequence)</h2>
-    <select id="cueSelect"></select>
-    <div class="hint">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = parar · B = blackout</div>
+  <div class="row">
+    <div class="card" style="flex:2;min-width:280px">
+      <h2>Peça (cue list)</h2>
+      <div class="row" style="margin:0">
+        <select id="cueSelect" style="flex:1"></select>
+        <button class="btn" id="cueNew">+ NOVA</button>
+      </div>
+    </div>
+    <div class="card" style="flex:3;min-width:280px">
+      <h2>Agora</h2>
+      <div style="font-size:30px;font-weight:800" id="cueNow">—</div>
+      <div class="hint" id="cueNext">Próxima: —</div>
+      <div style="height:10px;background:#1d232c;border-radius:6px;margin-top:8px;overflow:hidden">
+        <div id="cueBar" style="height:100%;width:0;background:var(--on);transition:width .25s"></div></div>
+      <div class="hint" id="cueNotes"></div>
+    </div>
   </div>
   <div class="row">
     <button class="btn huge" id="go" style="background:#0f3a24;border-color:var(--on)">GO</button>
   </div>
   <div class="row">
     <button class="btn big" id="back">BACK</button>
-    <button class="btn big red" id="cueStop">STOP</button>
+    <button class="btn big" id="cueRelease">RELEASE</button>
     <button class="btn big red" id="blackout2">BLACKOUT</button>
   </div>
-  <div class="card"><h2>Estado</h2><div id="cueState" class="status">—</div></div>
+  <div class="hint" style="margin-bottom:12px">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = release · B = blackout</div>
+
+  <div class="card" style="margin-bottom:12px">
+    <h2>Folha de cues</h2>
+    <table><thead><tr><th>Cue</th><th>Nome</th><th>In</th><th>Out</th><th>Follow</th><th></th></tr></thead>
+      <tbody id="cueTable"><tr><td colspan="6" class="empty">Sem cues.</td></tr></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2 id="cueFormTitle">Gravar cue</h2>
+    <div class="row" style="margin-bottom:8px">
+      <div class="fader" style="min-width:90px;flex:0 0 90px"><label>Número</label><input id="fNum" class="inp"></div>
+      <div class="fader" style="flex:2"><label>Nome</label><input id="fLabel" class="inp"></div>
+      <div class="fader" style="min-width:80px;flex:0 0 80px"><label>In (s)</label><input id="fIn" class="inp" type="number" min="0" step="0.1" value="3"></div>
+      <div class="fader" style="min-width:80px;flex:0 0 80px"><label>Out (s)</label><input id="fOut" class="inp" type="number" min="0" step="0.1" value="3"></div>
+      <div class="fader" style="min-width:110px;flex:0 0 110px"><label>Follow (s)</label><input id="fFollow" class="inp" type="number" min="0" step="0.1" placeholder="manual"></div>
+    </div>
+    <div class="fader" style="margin-bottom:8px"><label>Notas (deixa, quem entra…)</label><input id="fNotes" class="inp"></div>
+    <div class="row" style="margin:0">
+      <button class="btn" id="fSave" style="flex:2;border-color:var(--accent);color:var(--accent)">GRAVAR CUE</button>
+      <button class="btn red" id="fDelete" style="flex:1;display:none">APAGAR</button>
+      <button class="btn" id="fCancel" style="flex:1;display:none">CANCELAR</button>
+    </div>
+    <div class="hint" id="cueFormHint">Grava o que está no Live (cores, posições, blinder, faders dos Testes). Com tracking: só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.</div>
+  </div>
 </section>
 
 <!-- ============================== TEST ============================= -->
@@ -220,6 +259,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   const MOVES = [["Parado","none"],["Círculo","circle"],["Oito","eight"],["Onda","wave"]];
   const DIMFX = [["Off","none"],["Chase","chase"],["Onda","wave"],["Aleatório","random"],["Pulso","pulse"]];
   let moveSpread = true, dimBpm = true;
+  let pendingList = null;
   let groups = [];                 // {id, name, fixtures: [ids]}
   const selGroups = new Set();     // group ids picked
   const selFixtures = new Set();   // single fixtures picked
@@ -269,11 +309,30 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         for (let i = 2; i + 3 < p.length; i += 4)
           functions.push({ id: p[i], type: p[i + 1], name: p[i + 2], running: p[i + 3] === "1" });
         renderFunctions(); renderCueSelect();
+        if (pendingList) { $("cueSelect").value = pendingList; live("cues", pendingList); pendingList = null; }
       } else if (p[1] === "fixtures") {
         const list = [];
         for (let i = 2; i + 4 < p.length; i += 5)
           list.push({ id: p[i], name: p[i + 1], uni: p[i + 2], addr: p[i + 3], strobe: p[i + 4] === "1" });
         renderFixtures(list);
+      } else if (p[1] === "cues") {
+        if (p[2] === cueList()) {
+          cues = [];
+          for (let i = 3; i + 5 < p.length; i += 6)
+            cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5] });
+          renderCues();
+        }
+      } else if (p[1] === "cuestate") {
+        const changed = cueState.index !== +p[3] || cueState.list !== p[2];
+        cueState = { list: p[2], index: +p[3], progress: +p[4] };
+        renderCues();
+        if (changed && p[2] !== "none" && p[2] !== cueList() && [...$("cueSelect").options].some((o) => o.value === p[2])) {
+          $("cueSelect").value = p[2]; live("cues", p[2]);
+        }
+      } else if (p[1] === "cuelist") {
+        pendingList = p[2]; live("functions");
+      } else if (p[1] === "cueerror") {
+        $("cueFormHint").textContent = "Não foi possível gravar: escolhe uma peça e um número.";
       } else if (p[1] === "stored") {
         $("storeInfo").textContent = p[2] === "0" ? "Nada para gravar: liga primeiro uma cor, posição ou efeito."
           : "Cena gravada (" + p[3] + " canais). Grava o projeto no QLC+ para não a perderes.";
@@ -470,36 +529,106 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   }
 
   /* ---------------------------- Theatre ---------------------------- */
-  function cueLists() { return functions.filter((f) => f.type === "Chaser" || f.type === "Sequence"); }
+  let cues = [];                 // {number,label,in,out,follow,notes}
+  let cueState = { list: "none", index: -1, progress: 0 };
+  let editing = -1;
+  const sec = (ms) => ms < 0 ? "" : (ms / 1000).toFixed(ms % 1000 ? 1 : 0);
+  const ms = (v) => v === "" ? -1 : Math.round(parseFloat(v.replace(",", ".")) * 1000);
+  const cueList = () => $("cueSelect").value;
+
   function renderCueSelect() {
     const sel = $("cueSelect"); const prev = sel.value; sel.innerHTML = "";
-    for (const f of cueLists()) {
+    for (const f of functions.filter((x) => x.type === "Chaser" || x.type === "Sequence")) {
       const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o);
     }
-    if (!sel.options.length) { const o = document.createElement("option"); o.textContent = "Sem chasers no projeto"; o.value = ""; sel.appendChild(o); }
+    if (!sel.options.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "Sem peças: carrega em + NOVA"; sel.appendChild(o); }
     if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
-    renderCueState();
+    if (sel.value && sel.value !== prev) live("cues", sel.value);
   }
-  function renderCueState() {
-    const f = functions.find((x) => x.id === $("cueSelect").value);
-    $("cueState").textContent = f ? (f.running ? "▶ " + f.name + " a correr" : "■ " + f.name + " parado") : "—";
-    $("cueState").className = "status " + (f && f.running ? "ok" : "");
+  function renderCueState() {}   // kept for the FUNCTION handler
+
+  function renderCues() {
+    const tb = $("cueTable"); tb.innerHTML = "";
+    if (!cues.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Sem cues. Monta um look no Live e grava a cue 1.</td></tr>'; }
+    const playing = cueState.list === cueList();
+    cues.forEach((c, i) => {
+      const tr = document.createElement("tr");
+      if (playing && i === cueState.index) tr.className = "cur";
+      for (const t of [c.number, c.label + (c.notes ? " — " + c.notes : ""), sec(c.in), sec(c.out), c.follow < 0 ? "—" : sec(c.follow)]) {
+        const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
+      }
+      const act = document.createElement("td"); act.style.whiteSpace = "nowrap";
+      const goto = document.createElement("button"); goto.className = "btn"; goto.style.padding = "6px 10px"; goto.style.minWidth = "0";
+      goto.textContent = "IR"; goto.onclick = () => live("cuegoto", cueList(), i);
+      const ed = document.createElement("button"); ed.className = "btn"; ed.style.padding = "6px 10px"; ed.style.minWidth = "0"; ed.style.marginLeft = "4px";
+      ed.textContent = "EDITAR"; ed.onclick = () => startEdit(i);
+      act.append(goto, ed); tr.appendChild(act); tb.appendChild(tr);
+    });
+    const cur = playing ? cues[cueState.index] : null;
+    const next = cues[(playing ? cueState.index : -1) + 1];
+    $("cueNow").textContent = cur ? "Cue " + cur.number + (cur.label ? " — " + cur.label : "") : "—";
+    $("cueNext").textContent = "Próxima: " + (next ? next.number + (next.label ? " — " + next.label : "") : "fim");
+    $("cueNotes").textContent = cur && cur.notes ? cur.notes : "";
+    $("cueBar").style.width = (cur ? cueState.progress : 0) + "%";
+    if (editing < 0) $("fNum").placeholder = suggestNumber();
   }
-  $("cueSelect").addEventListener("change", renderCueState);
-  const go = () => { const id = $("cueSelect").value; if (id) live("go", id); };
-  const back = () => { const id = $("cueSelect").value; if (id) live("back", id); };
-  const cueStop = () => { const f = functions.find((x) => x.id === $("cueSelect").value); if (f && f.running) live("toggle", f.id); };
+  function suggestNumber() {
+    const nums = cues.map((c) => parseFloat(c.number)).filter((n) => !isNaN(n));
+    return String(nums.length ? Math.floor(Math.max(...nums)) + 1 : 1);
+  }
+  function startEdit(i) {
+    editing = i; const c = cues[i];
+    $("fNum").value = c.number; $("fLabel").value = c.label; $("fIn").value = sec(c.in);
+    $("fOut").value = sec(c.out); $("fFollow").value = c.follow < 0 ? "" : sec(c.follow); $("fNotes").value = c.notes;
+    $("cueFormTitle").textContent = "Editar cue " + c.number;
+    $("fSave").textContent = "GUARDAR"; $("fDelete").style.display = ""; $("fCancel").style.display = "";
+    $("cueFormHint").textContent = "Só muda número, nome, tempos e notas. Para mudar as luzes, grava de novo com o mesmo número.";
+  }
+  function stopEdit() {
+    editing = -1;
+    for (const id of ["fNum", "fLabel", "fFollow", "fNotes"]) $(id).value = "";
+    $("cueFormTitle").textContent = "Gravar cue"; $("fSave").textContent = "GRAVAR CUE";
+    $("fDelete").style.display = "none"; $("fCancel").style.display = "none";
+    $("cueFormHint").textContent = "Grava o que está no Live (cores, posições, blinder, faders dos Testes). Com tracking: só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.";
+    renderCues();
+  }
+  const clean = (v) => v.replace(/[|\t]/g, "/");
+  $("fSave").addEventListener("click", () => {
+    if (!cueList()) return;
+    const num = clean($("fNum").value.trim() || $("fNum").placeholder);
+    const args = [num, clean($("fLabel").value), Math.max(0, ms($("fIn").value || "0")), Math.max(0, ms($("fOut").value || "0")),
+                  $("fFollow").value === "" ? "" : Math.max(0, ms($("fFollow").value)), clean($("fNotes").value)];
+    if (editing >= 0) live("cueedit", cueList(), editing, ...args);
+    else live("cuerecord", cueList(), ...args);
+    stopEdit();
+  });
+  $("fDelete").addEventListener("click", () => {
+    if (editing >= 0 && window.confirm("Apagar a cue " + cues[editing].number + "?")) live("cuedelete", cueList(), editing);
+    stopEdit();
+  });
+  $("fCancel").addEventListener("click", stopEdit);
+  $("cueNew").addEventListener("click", () => {
+    const name = window.prompt("Nome da peça:", "Peça");
+    if (name !== null) live("cuenew", clean(name));
+  });
+  $("cueSelect").addEventListener("change", () => { stopEdit(); if (cueList()) live("cues", cueList()); });
+
+  const go = () => { if (cueList()) live("cuego", cueList()); };
+  const back = () => { if (cueList()) live("cueback", cueList()); };
+  const cueRelease = () => live("cuerelease");
   $("go").addEventListener("click", go);
   $("back").addEventListener("click", back);
-  $("cueStop").addEventListener("click", cueStop);
+  $("cueRelease").addEventListener("click", cueRelease);
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
     const theatre = $("tab-theatre").classList.contains("active");
     if (theatre && e.code === "Space") { e.preventDefault(); go(); }
     else if (theatre && (e.code === "ArrowLeft" || e.code === "Backspace")) { e.preventDefault(); back(); }
-    else if (theatre && e.code === "Escape") cueStop();
+    else if (theatre && e.code === "Escape") cueRelease();
     else if (e.code === "KeyB") live("blackoutToggle");
   });
+  // fade progress and follow cues move by themselves: poll while visible
+  setInterval(() => { if ($("tab-theatre").classList.contains("active")) live("cuestate"); }, 400);
 
   /* ----------------------------- Test ------------------------------ */
   let fixtures = [];

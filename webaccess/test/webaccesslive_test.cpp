@@ -26,6 +26,7 @@
 #include "qlcchannel.h"
 #include "fixturegroup.h"
 #include "scene.h"
+#include "chaser.h"
 #include "fixture.h"
 #include "doc.h"
 
@@ -663,6 +664,110 @@ void WebAccessLive_Test::storeScene()
     QVERIFY(frozen != nullptr);
     QVERIFY(frozen->name().startsWith("Live "));
     QVERIFY(frozen->values().count() >= scene->values().count());
+}
+
+void WebAccessLive_Test::theatreCues()
+{
+    Fixture *a = buildPar(0);
+    Fixture *b = buildPar(5);
+    WebAccessLive live(m_doc);
+    auto cmd = [&live](const QStringList &c) { return live.handleCommand(c); };
+
+    QStringList created = cmd({"cuenew", "Hamlet"}).split('|');
+    QCOMPARE(created.at(1), QString("cuelist"));
+    QString cid = created.at(2);
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(cid.toUInt()));
+    QVERIFY(chaser != nullptr);
+    QCOMPARE(chaser->name(), QString("Hamlet"));
+
+    // cue 1: A at 200
+    cmd({"channel", QString::number(a->id()), "0", "200"});
+    QStringList list = cmd({"cuerecord", cid, "1", "Abertura", "2000", "3000", "", "luz geral"}).split('|');
+    QCOMPARE(list.count(), 3 + 6);
+    QCOMPARE(list.at(3), QString("1"));
+    QCOMPARE(list.at(4), QString("Abertura"));
+    QCOMPARE(list.at(5), QString("2000"));
+    QCOMPARE(list.at(7), QString("-1"));
+    QCOMPARE(list.at(8), QString("luz geral"));
+
+    // cue 2: B comes in, A unchanged -> tracking stores only B
+    cmd({"channel", QString::number(b->id()), "0", "150"});
+    cmd({"cuerecord", cid, "2", "Entra Ofélia", "0", "0", "", ""});
+    QVector<TheatreCueEngine::Cue> cues = live.loadCues(cid.toUInt());
+    QCOMPARE(cues.count(), 2);
+    QCOMPARE(cues[1].values.count(), 1);
+    QCOMPARE(cues[1].values.value(Key(b->id(), 0)), uchar(150));
+
+    // cue 1.5 recorded later goes in between, with a follow
+    cmd({"channel", QString::number(a->id()), "0", "100"});
+    cmd({"cuerecord", cid, "1.5", "", "0", "0", "500", ""});
+    cues = live.loadCues(cid.toUInt());
+    QCOMPARE(cues.count(), 3);
+    QCOMPARE(cues[1].number, QString("1.5"));
+    QCOMPARE(cues[1].followMs, 500);
+    QCOMPARE(chaser->steps().at(1).hold, uint(500));
+    QCOMPARE(chaser->steps().at(2).hold, Function::infiniteSpeed());
+
+    // playback
+    cmd({"release"});
+    QStringList st = cmd({"cuego", cid}).split('|');
+    QCOMPARE(st.at(1), QString("cuestate"));
+    QCOMPARE(st.at(2), cid);
+    QCOMPARE(st.at(3), QString("0"));
+    QCOMPARE(live.cueIndex(), 0);
+    cmd({"cuegoto", cid, "2"});
+    QCOMPARE(live.cueIndex(), 2);
+    cmd({"cueback", cid});
+    QCOMPARE(live.cueIndex(), 1);
+    cmd({"cuerelease"});
+    QCOMPARE(live.cueIndex(), -1);
+
+    // edit cue 2 -> 0.5 moves it to the top
+    list = cmd({"cueedit", cid, "2", "0.5", "Pré-show", "1000", "1000", "", "nota"}).split('|');
+    QCOMPARE(list.at(3), QString("0.5"));
+    QCOMPARE(list.at(4), QString("Pré-show"));
+
+    // re-record cue 1 merges into its scene
+    cmd({"channel", QString::number(b->id()), "0", "77"});
+    int idx = live.recordCue(cid.toUInt(), "1", "Abertura", 2000, 3000, -1, "");
+    QCOMPARE(idx, 1);
+    QCOMPARE(live.loadCues(cid.toUInt()).count(), 3);
+
+    // delete removes the step and its own scene
+    quint32 sceneId = chaser->steps().at(0).fid;
+    cmd({"cuedelete", cid, "0"});
+    QCOMPARE(chaser->stepsCount(), 2);
+    QVERIFY(m_doc->function(sceneId) == nullptr);
+
+    // the cue list survives a project save + load
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+    QXmlStreamWriter writer(&buffer);
+    QVERIFY(chaser->saveXML(&writer));
+    writer.setDevice(nullptr);
+    buffer.close();
+    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
+    QXmlStreamReader reader(&buffer);
+    reader.readNextStartElement();
+    Chaser *loaded = new Chaser(m_doc);
+    QVERIFY(loaded->loadXML(reader));
+    QVERIFY(m_doc->addFunction(loaded));
+    QVector<TheatreCueEngine::Cue> again = live.loadCues(loaded->id());
+    QVector<TheatreCueEngine::Cue> orig = live.loadCues(cid.toUInt());
+    QCOMPARE(again.count(), orig.count());
+    for (int i = 0; i < orig.count(); i++)
+    {
+        QCOMPARE(again[i].number, orig[i].number);
+        QCOMPARE(again[i].label, orig[i].label);
+        QCOMPARE(again[i].fadeInMs, orig[i].fadeInMs);
+        QCOMPARE(again[i].followMs, orig[i].followMs);
+        QCOMPARE(again[i].values, orig[i].values);
+    }
+
+    // bad input
+    QVERIFY(cmd({"cuego", "9999"}).isEmpty());
+    QCOMPARE(live.recordCue(9999, "1", "", 0, 0, -1, ""), -1);
+    QCOMPARE(live.recordCue(cid.toUInt(), " ", "", 0, 0, -1, ""), -1);
 }
 
 QTEST_MAIN(WebAccessLive_Test)

@@ -36,6 +36,7 @@ target_link_libraries(webaccesssecurity_test PRIVATE
 
 add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
     ../src/webaccesslive.cpp
+    ../src/theatrecueengine.cpp
     webaccesslive_test.cpp webaccesslive_test.h
 )
 target_include_directories(webaccesslive_test PRIVATE
@@ -49,4 +50,14 @@ target_link_libraries(webaccesslive_test PRIVATE
     Qt${QT_MAJOR_VERSION}::Gui
     Qt${QT_MAJOR_VERSION}::Test
     qlcplusengine
+)
+
+add_executable(theatrecueengine_test WIN32 MACOSX_BUNDLE
+    ../src/theatrecueengine.cpp
+    theatrecueengine_test.cpp theatrecueengine_test.h
+)
+target_include_directories(theatrecueengine_test PRIVATE ../src)
+target_link_libraries(theatrecueengine_test PRIVATE
+    Qt${QT_MAJOR_VERSION}::Core
+    Qt${QT_MAJOR_VERSION}::Test
 )

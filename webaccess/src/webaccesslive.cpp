@@ -109,6 +109,8 @@ WebAccessLive::WebAccessLive(Doc *doc)
     , m_softStrobeSpeed(128)
     , m_dynamic(false)
 {
+    m_cueChaser = Function::invalidId();
+    m_cueClock.start();
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
 }
@@ -739,7 +741,8 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
     Q_UNUSED(timer)
 
     QMutexLocker locker(&m_mutex);
-    if (m_dirty == false && m_softStrobeKeys.isEmpty() && m_dynamic == false)
+    if (m_dirty == false && m_softStrobeKeys.isEmpty() && m_dynamic == false &&
+        m_cueEngine.isActive() == false)
         return;
 
     auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value)
@@ -795,6 +798,34 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
             vit.next();
             write(vit.key().first, vit.key().second, vit.value());
         }
+    }
+
+    // theatre cues sit under the Live overrides
+    if (m_cueEngine.isActive())
+    {
+        TheatreCueEngine::Values cues = m_cueEngine.tick(m_cueClock.elapsed());
+        QSet<QPair<quint32, quint32> > keys;
+        for (auto cit = cues.cbegin(); cit != cues.cend(); ++cit)
+        {
+            keys.insert(cit.key());
+            if (!m_values.contains(cit.key()))
+                write(cit.key().first, cit.key().second, cit.value());
+        }
+        // a channel the cues released would stay frozen in the fader:
+        // rebuild it on the next tick so it goes back to the show
+        for (const QPair<quint32, quint32> &key : std::as_const(m_lastCueKeys))
+        {
+            if (!keys.contains(key))
+            {
+                m_dirty = true;
+                break;
+            }
+        }
+        m_lastCueKeys = keys;
+    }
+    else if (!m_lastCueKeys.isEmpty())
+    {
+        m_lastCueKeys.clear();
     }
 
     if (m_dynamic)
@@ -979,6 +1010,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setBlinder(arg(1).toInt() != 0);
     else if (cmd == "color")
         setColor(arg(1));
+    else if (cmd.startsWith("cue"))
+        return cueCommand(cmd, args);
     else if (cmd == "select")
     {
         // select|all or select|<fixture id>,<fixture id>,...
@@ -1122,4 +1155,256 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return QString();
 
     return stateMessage();
+}
+
+/*********************************************************************
+ * Theatre cue stack
+ *********************************************************************/
+
+QVector<TheatreCueEngine::Cue> WebAccessLive::loadCues(quint32 fid) const
+{
+    QVector<TheatreCueEngine::Cue> cues;
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    if (chaser == nullptr)
+        return cues;
+
+    const QList<ChaserStep> steps = chaser->steps();
+    for (int i = 0; i < steps.count(); i++)
+    {
+        const ChaserStep &step = steps.at(i);
+        TheatreCueEngine::Cue cue;
+        TheatreCueEngine::unpackNote(step.note, i, cue);
+        cue.fadeInMs = int(qMin(step.fadeIn, uint(INT_MAX)));
+        cue.fadeOutMs = int(qMin(step.fadeOut, uint(INT_MAX)));
+        cue.followMs = step.hold == Function::infiniteSpeed() ? -1 : int(qMin(step.hold, uint(INT_MAX)));
+
+        // sequences keep values in the step, chasers in a Scene
+        QList<SceneValue> values = step.values;
+        if (values.isEmpty())
+        {
+            Scene *scene = qobject_cast<Scene*>(m_doc->function(step.fid));
+            if (scene != nullptr)
+                values = scene->values();
+        }
+        for (const SceneValue &sv : values)
+            cue.values[qMakePair(sv.fxi, sv.channel)] = sv.value;
+        cues.append(cue);
+    }
+    return cues;
+}
+
+void WebAccessLive::reloadCues()
+{
+    QVector<TheatreCueEngine::Cue> cues = loadCues(m_cueChaser);
+    QMutexLocker locker(&m_mutex);
+    m_cueEngine.setCues(cues);
+}
+
+int WebAccessLive::cueIndex() const
+{
+    QMutexLocker locker(&m_mutex);
+    return m_cueEngine.currentIndex();
+}
+
+int WebAccessLive::recordCue(quint32 fid, const QString &number, const QString &label,
+                             int inMs, int outMs, int followMs, const QString &notes)
+{
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    if (chaser == nullptr || number.trimmed().isEmpty())
+        return -1;
+
+    TheatreCueEngine sheet;
+    sheet.setCues(loadCues(fid));
+
+    TheatreCueEngine::Cue cue;
+    cue.number = number.trimmed();
+    cue.label = label;
+    cue.notes = notes;
+    cue.fadeInMs = qMax(0, inMs);
+    cue.fadeOutMs = qMax(0, outMs);
+    cue.followMs = followMs;
+
+    int existing = sheet.indexOf(cue.number);
+    int index = existing >= 0 ? existing : sheet.insertIndex(cue.number);
+
+    // tracking: only what differs from the state the previous cue leaves
+    TheatreCueEngine::Values before = sheet.trackedState(index - 1);
+    TheatreCueEngine::Values programmer = computeValues();
+    TheatreCueEngine::Values changes;
+    for (auto it = programmer.cbegin(); it != programmer.cend(); ++it)
+    {
+        if (!before.contains(it.key()) || before.value(it.key()) != it.value())
+            changes[it.key()] = it.value();
+    }
+
+    ChaserStep step;
+    step.fadeIn = uint(cue.fadeInMs);
+    step.fadeOut = uint(cue.fadeOutMs);
+    step.hold = followMs < 0 ? Function::infiniteSpeed() : uint(followMs);
+    step.duration = step.fadeIn + (followMs < 0 ? 0 : step.hold);
+    step.note = TheatreCueEngine::packNote(cue);
+
+    if (existing >= 0)
+    {
+        // re-record: merge the changes into the cue's scene
+        ChaserStep old = chaser->steps().at(existing);
+        Scene *scene = qobject_cast<Scene*>(m_doc->function(old.fid));
+        if (scene == nullptr)
+            return -1;
+        for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+            scene->setValue(it.key().first, it.key().second, it.value());
+        step.fid = old.fid;
+        chaser->replaceStep(step, existing);
+    }
+    else
+    {
+        Scene *scene = new Scene(m_doc);
+        scene->setName(QString("Cue %1 %2").arg(cue.number, label).trimmed().left(64));
+        for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+            scene->setValue(it.key().first, it.key().second, it.value());
+        if (m_doc->addFunction(scene) == false)
+        {
+            delete scene;
+            return -1;
+        }
+        step.fid = scene->id();
+        chaser->addStep(step, index);
+    }
+
+    if (fid == m_cueChaser)
+        reloadCues();
+    return index;
+}
+
+QString WebAccessLive::cuesMessage(quint32 fid) const
+{
+    QString msg = QString("LIVE|cues|%1").arg(fid);
+    for (const TheatreCueEngine::Cue &cue : loadCues(fid))
+    {
+        msg += QString("|%1|%2|%3|%4|%5|%6")
+                .arg(clean(cue.number), clean(cue.label))
+                .arg(cue.fadeInMs).arg(cue.fadeOutMs).arg(cue.followMs)
+                .arg(clean(cue.notes));
+    }
+    return msg;
+}
+
+QString WebAccessLive::cueStateMessage() const
+{
+    QMutexLocker locker(&m_mutex);
+    return QString("LIVE|cuestate|%1|%2|%3")
+            .arg(m_cueChaser == Function::invalidId() ? QString("none") : QString::number(m_cueChaser))
+            .arg(m_cueEngine.currentIndex())
+            .arg(m_cueEngine.progress(m_cueClock.elapsed()));
+}
+
+QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
+{
+    auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
+    const quint32 fid = arg(1).toUInt();
+    const qint64 now = m_cueClock.elapsed();
+
+    if (cmd == "cuenew")
+    {
+        // cuenew|<name>: an empty cue list (a Chaser with per step times)
+        Chaser *chaser = new Chaser(m_doc);
+        QString name = arg(1).trimmed();
+        chaser->setName(name.isEmpty() ? QString("Peça") : name.left(64));
+        chaser->setFadeInMode(Chaser::PerStep);
+        chaser->setFadeOutMode(Chaser::PerStep);
+        chaser->setDurationMode(Chaser::PerStep);
+        chaser->setRunOrder(Function::SingleShot);
+        if (m_doc->addFunction(chaser) == false)
+        {
+            delete chaser;
+            return QString();
+        }
+        return QString("LIVE|cuelist|%1").arg(chaser->id());
+    }
+    else if (cmd == "cues")
+        return cuesMessage(fid);
+    else if (cmd == "cuestate")
+        return cueStateMessage();
+    else if (cmd == "cuerelease")
+    {
+        QMutexLocker locker(&m_mutex);
+        m_cueEngine.release();
+        m_dirty = true;   // rebuilds the fader: released channels go back to the show
+    }
+    else if (cmd == "cuerecord")
+    {
+        // cuerecord|fid|number|label|inMs|outMs|followMs|notes
+        if (recordCue(fid, arg(2), arg(3), arg(4).toInt(), arg(5).toInt(),
+                      arg(6).isEmpty() ? -1 : arg(6).toInt(), arg(7)) < 0)
+            return QString("LIVE|cueerror|%1").arg(fid);
+        return cuesMessage(fid);
+    }
+    else if (cmd == "cueedit" || cmd == "cuedelete")
+    {
+        Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+        int index = arg(2).toInt();
+        if (chaser == nullptr || index < 0 || index >= chaser->stepsCount())
+            return QString();
+
+        ChaserStep step = chaser->steps().at(index);
+        if (cmd == "cuedelete")
+        {
+            chaser->removeStep(index);
+            Scene *scene = qobject_cast<Scene*>(m_doc->function(step.fid));
+            bool usedElsewhere = false;
+            for (const ChaserStep &other : chaser->steps())
+                usedElsewhere |= other.fid == step.fid;
+            if (scene && !usedElsewhere && scene->name().startsWith("Cue "))
+                m_doc->deleteFunction(scene->id());
+        }
+        else
+        {
+            // cueedit|fid|index|number|label|inMs|outMs|followMs|notes
+            TheatreCueEngine::Cue cue;
+            cue.number = arg(3).trimmed().isEmpty() ? QString::number(index + 1) : arg(3).trimmed();
+            cue.label = arg(4);
+            cue.notes = arg(8);
+            step.fadeIn = uint(qMax(0, arg(5).toInt()));
+            step.fadeOut = uint(qMax(0, arg(6).toInt()));
+            int follow = arg(7).isEmpty() ? -1 : arg(7).toInt();
+            step.hold = follow < 0 ? Function::infiniteSpeed() : uint(follow);
+            step.duration = step.fadeIn + (follow < 0 ? 0 : step.hold);
+            step.note = TheatreCueEngine::packNote(cue);
+
+            // keep the list sorted when the number changes
+            chaser->removeStep(index);
+            TheatreCueEngine sheet;
+            sheet.setCues(loadCues(fid));
+            chaser->addStep(step, sheet.insertIndex(cue.number));
+        }
+        if (fid == m_cueChaser)
+            reloadCues();
+        return cuesMessage(fid);
+    }
+    else
+    {
+        // playback commands select the cue list they act on
+        if (qobject_cast<Chaser*>(m_doc->function(fid)) == nullptr)
+            return QString();
+        if (fid != m_cueChaser)
+        {
+            m_cueChaser = fid;
+            QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+            QMutexLocker locker(&m_mutex);
+            m_cueEngine.release();
+            m_cueEngine.setCues(cues);
+        }
+
+        QMutexLocker locker(&m_mutex);
+        if (cmd == "cuego")
+            m_cueEngine.go(now);
+        else if (cmd == "cueback")
+            m_cueEngine.back(now);
+        else if (cmd == "cuegoto")
+            m_cueEngine.gotoCue(arg(2).toInt(), now);
+        else if (cmd != "cueselect")
+            return QString();
+    }
+
+    return cueStateMessage();
 }

@@ -54,6 +54,7 @@ private slots:
     void dimFxCommandAndPriority();
     void groupsSelection();
     void storeScene();
+    void theatreCues();
 
 private:
     Fixture *buildLed(quint32 address);

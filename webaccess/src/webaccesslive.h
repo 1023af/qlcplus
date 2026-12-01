@@ -28,6 +28,7 @@
 #include <QSet>
 
 #include "dmxsource.h"
+#include "theatrecueengine.h"
 
 class GenericFader;
 class QLCChannel;
@@ -140,6 +141,33 @@ private:
     QString functionsMessage() const;
     QString groupsMessage() const;
     QString colorState() const;
+
+    /*********************************************************************
+     * Theatre cue stack (stored in the project as a Chaser)
+     *********************************************************************/
+public:
+    /** Cues of chaser @a fid, read from its steps (empty if not a chaser) */
+    QVector<TheatreCueEngine::Cue> loadCues(quint32 fid) const;
+
+    /** Tracking record: store the current Live programmer as cue @a number
+     *  of chaser @a fid. Only channels that differ from the tracked state
+     *  of the previous cue are stored. Returns the cue index, -1 on error */
+    int recordCue(quint32 fid, const QString &number, const QString &label,
+                  int inMs, int outMs, int followMs, const QString &notes);
+
+    /** Playback state, for tests */
+    int cueIndex() const;
+
+private:
+    QString cueCommand(const QString &cmd, const QStringList &args);
+    QString cuesMessage(quint32 fid) const;
+    QString cueStateMessage() const;
+    void reloadCues();
+
+    quint32 m_cueChaser;
+    TheatreCueEngine m_cueEngine;      //! guarded by m_mutex
+    QSet<QPair<quint32, quint32> > m_lastCueKeys;
+    QElapsedTimer m_cueClock;
     QString fixturesMessage() const;
     QString fixtureChannelsMessage(quint32 fxi) const;
     QString chaserStep(quint32 fid, bool forward);
