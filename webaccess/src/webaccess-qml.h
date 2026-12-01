@@ -102,6 +102,7 @@ protected:
     void sendMatrixState(const VCAnimation *animation) const;
     void handleAutostartProject(const QString &path) override;
     void handleProjectLoad(const QByteArray &projectXml) override;
+    bool isUnauthenticatedProjectUploadSafe(const QByteArray &projectXml) const override;
 
     QByteArray getVCJson();
     QJsonObject baseWidgetToJson(const VCWidget *widget);

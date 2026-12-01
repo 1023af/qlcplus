@@ -31,6 +31,7 @@
 #include "webaccesssimpledesk.h"
 #include "webaccessnetwork.h"
 #include "webaccessupload.h"
+#include "webaccesssecurity.h"
 #include "commonjscss.h"
 #include "qlcconfig.h"
 #include "qlcfile.h"
@@ -251,22 +252,60 @@ QString WebAccessBase::webFilePath(const QString &relativePath) const
 
 bool WebAccessBase::servePng(QHttpResponse *resp, const QString &reqUrl) const
 {
-    QString localFilePath = QString(":%1").arg(reqUrl);
-    QFile resFile(localFilePath);
-    if (!resFile.exists())
+    // Icons embedded in the application resources
+    if (WebAccessSecurity::isSafeRelativeWebPath(reqUrl.mid(1)))
     {
-        localFilePath = reqUrl;
-        resFile.setFileName(localFilePath);
-        if (!resFile.exists())
-            localFilePath = webFilePath(reqUrl.mid(1));
+        const QString resPath = QString(":%1").arg(reqUrl);
+        if (QFile::exists(resPath))
+            return sendFile(resp, resPath, "image/png");
     }
 
-    return sendFile(resp, localFilePath, "image/png");
+    return serveLocalImage(resp, reqUrl, "image/png");
+}
+
+bool WebAccessBase::serveLocalImage(QHttpResponse *resp, const QString &reqUrl, const QString &contentType) const
+{
+    // Local images explicitly referenced by the project (widget backgrounds)
+    if (m_allowedLocalImages.contains(reqUrl))
+        return sendFile(resp, reqUrl, contentType);
+
+    return serveWebFile(resp, reqUrl, contentType);
 }
 
 bool WebAccessBase::serveWebFile(QHttpResponse *resp, const QString &reqUrl, const QString &contentType) const
 {
+    // Never let a request escape the web files directory ("..", absolute paths...)
+    if (!WebAccessSecurity::isSafeRelativeWebPath(reqUrl.mid(1)))
+    {
+        qWarning() << "[webaccess] Rejected unsafe path" << reqUrl;
+        return false;
+    }
+
     return sendFile(resp, webFilePath(reqUrl.mid(1)), contentType);
+}
+
+void WebAccessBase::allowLocalImage(const QString &urlPath) const
+{
+    if (!urlPath.isEmpty())
+        m_allowedLocalImages.insert(urlPath);
+}
+
+bool WebAccessBase::isSameOriginRequest(const QHttpRequest *req) const
+{
+    if (req == nullptr)
+        return false;
+
+    return WebAccessSecurity::isSameOrigin(req->header("origin"), req->header("host"));
+}
+
+bool WebAccessBase::isAuthenticationEnforced() const
+{
+    return m_auth != nullptr && m_auth->isEnforced();
+}
+
+bool WebAccessBase::isUnauthenticatedProjectUploadSafe(const QByteArray &projectXml) const
+{
+    return WebAccessSecurity::projectContainsSystemCommand(projectXml) == false;
 }
 
 bool WebAccessBase::authenticateRequest(const QHttpRequest *req, QHttpResponse *resp, WebAccessUser &user) const
@@ -340,6 +379,18 @@ void WebAccessBase::sendNotFound(QHttpResponse *resp) const
     resp->end(QByteArray("404 Not found"));
 }
 
+void WebAccessBase::sendForbidden(QHttpResponse *resp, const QString &reason) const
+{
+    if (resp == nullptr)
+        return;
+
+    QByteArray text = QString("403 Forbidden: %1").arg(reason).toUtf8();
+    resp->setHeader("Content-Type", "text/plain; charset=utf-8");
+    resp->setHeader("Content-Length", QString::number(text.size()));
+    resp->writeHead(403);
+    resp->end(text);
+}
+
 void WebAccessBase::sendHtmlResponse(QHttpResponse *resp, const QString &content) const
 {
     if (resp == nullptr)
@@ -370,6 +421,19 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
     if (resp == nullptr)
         return CommonRequestResult::NotHandled;
 
+    // Cross-site protection: a page from another site must not be able to
+    // open the control WebSocket (WebSockets are not covered by CORS) nor
+    // submit forms (project/fixture uploads) to this server.
+    if (req != nullptr &&
+        (reqUrl == "/qlcplusWS" || req->method() != QHttpRequest::HTTP_GET) &&
+        !isSameOriginRequest(req))
+    {
+        qWarning() << "[webaccess] Rejected cross-origin request to" << reqUrl
+                   << "from origin" << req->header("origin");
+        sendForbidden(resp, tr("cross-origin request rejected"));
+        return CommonRequestResult::Handled;
+    }
+
     if (reqUrl == "/qlcplusWS")
     {
         if (acceptWebSocket(resp, user))
@@ -385,6 +449,15 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         QByteArray projectXML = extractProjectXml(req);
 
         qDebug() << "Workspace XML received. Content-Length:" << req->headers().value("content-length") << projectXML.size();
+
+        if (!isAuthenticationEnforced() && !isUnauthenticatedProjectUploadSafe(projectXML))
+        {
+            qWarning() << "[webaccess] Refused unauthenticated upload of a project able to run system commands";
+            sendForbidden(resp, tr("projects containing scripts that run system commands can only be "
+                                   "uploaded when web access authentication is enabled (--web-auth)"));
+            return CommonRequestResult::Handled;
+        }
+
         sendProjectLoadingResponse(resp);
 
         m_pendingProjectLoaded = false;
@@ -481,17 +554,17 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
     }
     else if (reqUrl.endsWith(".jpg") || reqUrl.endsWith(".jpeg"))
     {
-        if (sendFile(resp, reqUrl, "image/jpg"))
+        if (serveLocalImage(resp, reqUrl, "image/jpg"))
             return CommonRequestResult::Handled;
     }
     else if (reqUrl.endsWith(".bmp"))
     {
-        if (sendFile(resp, reqUrl, "image/bmp"))
+        if (serveLocalImage(resp, reqUrl, "image/bmp"))
             return CommonRequestResult::Handled;
     }
     else if (reqUrl.endsWith(".svg"))
     {
-        if (sendFile(resp, reqUrl, "image/svg+xml"))
+        if (serveLocalImage(resp, reqUrl, "image/svg+xml"))
             return CommonRequestResult::Handled;
     }
     else if (reqUrl.endsWith(".ico"))

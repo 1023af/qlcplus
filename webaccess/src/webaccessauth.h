@@ -123,6 +123,13 @@ public:
     void sendUnauthorizedResponse(QHttpResponse* res) const;
 
     /**
+     * Returns true when requests are really checked against the password
+     * table. Authentication is silently disabled (everybody is treated as
+     * an administrator) until at least one administrator account exists.
+     */
+    bool isEnforced() const { return hasAtLeastOneAdmin(); }
+
+    /**
      * Adds user to password table. If given username already
      * exists __it is replaced__.
      */

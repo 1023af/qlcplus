@@ -222,6 +222,27 @@ fi
 popd
 
 #############################################################################
+# Web access tests
+#############################################################################
+
+for test in webaccessescaping webaccessupload webaccesssecurity
+do
+    if [ ! -x webaccess/test/${test}_test ]; then
+        echo "Web access test ${test}_test not built, skipping"
+        continue
+    fi
+    $SLEEPCMD
+    pushd webaccess/test
+    eval $TESTPREFIX ./${test}_test
+    RESULT=$?
+    popd
+    if [ $RESULT != 0 ]; then
+        echo "${RESULT} Web access unit tests (${test}) failed. Please fix before commit."
+        exit $RESULT
+    fi
+done
+
+#############################################################################
 # Final judgment
 #############################################################################
 

@@ -1,0 +1,28 @@
+# QLC+ Ultimate — Roadmap
+
+Branch de trabalho: `ultimate`. O código original está preservado no commit `Baseline` da branch `main`.
+Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUDIT.md).
+
+> Os títulos das Fases 3 a 13 são uma proposta de organização que o utilizador deve confirmar ou ajustar segundo o pedido original.
+
+## ✅ Concluído
+- Fase 0: backup em git (`main` = original, `ultimate` = trabalho) e auditoria inicial (`ULTIMATE_AUDIT.md`).
+
+## 🔄 Em curso
+- **Fase 1 — Estabilização**: ambiente de build Linux (WSL Ubuntu 24.04 ≈ Linux Mint 22), compilação com Qt 6 + CMake + Ninja, `unittest.sh` a passar e falhas reais corrigidas. *Bloqueado: a distro WSL está avariada e a instalação de uma nova aguarda aprovação.*
+- **Fase 2 — Correções críticas**: segurança do Web Access (RCE via projeto + `systemcommand`, validação de Origin no WebSocket, leitura arbitrária de ficheiros, path traversal), com testes automáticos. Depois, bugs do engine com teste de regressão (issues 2044, 2152, 1145, 786, 2267).
+
+## 📋 Planeado
+| Fase | Tema |
+|---|---|
+| 3 | Endurecimento do Web Access: hash PBKDF2, comparação em tempo constante, rate limiting, bind configurável, limite de tamanho do corpo, TLS opcional |
+| 4 | Desempenho do engine: métricas de jitter do MasterTimer, benchmarks (`universeperf`), otimização de fades e RGB scripts |
+| 5 | Fiabilidade ao vivo: auto-save, backups rotativos, recuperação após crash, watchdog de saídas |
+| 6 | Correções de UI 4 (QtWidgets) e qmlui (crashes 2023, 2265, 2238, 2059) |
+| 7 | UI/UX: temas, escalamento HiDPI/multi-ecrã, atalhos de teclado (1443), acessibilidade |
+| 8 | Funcionalidades de consola: cue lists avançadas (tracking, autofollow), executores, playbacks |
+| 9 | Timecode: sincronização LTC/MTC no Show Manager (1221) |
+| 10 | Modos de mistura (blending) em Chaser, Sequence, Scene e RGB Matrix (2154, 2067) |
+| 11 | Protocolos: RDM, melhorias Art-Net/sACN (passthrough 1419), Enttec Pro MK2 input (2264) |
+| 12 | API remota documentada (REST/WebSocket JSON) e Web UI moderna |
+| 13 | Empacotamento e lançamento: build nativo Windows (MSYS2/llvm-mingw), .deb para Mint, CI e documentação de utilizador |

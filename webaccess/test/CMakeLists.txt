@@ -21,3 +21,15 @@ target_link_libraries(webaccessupload_test PRIVATE
     Qt${QT_MAJOR_VERSION}::Core
     Qt${QT_MAJOR_VERSION}::Test
 )
+
+add_executable(webaccesssecurity_test WIN32 MACOSX_BUNDLE
+    ../src/webaccesssecurity.cpp
+    webaccesssecurity_test.cpp webaccesssecurity_test.h
+)
+target_include_directories(webaccesssecurity_test PRIVATE
+    ../src
+)
+target_link_libraries(webaccesssecurity_test PRIVATE
+    Qt${QT_MAJOR_VERSION}::Core
+    Qt${QT_MAJOR_VERSION}::Test
+)

@@ -635,6 +635,7 @@ QString WebAccess::getWidgetBackgroundImage(const VCWidget *widget) const
         imgPath.replace(':', '/');
     }
 #endif
+    allowLocalImage(imgPath);
     QString str = QString("background-image: url(%1); ").arg(imgPath);
     str += "background-position: center; ";
     str += "background-repeat: no-repeat; ";

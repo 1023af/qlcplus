@@ -39,4 +39,8 @@ cp $SOURCE_DIR/platforms/linux/unittest.sh $DEST_DIR/
 
 pushd $DEST_DIR
 ./unittest.sh $1
+RESULT=$?
 popd
+
+# Propagate the test result: popd would otherwise always report success
+exit $RESULT

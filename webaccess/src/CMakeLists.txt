@@ -36,6 +36,7 @@ set(WEBACCESS_SOURCES
     webaccessconfiguration.cpp webaccessconfiguration.h
     webaccesssimpledesk.cpp webaccesssimpledesk.h
     webaccessupload.cpp webaccessupload.h
+    webaccesssecurity.cpp webaccesssecurity.h
     ${QM_FILES}
 )
 

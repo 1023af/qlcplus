@@ -22,6 +22,7 @@
 
 #include <QObject>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -63,12 +64,25 @@ protected:
     void sendWebSocketMessage(const QString &message) const;
     virtual QString webFilePath(const QString &relativePath) const;
     bool servePng(QHttpResponse *resp, const QString &reqUrl) const;
+    bool serveLocalImage(QHttpResponse *resp, const QString &reqUrl, const QString &contentType) const;
     bool serveWebFile(QHttpResponse *resp, const QString &reqUrl, const QString &contentType) const;
     bool authenticateRequest(const QHttpRequest *req, QHttpResponse *resp, WebAccessUser &user) const;
     bool acceptWebSocket(QHttpResponse *resp, const WebAccessUser &user);
     QByteArray extractProjectXml(const QHttpRequest *req) const;
     void sendProjectLoadingResponse(QHttpResponse *resp) const;
     void sendNotFound(QHttpResponse *resp) const;
+    void sendForbidden(QHttpResponse *resp, const QString &reason) const;
+    /** True when the request comes from a page served by this server (or a non-browser client) */
+    bool isSameOriginRequest(const QHttpRequest *req) const;
+    /** True when users must log in (web authentication enabled with an admin account) */
+    bool isAuthenticationEnforced() const;
+    /**
+     * Mark a local image file (as referenced by the generated pages, e.g. a
+     * widget background) as allowed to be served. Only images registered
+     * here can be fetched by absolute path: everything else is limited to
+     * the web files directory.
+     */
+    void allowLocalImage(const QString &urlPath) const;
     void sendHtmlResponse(QHttpResponse *resp, const QString &content) const;
     bool requireAuthLevel(QHttpResponse *resp, const WebAccessUser &user, WebAccessUserLevel level) const;
     bool handleCommonWebSocketCommand(QHttpConnection *conn, const WebAccessUser *user,
@@ -79,6 +93,13 @@ protected:
                                                 QString &content);
     virtual void handleAutostartProject(const QString &path);
     virtual void handleProjectLoad(const QByteArray &projectXml) = 0;
+    /**
+     * Whether a workspace uploaded by an unauthenticated client can be
+     * loaded. Projects that could launch external programs are refused,
+     * as loading them would give remote code execution to anybody on the
+     * network.
+     */
+    virtual bool isUnauthenticatedProjectUploadSafe(const QByteArray &projectXml) const;
     virtual bool storeFixtureDefinition(const QString &fxName, const QByteArray &fixtureXML);
 
 protected slots:
@@ -99,6 +120,8 @@ protected:
     QHttpServer *m_httpServer;
     QList<QHttpConnection *> m_webSocketsList;
     bool m_pendingProjectLoaded;
+    /** Local image files referenced by generated pages (see allowLocalImage) */
+    mutable QSet<QString> m_allowedLocalImages;
 };
 
 #endif // WEBACCESSBASE_H

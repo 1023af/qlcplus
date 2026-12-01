@@ -28,6 +28,7 @@
 #include <qmath.h>
 
 #include "webaccess-qml.h"
+#include "webaccesssecurity.h"
 #include "webaccessauth.h"
 #include "webaccesssimpledesk.h"
 #include "webaccessnetwork.h"
@@ -488,6 +489,13 @@ void WebAccessQml::slotHandleHTTPRequest(QHttpRequest *req, QHttpResponse *resp)
 void WebAccessQml::handleProjectLoad(const QByteArray &projectXml)
 {
     emit loadProject(projectXml);
+}
+
+bool WebAccessQml::isUnauthenticatedProjectUploadSafe(const QByteArray &projectXml) const
+{
+    // QLC+ 5 scripts are JavaScript: Engine.systemCommand() calls can be
+    // obfuscated, so any Script function is considered unsafe
+    return WebAccessSecurity::projectContainsScriptFunction(projectXml) == false;
 }
 
 void WebAccessQml::slotHandleWebSocketRequest(QHttpConnection *conn, QString data)
@@ -1129,6 +1137,7 @@ QString WebAccessQml::widgetBackgroundImagePath(const VCWidget *widget) const
         imgPath.replace(':', '/');
     }
 #endif
+    allowLocalImage(imgPath);
     return imgPath;
 }
 
