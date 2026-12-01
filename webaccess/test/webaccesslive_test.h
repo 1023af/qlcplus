@@ -41,6 +41,12 @@ private slots:
     void releaseClearsEverything();
     void blackoutGmBpm();
     void listsEscapeSeparators();
+    void colorRgbAndAmber();
+    void colorRgbw();
+    void colorCmyAndWheel();
+    void colorReleaseAndState();
+    void softStrobeForParsOnly();
+    void softStrobeTiming();
 
 private:
     Fixture *buildLed(quint32 address);

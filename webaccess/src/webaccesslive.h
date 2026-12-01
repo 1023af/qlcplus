@@ -19,6 +19,8 @@
 #define WEBACCESSLIVE_H
 
 #include <QSharedPointer>
+#include <QElapsedTimer>
+#include <QColor>
 #include <QStringList>
 #include <QMutex>
 #include <QMap>
@@ -68,15 +70,36 @@ public:
     /** DMX value that opens a shutter channel, -1 if unknown */
     static int shutterOpenValue(const QLCChannel *ch);
 
+    /** DMX value that selects the colour wheel slot closest to @a color,
+     *  -1 if the channel has no colour slots */
+    static int wheelValue(const QLCChannel *ch, const QColor &color);
+
+    /** Add to @a values the colour mixing / wheel channels of @a fxi
+     *  needed to show @a color. Returns false if the fixture cannot */
+    static bool colorValues(const Fixture *fxi, const QColor &color,
+                            QMap<QPair<quint32, quint32>, uchar> &values);
+
     /** Recompute the override map from the current live state */
     QMap<QPair<quint32, quint32>, uchar> computeValues() const;
 
+    /** Intensity channels of fixtures with no strobe channel: while the
+     *  strobe is on, they are flashed by software instead */
+    QList<QPair<quint32, quint32> > computeSoftStrobeKeys() const;
+
+    /** Software strobe frequency (Hz) for a strobe speed 0-255 */
+    static double softStrobeHz(uchar speed);
+
+    /** Is the software strobe lit @a ms after it started? */
+    static bool softStrobeLit(qint64 ms, uchar speed);
+
     bool strobe() const { return m_strobe; }
     bool blinder() const { return m_blinder; }
+    bool colorActive() const { return m_colorOn; }
 
 private:
     void setStrobe(bool on, int speed);
     void setBlinder(bool on);
+    void setColor(const QString &hex);
     void setHighlight(quint32 fxi, bool on);
     void setTestChannel(quint32 fxi, quint32 ch, int value);
     void releaseAll();
@@ -94,6 +117,8 @@ private:
     bool m_strobe;
     uchar m_strobeSpeed;
     bool m_blinder;
+    bool m_colorOn;
+    QColor m_color;
     QSet<quint32> m_highlight;
     QMap<QPair<quint32, quint32>, uchar> m_testChannels;
 
@@ -101,6 +126,9 @@ private:
     mutable QMutex m_mutex;
     QMap<QPair<quint32, quint32>, uchar> m_values;
     bool m_dirty;
+    QList<QPair<quint32, quint32> > m_softStrobeKeys;
+    uchar m_softStrobeSpeed;
+    QElapsedTimer m_softStrobeClock;
     QMap<quint32, QSharedPointer<GenericFader> > m_faders;
 };
 

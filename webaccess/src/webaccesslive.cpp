@@ -17,6 +17,8 @@
 
 #include <QMutexLocker>
 #include <QDebug>
+#include <cmath>
+#include <climits>
 
 #include "webaccesslive.h"
 #include "inputoutputmap.h"
@@ -68,7 +70,9 @@ WebAccessLive::WebAccessLive(Doc *doc)
     , m_strobe(false)
     , m_strobeSpeed(128)
     , m_blinder(false)
+    , m_colorOn(false)
     , m_dirty(false)
+    , m_softStrobeSpeed(128)
 {
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
@@ -188,6 +192,85 @@ int WebAccessLive::shutterOpenValue(const QLCChannel *ch)
     return -1;
 }
 
+int WebAccessLive::wheelValue(const QLCChannel *ch, const QColor &color)
+{
+    if (ch == nullptr || ch->group() != QLCChannel::Colour)
+        return -1;
+
+    int best = -1;
+    int bestDistance = INT_MAX;
+    for (const QLCCapability *cap : ch->capabilities())
+    {
+        if (cap->preset() != QLCCapability::ColorMacro)
+            continue;
+        QColor slot = cap->resource(0).value<QColor>();
+        if (!slot.isValid())
+            continue;
+        int dr = slot.red() - color.red();
+        int dg = slot.green() - color.green();
+        int db = slot.blue() - color.blue();
+        int distance = dr * dr + dg * dg + db * db;
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            best = (int(cap->min()) + int(cap->max())) / 2;
+        }
+    }
+    return best;
+}
+
+bool WebAccessLive::colorValues(const Fixture *fxi, const QColor &color,
+                                QMap<QPair<quint32, quint32>, uchar> &values)
+{
+    int r = color.red(), g = color.green(), b = color.blue();
+
+    bool hasWhite = false;
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch && ch->group() == QLCChannel::Intensity && ch->colour() == QLCChannel::White)
+            hasWhite = true;
+    }
+    // RGBW: the common part of R, G and B goes to the white LED
+    int w = hasWhite ? qMin(r, qMin(g, b)) : 0;
+
+    bool handled = false;
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch == nullptr || ch->controlByte() != QLCChannel::MSB)
+            continue;
+
+        int value = -1;
+        if (ch->group() == QLCChannel::Intensity)
+        {
+            switch (ch->colour())
+            {
+                case QLCChannel::Red:     value = r - w; break;
+                case QLCChannel::Green:   value = g - w; break;
+                case QLCChannel::Blue:    value = b - w; break;
+                case QLCChannel::White:   value = w; break;
+                case QLCChannel::Cyan:    value = 255 - r; break;
+                case QLCChannel::Magenta: value = 255 - g; break;
+                case QLCChannel::Yellow:  value = 255 - b; break;
+                case QLCChannel::NoColour: break;   // dimmer: left to the show
+                default:                  value = 0; break; // amber, UV, lime...
+            }
+        }
+        else
+        {
+            value = wheelValue(ch, color);
+        }
+
+        if (value >= 0)
+        {
+            values[qMakePair(fxi->id(), i)] = uchar(qBound(0, value, 255));
+            handled = true;
+        }
+    }
+    return handled;
+}
+
 void WebAccessLive::applyFullOn(QMap<QPair<quint32, quint32>, uchar> &values, const Fixture *fxi) const
 {
     for (quint32 i = 0; i < fxi->channels(); i++)
@@ -215,6 +298,9 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
 
     for (const Fixture *fxi : m_doc->fixtures())
     {
+        if (m_colorOn)
+            colorValues(fxi, m_color, values);
+
         if (m_blinder || m_highlight.contains(fxi->id()))
             applyFullOn(values, fxi);
 
@@ -246,11 +332,63 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
     return values;
 }
 
+QList<QPair<quint32, quint32> > WebAccessLive::computeSoftStrobeKeys() const
+{
+    QList<QPair<quint32, quint32> > keys;
+    if (m_strobe == false)
+        return keys;
+
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        bool hasStrobe = false;
+        QList<quint32> dimmers, mix;
+        for (quint32 i = 0; i < fxi->channels(); i++)
+        {
+            const QLCChannel *ch = fxi->channel(i);
+            if (ch == nullptr)
+                continue;
+            if (strobeValue(ch, 128) >= 0)
+                hasStrobe = true;
+            else if (isDimmer(ch))
+                dimmers.append(i);
+            else if (isWhiteMix(ch))
+                mix.append(i);
+        }
+        if (hasStrobe)
+            continue;
+
+        // no strobe channel: flash the dimmer, or the colour LEDs of a
+        // fixture without dimmer (plain RGB pars)
+        for (quint32 i : (dimmers.isEmpty() ? mix : dimmers))
+            keys.append(qMakePair(fxi->id(), i));
+    }
+    return keys;
+}
+
+double WebAccessLive::softStrobeHz(uchar speed)
+{
+    // the MasterTimer runs at 50Hz: above ~12Hz flashes would merge
+    return 1.0 + double(speed) * 11.0 / 255.0;
+}
+
+bool WebAccessLive::softStrobeLit(qint64 ms, uchar speed)
+{
+    double period = 1000.0 / softStrobeHz(speed);
+    double phase = std::fmod(double(ms), period) / period;
+    return phase < 0.35;   // short flash, long dark: reads as a strobe
+}
+
 void WebAccessLive::rebuild()
 {
     QMap<QPair<quint32, quint32>, uchar> values = computeValues();
+    QList<QPair<quint32, quint32> > softKeys = computeSoftStrobeKeys();
+
     QMutexLocker locker(&m_mutex);
     m_values = values;
+    if (!softKeys.isEmpty() && m_softStrobeKeys.isEmpty())
+        m_softStrobeClock.start();
+    m_softStrobeKeys = softKeys;
+    m_softStrobeSpeed = m_strobeSpeed;
     m_dirty = true;
 }
 
@@ -290,10 +428,20 @@ void WebAccessLive::setTestChannel(quint32 fxi, quint32 ch, int value)
     rebuild();
 }
 
+void WebAccessLive::setColor(const QString &hex)
+{
+    QColor color(hex.startsWith('#') ? hex : "#" + hex);
+    m_colorOn = color.isValid();
+    if (m_colorOn)
+        m_color = color;
+    rebuild();
+}
+
 void WebAccessLive::releaseAll()
 {
     m_strobe = false;
     m_blinder = false;
+    m_colorOn = false;
     m_highlight.clear();
     m_testChannels.clear();
     rebuild();
@@ -308,37 +456,22 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
     Q_UNUSED(timer)
 
     QMutexLocker locker(&m_mutex);
-    if (m_dirty == false)
+    if (m_dirty == false && m_softStrobeKeys.isEmpty())
         return;
-    m_dirty = false;
 
-    // Start from scratch every time something changes: released channels
-    // go back to whatever the rest of the show is doing
-    QMapIterator<quint32, QSharedPointer<GenericFader> > it(m_faders);
-    while (it.hasNext())
+    auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value)
     {
-        it.next();
-        if (int(it.key()) < universes.count())
-            universes[it.key()]->dismissFader(it.value());
-    }
-    m_faders.clear();
-
-    QMapIterator<QPair<quint32, quint32>, uchar> vit(m_values);
-    while (vit.hasNext())
-    {
-        vit.next();
-        Fixture *fixture = m_doc->fixture(vit.key().first);
+        Fixture *fixture = m_doc->fixture(fxiId);
         if (fixture == nullptr)
-            continue;
+            return;
 
-        quint32 channelIndex = vit.key().second;
         quint32 absAddress = fixture->channelAddress(channelIndex);
         if (absAddress == QLCChannel::invalid())
-            continue;
+            return;
 
         quint32 universeIndex = absAddress >> 9;
         if (int(universeIndex) >= universes.count())
-            continue;
+            return;
 
         Universe *universe = universes[universeIndex];
         QSharedPointer<GenericFader> fader = m_faders.value(universeIndex);
@@ -348,12 +481,44 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
             m_faders[universeIndex] = fader;
         }
 
-        const uchar value = vit.value();
+        // Override: the live value wins even on HTP channels (colour LEDs,
+        // dimmers), so a colour or a strobe "off" really shows
         fader->updateChannel(m_doc, universe, fixture->id(), channelIndex, [value](FadeChannel &fc)
         {
+            fc.addFlag(FadeChannel::Override);
             fc.setCurrent(value);
             fc.setTarget(value);
         });
+    };
+
+    if (m_dirty)
+    {
+        m_dirty = false;
+
+        // Start from scratch every time something changes: released channels
+        // go back to whatever the rest of the show is doing
+        QMapIterator<quint32, QSharedPointer<GenericFader> > it(m_faders);
+        while (it.hasNext())
+        {
+            it.next();
+            if (int(it.key()) < universes.count())
+                universes[it.key()]->dismissFader(it.value());
+        }
+        m_faders.clear();
+
+        QMapIterator<QPair<quint32, quint32>, uchar> vit(m_values);
+        while (vit.hasNext())
+        {
+            vit.next();
+            write(vit.key().first, vit.key().second, vit.value());
+        }
+    }
+
+    if (!m_softStrobeKeys.isEmpty())
+    {
+        uchar value = softStrobeLit(m_softStrobeClock.elapsed(), m_softStrobeSpeed) ? 255 : 0;
+        for (const QPair<quint32, quint32> &key : std::as_const(m_softStrobeKeys))
+            write(key.first, key.second, value);
     }
 }
 
@@ -364,13 +529,14 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
 QString WebAccessLive::stateMessage() const
 {
     InputOutputMap *io = m_doc->inputOutputMap();
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
             .arg(m_strobe ? 1 : 0)
             .arg(m_strobeSpeed)
-            .arg(m_blinder ? 1 : 0);
+            .arg(m_blinder ? 1 : 0)
+            .arg(m_colorOn ? m_color.name().mid(1) : QString("off"));
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -477,6 +643,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setStrobe(arg(1).toInt() != 0, arg(2).isEmpty() ? -1 : arg(2).toInt());
     else if (cmd == "blinder")
         setBlinder(arg(1).toInt() != 0);
+    else if (cmd == "color")
+        setColor(arg(1));
     else if (cmd == "highlight")
         setHighlight(arg(1).toUInt(), arg(2).toInt() != 0);
     else if (cmd == "channel")
@@ -495,6 +663,18 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         else
             f->start(m_doc->masterTimer(), FunctionParent::master());
         return QString("LIVE|function|%1|%2").arg(f->id()).arg(f->isRunning() ? 0 : 1);
+    }
+    else if (cmd == "flash")
+    {
+        // like a console flash button: full while held, back when released
+        Function *f = m_doc->function(arg(1).toUInt());
+        if (f == nullptr)
+            return QString();
+        if (arg(2).toInt() != 0)
+            f->flash(m_doc->masterTimer(), true, false);
+        else
+            f->unFlash(m_doc->masterTimer());
+        return QString();
     }
     else if (cmd == "go")
         return chaserStep(arg(1).toUInt(), true);

@@ -280,4 +280,162 @@ void WebAccessLive_Test::listsEscapeSeparators()
     QVERIFY(live.handleCommand(QStringList() << "fxchannels" << "9999").isEmpty());
 }
 
+static Fixture *buildCustom(Doc *doc, quint32 address, const QList<QLCChannel*> &chans)
+{
+    QLCFixtureDef *def = new QLCFixtureDef();
+    def->setManufacturer("Test");
+    def->setModel(QString("Custom %1").arg(address));
+    QLCFixtureMode *mode = new QLCFixtureMode(def);
+    mode->setName("mode");
+    for (int i = 0; i < chans.count(); i++)
+    {
+        def->addChannel(chans[i]);
+        mode->insertChannel(chans[i], i);
+    }
+    def->addMode(mode);
+    Fixture *fxi = new Fixture(doc);
+    fxi->setAddress(address);
+    fxi->setUniverse(0);
+    fxi->setFixtureDefinition(def, mode);
+    doc->addFixture(fxi);
+    return fxi;
+}
+
+void WebAccessLive_Test::colorRgbAndAmber()
+{
+    Fixture *led = buildLed(0);   // dimmer, R, G, B, amber, shutter
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "color" << "ff8000");
+    QMap<Key, uchar> v = live.computeValues();
+    QVERIFY(!v.contains(Key(led->id(), 0)));            // dimmer left to the show
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(128));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(0));
+    QCOMPARE(v.value(Key(led->id(), 4)), uchar(0));     // amber off
+    QVERIFY(!v.contains(Key(led->id(), 5)));            // shutter untouched
+}
+
+void WebAccessLive_Test::colorRgbw()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue)
+          << makeChannel("White", QLCChannel::Intensity, QLCChannel::White);
+    Fixture *fxi = buildCustom(m_doc, 0, chans);
+
+    QMap<Key, uchar> v;
+    QVERIFY(WebAccessLive::colorValues(fxi, QColor("#ffffff"), v));
+    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(0));
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(255));   // pure white LED
+
+    v.clear();
+    WebAccessLive::colorValues(fxi, QColor("#ff4040"), v);
+    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(255 - 64));
+    QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(0));
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(64));
+}
+
+void WebAccessLive_Test::colorCmyAndWheel()
+{
+    QLCChannel *wheel = makeChannel("Colour wheel", QLCChannel::Colour);
+    QLCCapability *white = makeCap(0, 9, "White", QLCCapability::ColorMacro);
+    white->setResource(0, QColor(Qt::white));
+    QLCCapability *red = makeCap(10, 19, "Red", QLCCapability::ColorMacro);
+    red->setResource(0, QColor(Qt::red));
+    QLCCapability *blue = makeCap(20, 29, "Blue", QLCCapability::ColorMacro);
+    blue->setResource(0, QColor(Qt::blue));
+    wheel->addCapability(white);
+    wheel->addCapability(red);
+    wheel->addCapability(blue);
+
+    QCOMPARE(WebAccessLive::wheelValue(wheel, QColor("#e01020")), 14);   // red slot
+    QCOMPARE(WebAccessLive::wheelValue(wheel, QColor("#1010d0")), 24);   // blue slot
+    QCOMPARE(WebAccessLive::wheelValue(nullptr, QColor(Qt::red)), -1);
+
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Cyan", QLCChannel::Intensity, QLCChannel::Cyan)
+          << makeChannel("Magenta", QLCChannel::Intensity, QLCChannel::Magenta)
+          << makeChannel("Yellow", QLCChannel::Intensity, QLCChannel::Yellow)
+          << wheel;
+    Fixture *fxi = buildCustom(m_doc, 0, chans);
+    QMap<Key, uchar> v;
+    QVERIFY(WebAccessLive::colorValues(fxi, QColor(Qt::red), v));
+    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(0));     // no cyan
+    QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(255));   // full magenta
+    QCOMPARE(v.value(Key(fxi->id(), 2)), uchar(255));   // full yellow
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(14));
+
+    // a dimmer only fixture cannot show a colour
+    Fixture *par = buildPar(100);
+    v.clear();
+    QVERIFY(!WebAccessLive::colorValues(par, QColor(Qt::red), v));
+    QVERIFY(v.isEmpty());
+}
+
+void WebAccessLive_Test::colorReleaseAndState()
+{
+    buildLed(0);
+    WebAccessLive live(m_doc);
+    QString state = live.handleCommand(QStringList() << "color" << "#00ff00");
+    QVERIFY(live.colorActive());
+    QCOMPARE(state.split('|').at(8), QString("00ff00"));
+
+    live.handleCommand(QStringList() << "color" << "off");
+    QVERIFY(!live.colorActive());
+    QVERIFY(live.computeValues().isEmpty());
+
+    live.handleCommand(QStringList() << "color" << "0000ff");
+    live.handleCommand(QStringList() << "release");
+    QVERIFY(!live.colorActive());
+    QCOMPARE(live.stateMessage().split('|').at(8), QString("off"));
+}
+
+void WebAccessLive_Test::softStrobeForParsOnly()
+{
+    Fixture *led = buildLed(0);       // has a strobe channel
+    Fixture *par = buildPar(10);      // dimmer only
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *rgb = buildCustom(m_doc, 20, chans);   // RGB, no dimmer
+
+    WebAccessLive live(m_doc);
+    QVERIFY(live.computeSoftStrobeKeys().isEmpty());
+
+    live.handleCommand(QStringList() << "strobe" << "1" << "128");
+    QList<Key> keys = live.computeSoftStrobeKeys();
+    QVERIFY(keys.contains(Key(par->id(), 0)));
+    QVERIFY(keys.contains(Key(rgb->id(), 0)));
+    QVERIFY(keys.contains(Key(rgb->id(), 2)));
+    for (const Key &k : keys)
+        QVERIFY(k.first != led->id());   // the LED uses its own strobe
+
+    live.handleCommand(QStringList() << "strobe" << "0");
+    QVERIFY(live.computeSoftStrobeKeys().isEmpty());
+}
+
+void WebAccessLive_Test::softStrobeTiming()
+{
+    QCOMPARE(WebAccessLive::softStrobeHz(0), 1.0);
+    QCOMPARE(WebAccessLive::softStrobeHz(255), 12.0);
+
+    // 1Hz: lit for the first 350ms of each second
+    QVERIFY(WebAccessLive::softStrobeLit(0, 0));
+    QVERIFY(WebAccessLive::softStrobeLit(300, 0));
+    QVERIFY(!WebAccessLive::softStrobeLit(400, 0));
+    QVERIFY(!WebAccessLive::softStrobeLit(999, 0));
+    QVERIFY(WebAccessLive::softStrobeLit(1001, 0));
+
+    // over 2 seconds at any speed it is both lit and dark
+    for (int speed : {0, 64, 128, 255})
+    {
+        int lit = 0;
+        for (int ms = 0; ms < 2000; ms += 20)
+            lit += WebAccessLive::softStrobeLit(ms, uchar(speed)) ? 1 : 0;
+        QVERIFY(lit > 10 && lit < 90);
+    }
+}
+
 QTEST_MAIN(WebAccessLive_Test)
