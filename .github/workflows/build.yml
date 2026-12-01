@@ -1,10 +1,11 @@
 name: QLCplus Github Actions CI Build
 
-on: ["push", "pull_request"]
+on: ["push", "pull_request", "workflow_dispatch"]
 
 jobs:
   build-linux:
-    #if: false
+    # QLC+ Ultimate: only the Windows QLC+ 4 installer is needed for now
+    if: false
     runs-on: ubuntu-22.04
     name: QLCplus Linux ${{matrix.task}}
     strategy:
@@ -272,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [build-v4, build-v5]
+        task: [build-v4]
     env:
       CI_REPO_SLUG: ${{ github.repository }}
       CI_BRANCH: ${{ github.head_ref }}
@@ -463,6 +464,7 @@ jobs:
           path: ${{matrix.task}}-${{env.OUTFILE}}
 
   build-macos:
+    if: false
     runs-on: macos-15
     name: QLCplus macOS ${{matrix.task}}
     strategy:
