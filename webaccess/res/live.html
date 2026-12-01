@@ -60,6 +60,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 .swatch { min-height: 70px; border-radius: 12px; border: 3px solid transparent; cursor: pointer; font-weight: 700;
   color: #000; text-shadow: 0 0 4px rgba(255,255,255,.6); font-size: 13px; }
 .swatch.active { border-color: #fff; box-shadow: 0 0 0 3px var(--accent); }
+.selbar { position: sticky; top: 58px; z-index: 4; background: var(--bg); padding: 6px 0 10px; }
+.selbar .chip { font-size: 14px; padding: 9px 14px; }
+.selbar .chip.active { background: #10263a; }
 .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 .empty { color: var(--dim); padding: 20px; text-align: center; }
 </style>
@@ -80,6 +83,12 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 <main>
 <!-- ============================== DJ ============================== -->
 <section id="tab-dj" class="active">
+  <div class="selbar">
+    <div class="chips" id="selChips" style="margin:0"></div>
+    <div class="hint" id="selInfo" style="margin-top:6px">Seleção: todas as fixtures</div>
+    <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Escolher fixtures uma a uma</summary>
+      <div class="chips" id="fxChips" style="margin-top:6px"></div></details>
+  </div>
   <div class="row">
     <div class="card" style="min-width:200px">
       <h2>Tempo</h2>
@@ -114,6 +123,8 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         <button class="btn" id="releaseAll" style="flex:1">RELEASE</button>
         <button class="btn" id="stopAll" style="flex:1">STOP ALL</button>
       </div>
+      <button class="btn" id="store" style="width:100%;border-color:var(--accent);color:var(--accent)">STORE → CENA</button>
+      <div class="hint" id="storeInfo">Grava o look atual (cores, posições, blinder…) como cena nova.</div>
     </div>
   </div>
 
@@ -209,6 +220,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   const MOVES = [["Parado","none"],["Círculo","circle"],["Oito","eight"],["Onda","wave"]];
   const DIMFX = [["Off","none"],["Chase","chase"],["Onda","wave"],["Aleatório","random"],["Pulso","pulse"]];
   let moveSpread = true, dimBpm = true;
+  let groups = [];                 // {id, name, fixtures: [ids]}
+  const selGroups = new Set();     // group ids picked
+  const selFixtures = new Set();   // single fixtures picked
   const COLORS = [["Vermelho","ff0000"],["Laranja","ff6000"],["Âmbar","ffa000"],["Amarelo","ffff00"],
     ["Verde","00ff00"],["Ciano","00ffff"],["Azul","0000ff"],["Roxo","8000ff"],["Magenta","ff00ff"],
     ["Rosa","ff4080"],["Branco quente","ffc080"],["Branco","ffffff"]];
@@ -232,7 +246,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
-      live("state"); live("functions"); live("fixtures");
+      live("state"); live("functions"); live("fixtures"); live("groups");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -260,6 +274,15 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         for (let i = 2; i + 4 < p.length; i += 5)
           list.push({ id: p[i], name: p[i + 1], uni: p[i + 2], addr: p[i + 3], strobe: p[i + 4] === "1" });
         renderFixtures(list);
+      } else if (p[1] === "stored") {
+        $("storeInfo").textContent = p[2] === "0" ? "Nada para gravar: liga primeiro uma cor, posição ou efeito."
+          : "Cena gravada (" + p[3] + " canais). Grava o projeto no QLC+ para não a perderes.";
+        live("functions");
+      } else if (p[1] === "groups") {
+        groups = [];
+        for (let i = 2; i + 2 < p.length; i += 3)
+          groups.push({ id: p[i], name: p[i + 1], fixtures: p[i + 2] ? p[i + 2].split(",") : [] });
+        renderSelection();
       } else if (p[1] === "channels") {
         renderChannels(p);
       }
@@ -362,6 +385,10 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     $(id).addEventListener("click", () => live("blackoutToggle"));
   $("releaseAll").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); });
   $("stopAll").addEventListener("click", () => live("stopAll"));
+  $("store").addEventListener("click", () => {
+    const name = window.prompt("Nome da cena:", "Live " + new Date().toLocaleTimeString().slice(0, 5));
+    if (name !== null) live("store", name.replace(/\|/g, "/"));
+  });
 
   const taps = [];
   $("tap").addEventListener("pointerdown", () => {
@@ -409,6 +436,38 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   $("modeToggle").addEventListener("click", () => setFlashMode(false));
   $("modeFlash").addEventListener("click", () => setFlashMode(true));
   setFlashMode(false);
+
+  /* --------------------------- Selection --------------------------- */
+  function selectedIds() {
+    const ids = new Set(selFixtures);
+    for (const g of groups) if (selGroups.has(g.id)) g.fixtures.forEach((f) => ids.add(f));
+    return [...ids];
+  }
+  function chip(label, active, onClick) {
+    const c = document.createElement("button");
+    c.className = "chip" + (active ? " active" : ""); c.textContent = label; c.onclick = onClick;
+    return c;
+  }
+  function renderSelection() {
+    const all = selGroups.size === 0 && selFixtures.size === 0;
+    const box = $("selChips"); box.innerHTML = "";
+    box.appendChild(chip("Todas", all, () => { selGroups.clear(); selFixtures.clear(); applySelection(); }));
+    for (const g of groups)
+      box.appendChild(chip(g.name + " (" + g.fixtures.length + ")", selGroups.has(g.id), () => {
+        selGroups.has(g.id) ? selGroups.delete(g.id) : selGroups.add(g.id); applySelection(); }));
+    const fb = $("fxChips"); fb.innerHTML = "";
+    for (const fx of fixtures)
+      fb.appendChild(chip(fx.name, selFixtures.has(fx.id), () => {
+        selFixtures.has(fx.id) ? selFixtures.delete(fx.id) : selFixtures.add(fx.id); applySelection(); }));
+    const ids = selectedIds();
+    $("selInfo").textContent = all ? "Seleção: todas as fixtures"
+      : "Seleção: " + ids.length + " fixture(s) — as próximas cores/efeitos vão só para estas";
+  }
+  function applySelection() {
+    const ids = selectedIds();
+    live("select", ids.length ? ids.join(",") : "all");
+    renderSelection();
+  }
 
   /* ---------------------------- Theatre ---------------------------- */
   function cueLists() { return functions.filter((f) => f.type === "Chaser" || f.type === "Sequence"); }
@@ -465,6 +524,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       tr.append(name, u, a, act); tb.appendChild(tr);
     }
     renderFixtureButtons();
+    renderSelection();
   }
   function renderFixtureButtons() {
     document.querySelectorAll("button[data-fx]").forEach((b) => b.classList.toggle("on", highlighted.has(b.dataset.fx)));
@@ -489,6 +549,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   $("fxAllOn").addEventListener("click", () => { for (const fx of fixtures) { highlighted.add(fx.id); live("highlight", fx.id, 1); } renderFixtureButtons(); });
   $("testRelease").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); if (currentFixture) live("fxchannels", currentFixture.id); });
 
+  renderSelection();
   connect();
   // blackout/GM/BPM can also change from the desktop or a MIDI controller
   setInterval(() => live("state"), 2000);

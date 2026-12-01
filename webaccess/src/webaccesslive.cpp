@@ -30,8 +30,10 @@
 #include "qlcchannel.h"
 #include "fadechannel.h"
 #include "universe.h"
+#include "fixturegroup.h"
 #include "fixture.h"
 #include "chaser.h"
+#include "scene.h"
 #include "doc.h"
 
 namespace
@@ -67,6 +69,12 @@ bool isWhiteMix(const QLCChannel *ch)
 }
 }
 
+/** Is @a id part of @a targets? An empty target set means every fixture */
+static bool inTargets(const QSet<quint32> &targets, quint32 id)
+{
+    return targets.isEmpty() || targets.contains(id);
+}
+
 static QPointF fanCenter(const QPointF &base, int index, int count)
 {
     if (count <= 1)
@@ -90,7 +98,6 @@ WebAccessLive::WebAccessLive(Doc *doc)
     , m_strobe(false)
     , m_strobeSpeed(128)
     , m_blinder(false)
-    , m_colorOn(false)
     , m_moveMode(MoveNone)
     , m_moveSize(0.5)
     , m_moveSpeed(64)
@@ -329,7 +336,7 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
     {
         QList<const Fixture*> movers;
         for (const Fixture *fxi : m_doc->fixtures())
-            if (hasPanTilt(fxi))
+            if (hasPanTilt(fxi) && inTargets(m_posTargets, fxi->id()))
                 movers.append(fxi);
         for (int i = 0; i < movers.count(); i++)
         {
@@ -341,13 +348,13 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
 
     for (const Fixture *fxi : m_doc->fixtures())
     {
-        if (m_colorOn)
-            colorValues(fxi, m_color, values);
+        if (m_colors.contains(fxi->id()))
+            colorValues(fxi, m_colors.value(fxi->id()), values);
 
-        if (m_blinder || m_highlight.contains(fxi->id()))
+        if ((m_blinder && inTargets(m_blinderTargets, fxi->id())) || m_highlight.contains(fxi->id()))
             applyFullOn(values, fxi);
 
-        if (m_strobe == false)
+        if (m_strobe == false || !inTargets(m_strobeTargets, fxi->id()))
             continue;
 
         // Strobe needs light coming out: dimmers to full, shutter strobing
@@ -383,6 +390,9 @@ QList<QPair<quint32, quint32> > WebAccessLive::computeSoftStrobeKeys() const
 
     for (const Fixture *fxi : m_doc->fixtures())
     {
+        if (!inTargets(m_strobeTargets, fxi->id()))
+            continue;
+
         bool hasStrobe = false;
         QList<quint32> dimmers, mix;
         for (quint32 i = 0; i < fxi->channels(); i++)
@@ -506,8 +516,7 @@ void WebAccessLive::panTiltValues(const Fixture *fxi, const QPointF &point,
 
 bool WebAccessLive::dynamicActive() const
 {
-    bool dimFx = m_dimFxMode != DimFxNone && !m_strobe && !m_blinder;
-    return m_moveMode != MoveNone || dimFx;
+    return m_moveMode != MoveNone || m_dimFxMode != DimFxNone;
 }
 
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) const
@@ -518,9 +527,10 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) con
     QList<const Fixture*> movers, lights;
     for (const Fixture *fxi : m_doc->fixtures())
     {
-        if (hasPanTilt(fxi))
+        if (hasPanTilt(fxi) && inTargets(m_dyn.moveTargets, fxi->id()))
             movers.append(fxi);
-        lights.append(fxi);
+        if (inTargets(m_dyn.dimTargets, fxi->id()))
+            lights.append(fxi);
     }
 
     if (m_dyn.move != MoveNone)
@@ -540,6 +550,9 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) con
         for (int i = 0; i < lights.count(); i++)
         {
             const Fixture *fxi = lights[i];
+            // strobe and blinder own these dimmers right now
+            if (m_dyn.dimBlockAll || m_dyn.dimBlocked.contains(fxi->id()))
+                continue;
             const double level = dimFxLevel(m_dyn.dimFx, beats, i, lights.count());
 
             QList<quint32> dimmers, mix;
@@ -563,8 +576,8 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) con
             {
                 // no dimmer: scale the colour LEDs (the live colour, or white)
                 QMap<QPair<quint32, quint32>, uchar> colour;
-                if (m_dyn.color.isValid())
-                    colorValues(fxi, m_dyn.color, colour);
+                if (m_dyn.colors.contains(fxi->id()))
+                    colorValues(fxi, m_dyn.colors.value(fxi->id()), colour);
                 for (quint32 c : mix)
                 {
                     int base = colour.value(qMakePair(fxi->id(), c), 255);
@@ -602,11 +615,22 @@ void WebAccessLive::rebuild()
     dyn.spread = m_moveSpread;
     dyn.fan = m_position == "leque";
     dyn.center = m_position.isEmpty() ? QPointF(0.5, 0.5) : m_positionPoint;
-    dyn.dimFx = (m_strobe || m_blinder) ? int(DimFxNone) : m_dimFxMode;
+    dyn.dimFx = m_dimFxMode;
+    dyn.moveTargets = m_moveTargets;
+    dyn.dimTargets = m_dimTargets;
+    for (const QSet<quint32> *targets : { m_strobe ? &m_strobeTargets : nullptr,
+                                          m_blinder ? &m_blinderTargets : nullptr })
+    {
+        if (targets == nullptr)
+            continue;
+        if (targets->isEmpty())
+            dyn.dimBlockAll = true;
+        dyn.dimBlocked.unite(*targets);
+    }
     int bpm = m_doc->inputOutputMap()->bpmNumber();
     dyn.beatsPerSecond = (m_dimFxBpm && bpm > 0) ? double(bpm) / 60.0
                                                  : 0.5 + double(m_dimFxSpeed) * 7.5 / 255.0;
-    dyn.color = m_colorOn ? m_color : QColor();
+    dyn.colors = m_colors;
     bool dynamic = dynamicActive();
 
     QMutexLocker locker(&m_mutex);
@@ -628,6 +652,8 @@ void WebAccessLive::rebuild()
 
 void WebAccessLive::setStrobe(bool on, int speed)
 {
+    if (on && !m_strobe)
+        m_strobeTargets = m_selection;
     m_strobe = on;
     if (speed >= 0)
         m_strobeSpeed = uchar(qBound(0, speed, 255));
@@ -636,6 +662,8 @@ void WebAccessLive::setStrobe(bool on, int speed)
 
 void WebAccessLive::setBlinder(bool on)
 {
+    if (on)
+        m_blinderTargets = m_selection;
     m_blinder = on;
     rebuild();
 }
@@ -661,9 +689,26 @@ void WebAccessLive::setTestChannel(quint32 fxi, quint32 ch, int value)
 void WebAccessLive::setColor(const QString &hex)
 {
     QColor color(hex.startsWith('#') ? hex : "#" + hex);
-    m_colorOn = color.isValid();
-    if (m_colorOn)
-        m_color = color;
+
+    // the colour (or "off") goes to the selected fixtures only
+    QList<quint32> targets;
+    if (m_selection.isEmpty())
+    {
+        for (const Fixture *fxi : m_doc->fixtures())
+            targets.append(fxi->id());
+    }
+    else
+    {
+        targets = m_selection.values();
+    }
+
+    for (quint32 id : targets)
+    {
+        if (color.isValid())
+            m_colors[id] = color;
+        else
+            m_colors.remove(id);
+    }
     rebuild();
 }
 
@@ -671,10 +716,15 @@ void WebAccessLive::releaseAll()
 {
     m_strobe = false;
     m_blinder = false;
-    m_colorOn = false;
+    m_colors.clear();
     m_position.clear();
     m_moveMode = MoveNone;
     m_dimFxMode = DimFxNone;
+    m_strobeTargets.clear();
+    m_blinderTargets.clear();
+    m_posTargets.clear();
+    m_moveTargets.clear();
+    m_dimTargets.clear();
     m_highlight.clear();
     m_testChannels.clear();
     rebuild();
@@ -775,17 +825,22 @@ QString WebAccessLive::stateMessage() const
     InputOutputMap *io = m_doc->inputOutputMap();
     static const char *moves[] = { "none", "circle", "eight", "wave" };
     static const char *dimfx[] = { "none", "chase", "wave", "random", "pulse" };
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
+    QStringList sel;
+    for (quint32 id : m_selection)
+        sel << QString::number(id);
+    std::sort(sel.begin(), sel.end());
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
             .arg(m_strobe ? 1 : 0)
             .arg(m_strobeSpeed)
             .arg(m_blinder ? 1 : 0)
-            .arg(m_colorOn ? m_color.name().mid(1) : QString("off"))
+            .arg(colorState())
             .arg(m_position.isEmpty() ? QString("off") : m_position)
             .arg(QString(moves[m_moveMode]))
-            .arg(QString(dimfx[m_dimFxMode]));
+            .arg(QString(dimfx[m_dimFxMode]))
+            .arg(sel.isEmpty() ? QString("all") : sel.join(','));
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -798,6 +853,35 @@ QString WebAccessLive::functionsMessage() const
                 .arg(Function::typeToString(f->type()))
                 .arg(clean(f->name()))
                 .arg(f->isRunning() ? 1 : 0);
+    }
+    return msg;
+}
+
+QString WebAccessLive::colorState() const
+{
+    // the colour of the selection when it is uniform, "mix" or "off" otherwise
+    QList<quint32> ids = m_selection.isEmpty() ? m_colors.keys() : m_selection.values();
+    QString common;
+    for (quint32 id : ids)
+    {
+        QString name = m_colors.contains(id) ? m_colors.value(id).name().mid(1) : QString("off");
+        if (common.isEmpty())
+            common = name;
+        else if (common != name)
+            return "mix";
+    }
+    return common.isEmpty() ? QString("off") : common;
+}
+
+QString WebAccessLive::groupsMessage() const
+{
+    QString msg = "LIVE|groups";
+    for (const FixtureGroup *grp : m_doc->fixtureGroups())
+    {
+        QStringList ids;
+        for (quint32 id : grp->fixtureList())
+            ids << QString::number(id);
+        msg += QString("|%1|%2|%3").arg(grp->id()).arg(clean(grp->name())).arg(ids.join(','));
     }
     return msg;
 }
@@ -895,6 +979,55 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setBlinder(arg(1).toInt() != 0);
     else if (cmd == "color")
         setColor(arg(1));
+    else if (cmd == "select")
+    {
+        // select|all or select|<fixture id>,<fixture id>,...
+        m_selection.clear();
+        if (arg(1) != "all")
+        {
+            for (const QString &id : arg(1).split(',', Qt::SkipEmptyParts))
+            {
+                bool ok = false;
+                quint32 fid = id.toUInt(&ok);
+                if (ok && m_doc->fixture(fid) != nullptr)
+                    m_selection.insert(fid);
+            }
+        }
+    }
+    else if (cmd == "groups")
+        return groupsMessage();
+    else if (cmd == "store")
+    {
+        // store|<name>: the current static look becomes a new Scene.
+        // Running movements/dimmer effects are frozen at this instant;
+        // the software strobe cannot be stored (it has no DMX value)
+        QMap<QPair<quint32, quint32>, uchar> values = computeValues();
+        if (m_dynamic)
+        {
+            QMap<QPair<quint32, quint32>, uchar> dyn;
+            {
+                QMutexLocker locker(&m_mutex);
+                dyn = dynamicValues(m_dynamicClock.elapsed());
+            }
+            for (auto it = dyn.cbegin(); it != dyn.cend(); ++it)
+                values[it.key()] = it.value();
+        }
+        if (values.isEmpty())
+            return QString("LIVE|stored|0|0");
+
+        Scene *scene = new Scene(m_doc);
+        QString name = arg(1).trimmed();
+        scene->setName(name.isEmpty() ? QString("Live %1").arg(m_doc->functions().count() + 1) : name.left(64));
+        for (auto it = values.cbegin(); it != values.cend(); ++it)
+            scene->setValue(it.key().first, it.key().second, it.value());
+
+        if (m_doc->addFunction(scene) == false)
+        {
+            delete scene;
+            return QString("LIVE|stored|0|0");
+        }
+        return QString("LIVE|stored|%1|%2").arg(scene->id()).arg(values.count());
+    }
     else if (cmd == "pos")
     {
         // pos|<preset> or pos|off
@@ -903,6 +1036,7 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         {
             m_position = arg(1);
             m_positionPoint = point;
+            m_posTargets = m_selection;
         }
         else
         {
@@ -915,7 +1049,10 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         // move|none/circle/eight/wave|size 0-255|speed 0-255|spread 0/1
         static const QMap<QString, int> modes = {
             { "none", MoveNone }, { "circle", MoveCircle }, { "eight", MoveEight }, { "wave", MoveWave } };
-        m_moveMode = modes.value(arg(1), MoveNone);
+        int mode = modes.value(arg(1), MoveNone);
+        if (mode != MoveNone && m_moveMode == MoveNone)
+            m_moveTargets = m_selection;   // speed/size changes keep the targets
+        m_moveMode = mode;
         if (!arg(2).isEmpty())
             m_moveSize = qBound(0, arg(2).toInt(), 255) / 255.0;
         if (!arg(3).isEmpty())
@@ -930,7 +1067,10 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         static const QMap<QString, int> modes = {
             { "none", DimFxNone }, { "chase", DimFxChase }, { "wave", DimFxWave },
             { "random", DimFxRandom }, { "pulse", DimFxPulse } };
-        m_dimFxMode = modes.value(arg(1), DimFxNone);
+        int mode = modes.value(arg(1), DimFxNone);
+        if (mode != DimFxNone && m_dimFxMode == DimFxNone)
+            m_dimTargets = m_selection;
+        m_dimFxMode = mode;
         if (!arg(2).isEmpty())
             m_dimFxSpeed = qBound(0, arg(2).toInt(), 255);
         if (!arg(3).isEmpty())

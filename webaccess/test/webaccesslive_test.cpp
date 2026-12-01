@@ -24,6 +24,8 @@
 #include "qlcfixturedef.h"
 #include "qlccapability.h"
 #include "qlcchannel.h"
+#include "fixturegroup.h"
+#include "scene.h"
 #include "fixture.h"
 #include "doc.h"
 
@@ -557,13 +559,110 @@ void WebAccessLive_Test::dimFxCommandAndPriority()
 
     // strobe and blinder take over the dimmers
     live.handleCommand(QStringList() << "blinder" << "1");
-    QVERIFY(!live.dynamicActive());
+    QVERIFY(live.dynamicValues(0).isEmpty());
     live.handleCommand(QStringList() << "blinder" << "0");
-    QVERIFY(live.dynamicActive());
+    QCOMPARE(live.dynamicValues(0).value(Key(par->id(), 0)), uchar(255));
 
     live.handleCommand(QStringList() << "release");
     QVERIFY(!live.dynamicActive());
     QCOMPARE(live.stateMessage().split('|').at(11), QString("none"));
+}
+
+void WebAccessLive_Test::groupsSelection()
+{
+    Fixture *front1 = buildLed(0);
+    Fixture *front2 = buildLed(10);
+    Fixture *back = buildLed(20);
+
+    FixtureGroup *grp = new FixtureGroup(m_doc);
+    grp->setName("Frente|A");
+    grp->setSize(QSize(2, 1));
+    m_doc->addFixtureGroup(grp);
+    grp->assignFixture(front1->id());
+    grp->assignFixture(front2->id());
+
+    WebAccessLive live(m_doc);
+    QStringList g = live.handleCommand(QStringList() << "groups").split('|');
+    QCOMPARE(g.count(), 2 + 3);
+    QCOMPARE(g.at(3), QString("Frente/A"));
+    QCOMPARE(g.at(4), QString("%1,%2").arg(front1->id()).arg(front2->id()));
+
+    // red on the front group only
+    QString state = live.handleCommand(QStringList() << "select" << g.at(4));
+    QCOMPARE(state.split('|').at(12), g.at(4));
+    live.handleCommand(QStringList() << "color" << "ff0000");
+
+    // then blue on the back one: the front stays red
+    live.handleCommand(QStringList() << "select" << QString::number(back->id()));
+    live.handleCommand(QStringList() << "color" << "0000ff");
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(front1->id(), 1)), uchar(255));   // front red
+    QCOMPARE(v.value(Key(front1->id(), 3)), uchar(0));
+    QCOMPARE(v.value(Key(back->id(), 1)), uchar(0));       // back blue
+    QCOMPARE(v.value(Key(back->id(), 3)), uchar(255));
+
+    // colour off on the back only
+    live.handleCommand(QStringList() << "color" << "off");
+    v = live.computeValues();
+    QVERIFY(!v.contains(Key(back->id(), 3)));
+    QCOMPARE(v.value(Key(front2->id(), 1)), uchar(255));
+    QCOMPARE(live.stateMessage().split('|').at(8), QString("off"));   // selection = back
+    live.handleCommand(QStringList() << "select" << g.at(4));
+    QCOMPARE(live.stateMessage().split('|').at(8), QString("ff0000"));
+    live.handleCommand(QStringList() << "select" << "all");
+    QCOMPARE(live.stateMessage().split('|').at(8), QString("ff0000"));
+    live.handleCommand(QStringList() << "select" << QString("%1,%2").arg(front1->id()).arg(back->id()));
+    QCOMPARE(live.stateMessage().split('|').at(8), QString("mix"));
+    live.handleCommand(QStringList() << "select" << QString::number(back->id()));
+
+    // strobe only on the back, dimmer chase only on the front
+    live.handleCommand(QStringList() << "strobe" << "1" << "255");
+    live.handleCommand(QStringList() << "select" << g.at(4));
+    live.handleCommand(QStringList() << "dimfx" << "chase" << "0" << "0");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(back->id(), 5)), uchar(250));
+    QVERIFY(!v.contains(Key(front1->id(), 5)));
+    QMap<Key, uchar> d = live.dynamicValues(0);
+    QVERIFY(d.contains(Key(front1->id(), 0)));
+    QVERIFY(!d.contains(Key(back->id(), 0)));
+
+    // all + bogus ids
+    state = live.handleCommand(QStringList() << "select" << "all");
+    QCOMPARE(state.split('|').at(12), QString("all"));
+    live.handleCommand(QStringList() << "select" << "9999,abc");
+    QVERIFY(live.selection().isEmpty());
+
+    live.handleCommand(QStringList() << "release");
+    QVERIFY(live.computeValues().isEmpty());
+}
+
+void WebAccessLive_Test::storeScene()
+{
+    Fixture *led = buildLed(0);
+    Fixture *mh = buildMover(m_doc, 10);
+    WebAccessLive live(m_doc);
+
+    QCOMPARE(live.handleCommand(QStringList() << "store" << "Nada"), QString("LIVE|stored|0|0"));
+
+    live.handleCommand(QStringList() << "color" << "00ff00");
+    live.handleCommand(QStringList() << "pos" << "centro");
+    QStringList r = live.handleCommand(QStringList() << "store" << "Verde|centro").split('|');
+    QCOMPARE(r.at(1), QString("stored"));
+    Scene *scene = qobject_cast<Scene*>(m_doc->function(r.at(2).toUInt()));
+    QVERIFY(scene != nullptr);
+    QCOMPARE(scene->name(), QString("Verde|centro"));
+    QCOMPARE(scene->value(led->id(), 2), uchar(255));    // green
+    QCOMPARE(scene->value(led->id(), 1), uchar(0));
+    QCOMPARE(scene->value(mh->id(), 0), uchar(0x80));    // pan centre
+    QCOMPARE(r.at(3).toInt(), scene->values().count());
+
+    // a running movement is frozen into the scene
+    live.handleCommand(QStringList() << "move" << "circle" << "255" << "255" << "0");
+    r = live.handleCommand(QStringList() << "store").split('|');
+    Scene *frozen = qobject_cast<Scene*>(m_doc->function(r.at(2).toUInt()));
+    QVERIFY(frozen != nullptr);
+    QVERIFY(frozen->name().startsWith("Live "));
+    QVERIFY(frozen->values().count() >= scene->values().count());
 }
 
 QTEST_MAIN(WebAccessLive_Test)

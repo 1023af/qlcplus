@@ -121,7 +121,8 @@ public:
 
     bool strobe() const { return m_strobe; }
     bool blinder() const { return m_blinder; }
-    bool colorActive() const { return m_colorOn; }
+    bool colorActive() const { return !m_colors.isEmpty(); }
+    QSet<quint32> selection() const { return m_selection; }
 
     /** A movement or dimmer effect needs per-tick output */
     bool dynamicActive() const;
@@ -137,6 +138,8 @@ private:
     void rebuild();
 
     QString functionsMessage() const;
+    QString groupsMessage() const;
+    QString colorState() const;
     QString fixturesMessage() const;
     QString fixtureChannelsMessage(quint32 fxi) const;
     QString chaserStep(quint32 fid, bool forward);
@@ -147,9 +150,17 @@ private:
     bool m_strobe;
     uchar m_strobeSpeed;
     bool m_blinder;
-    bool m_colorOn;
-    QColor m_color;
+    /** Live colour per fixture: pressing a colour sets it on the current
+     *  selection only, so groups can show different colours */
+    QMap<quint32, QColor> m_colors;
     QSet<quint32> m_highlight;
+
+    /** Fixtures the next effect goes to (empty = all). Each effect keeps
+     *  the selection it was started with, so different groups can run
+     *  different colours / movements at the same time */
+    QSet<quint32> m_selection;
+    QSet<quint32> m_strobeTargets, m_blinderTargets;
+    QSet<quint32> m_posTargets, m_moveTargets, m_dimTargets;
 
     QString m_position;          //! empty = pan/tilt left to the show
     QPointF m_positionPoint;
@@ -180,7 +191,11 @@ private:
         QPointF center = QPointF(0.5, 0.5);
         int dimFx = DimFxNone;
         double beatsPerSecond = 2.0;
-        QColor color;            //! invalid = full white for dimmer-less fixtures
+        QMap<quint32, QColor> colors;   //! missing = full white for dimmer-less fixtures
+        QSet<quint32> moveTargets;   //! empty = all
+        QSet<quint32> dimTargets;    //! empty = all
+        QSet<quint32> dimBlocked;    //! under strobe/blinder: no dimmer effect
+        bool dimBlockAll = false;
     } m_dyn;
     bool m_dynamic;              //! a movement or dimmer effect is running
     QElapsedTimer m_dynamicClock;

@@ -52,6 +52,8 @@ private slots:
     void movementCommand();
     void dimFxLevels();
     void dimFxCommandAndPriority();
+    void groupsSelection();
+    void storeScene();
 
 private:
     Fixture *buildLed(quint32 address);
