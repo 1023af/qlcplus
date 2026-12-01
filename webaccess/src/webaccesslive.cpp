@@ -19,6 +19,7 @@
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <cmath>
 #include <climits>
 #include <QtMath>
@@ -32,6 +33,7 @@
 #include "qlcchannel.h"
 #include "fadechannel.h"
 #include "universe.h"
+#include "outputpatch.h"
 #include "fixturegroup.h"
 #include "fixture.h"
 #include "chaser.h"
@@ -929,6 +931,100 @@ QString WebAccessLive::groupsMessage() const
     return msg;
 }
 
+QString WebAccessLive::diagnosticsMessage() const
+{
+    // what the operator needs to know when "a light does not come on"
+    InputOutputMap *io = m_doc->inputOutputMap();
+    QJsonArray universes, problems, fixtures;
+    auto problem = [&problems](const QString &level, const QString &text)
+    {
+        problems.append(QJsonObject{ { "level", level }, { "text", text } });
+    };
+
+    QMap<quint32, QList<const Fixture*> > byUniverse;
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        byUniverse[fxi->universe()].append(fxi);
+        fixtures.append(QJsonObject{
+            { "id", int(fxi->id()) }, { "name", fxi->name() },
+            { "universe", int(fxi->universe()) + 1 },
+            { "start", int(fxi->address()) + 1 },
+            { "end", int(fxi->address() + fxi->channels()) } });
+
+        if (fxi->address() + fxi->channels() > 512)
+            problem("error", QString("%1 passa o fim do universo %2 (vai até ao canal %3 de 512).")
+                    .arg(fxi->name()).arg(fxi->universe() + 1).arg(fxi->address() + fxi->channels()));
+    }
+
+    const QStringList names = io->universeNames();
+    for (quint32 u = 0; u < io->universesCount(); u++)
+    {
+        QJsonArray outputs;
+        for (int i = 0; i < io->outputPatchesCount(u); i++)
+        {
+            OutputPatch *op = io->outputPatch(u, i);
+            if (op != nullptr && op->pluginName() != "None" && !op->outputName().isEmpty())
+                outputs.append(QJsonObject{ { "plugin", op->pluginName() }, { "output", op->outputName() } });
+        }
+        const int count = byUniverse.value(u).count();
+        universes.append(QJsonObject{
+            { "index", int(u) + 1 }, { "name", u < quint32(names.count()) ? names.at(u) : QString() },
+            { "outputs", outputs }, { "fixtures", count } });
+
+        if (count > 0 && outputs.isEmpty())
+            problem("error", QString("O universo %1 tem %2 luz(es) mas nenhuma saída configurada: "
+                                     "liga-o ao cabo/interface em Entradas/Saídas.").arg(u + 1).arg(count));
+    }
+
+    // overlapping addresses in the same universe
+    for (auto it = byUniverse.cbegin(); it != byUniverse.cend(); ++it)
+    {
+        QList<const Fixture*> list = it.value();
+        std::sort(list.begin(), list.end(), [](const Fixture *a, const Fixture *b) { return a->address() < b->address(); });
+        for (int i = 0; i + 1 < list.count(); i++)
+        {
+            for (int j = i + 1; j < list.count(); j++)
+            {
+                const Fixture *a = list[i], *b = list[j];
+                if (b->address() >= a->address() + a->channels())
+                    break;
+                problem("warning", QString("Endereços sobrepostos no universo %1: %2 (%3-%4) e %5 (%6-%7).")
+                        .arg(it.key() + 1)
+                        .arg(a->name()).arg(a->address() + 1).arg(a->address() + a->channels())
+                        .arg(b->name()).arg(b->address() + 1).arg(b->address() + b->channels()));
+            }
+        }
+    }
+
+    if (io->blackout())
+        problem("warning", "O BLACKOUT está ligado: nada sai para as luzes.");
+    if (io->grandMasterValue() < 255)
+        problem("info", QString("O Grand Master está a %1%.").arg(qRound(io->grandMasterValue() / 2.55)));
+    if (m_doc->fixtures().isEmpty())
+        problem("info", "O projeto ainda não tem luzes (fixtures).");
+
+    QJsonObject root{ { "universes", universes }, { "problems", problems }, { "fixtures", fixtures } };
+    return "LIVE|diag|" + QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+QString WebAccessLive::dmxMessage(quint32 universe) const
+{
+    // the 512 values actually sent to the interface, as hex
+    InputOutputMap *io = m_doc->inputOutputMap();
+    if (universe >= io->universesCount())
+        return QString();
+
+    QByteArray values;
+    QList<Universe*> universes = io->claimUniverses();
+    if (int(universe) < universes.count() && universes[universe]->postGMValues() != nullptr)
+        values = *universes[universe]->postGMValues();
+    io->releaseUniverses(false);
+
+    values = values.left(512);
+    values.append(QByteArray(512 - values.size(), 0));
+    return QString("LIVE|dmx|%1|%2").arg(universe).arg(QString::fromLatin1(values.toHex()));
+}
+
 QString WebAccessLive::fixturesMessage() const
 {
     QString msg = "LIVE|fixtures";
@@ -1063,6 +1159,10 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     }
     else if (cmd == "groups")
         return groupsMessage();
+    else if (cmd == "diag")
+        return diagnosticsMessage();
+    else if (cmd == "dmx")
+        return dmxMessage(arg(1).toUInt());
     else if (cmd == "store")
     {
         // store|<name>: the current static look becomes a new Scene.

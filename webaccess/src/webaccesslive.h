@@ -141,6 +141,8 @@ private:
 
     QString functionsMessage() const;
     QString groupsMessage() const;
+    QString diagnosticsMessage() const;
+    QString dmxMessage(quint32 universe) const;
     QString colorState() const;
 
     /*********************************************************************

@@ -83,6 +83,15 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; background: #1d3b2a; color: var(--on); font-weight: 700; margin: 0 4px 2px 0; cursor: pointer; }
 .pill.zone { background: #10263a; color: var(--accent); }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--accent); padding: 12px; z-index: 20; display: none; box-shadow: 0 -8px 30px #000a; }
+.dmxgrid { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; font: 10px/1 system-ui, sans-serif; }
+.dmxgrid div { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 3px;
+  background: #151920; color: var(--dim); overflow: hidden; }
+.dmxgrid div.used { outline: 1px solid #2a3442; }
+.prob { padding: 8px 10px; border-radius: 8px; margin-bottom: 6px; font-size: 14px; }
+.prob.error { background: #3a1418; color: #ffb3bb; }
+.prob.warning { background: #33270c; color: #ffd98a; }
+.prob.info { background: #10263a; color: #a9d6ff; }
+.prob.ok { background: #0f3a24; color: #a8f0c6; }
 .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 .empty { color: var(--dim); padding: 20px; text-align: center; }
 </style>
@@ -96,6 +105,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     <button class="tab" data-tab="stage">Palco</button>
     <button class="tab" data-tab="script">Guião</button>
     <button class="tab" data-tab="test">Testes</button>
+    <button class="tab" data-tab="tools">Ferramentas</button>
   </div>
   <div class="spacer"></div>
   <button class="btn red" id="hdrBlackout" style="padding:8px 14px;min-width:0">BLACKOUT</button>
@@ -337,6 +347,41 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   </div>
 </div>
 
+<!-- ============================== TOOLS ============================ -->
+<section id="tab-tools">
+  <div class="row">
+    <div class="card" style="flex:1;min-width:300px">
+      <h2>Diagnóstico — "esta luz não acende"</h2>
+      <button class="btn" id="diagRun" style="width:100%;margin-bottom:10px">VERIFICAR AGORA</button>
+      <div id="diagProblems"></div>
+      <table style="margin-top:8px"><thead><tr><th>Univ.</th><th>Saída (cabo / interface)</th><th>Luzes</th></tr></thead>
+        <tbody id="diagUniverses"></tbody></table>
+    </div>
+    <div class="card" style="flex:1;min-width:300px">
+      <h2>Percorrer luzes — qual é qual?</h2>
+      <div style="font-size:26px;font-weight:800;min-height:34px" id="walkName">—</div>
+      <div class="hint" id="walkAddr">Acende uma luz de cada vez a branco.</div>
+      <div class="row" style="margin:10px 0 0">
+        <button class="btn" id="walkPrev">◀</button>
+        <button class="btn" id="walkStart" style="flex:1">COMEÇAR</button>
+        <button class="btn" id="walkNext">▶</button>
+      </div>
+      <div class="fader"><label><span>Tempo em cada luz</span><span id="walkSecVal">3 s</span></label>
+        <input type="range" id="walkSec" min="0" max="10" value="3"></div>
+      <div class="hint">0 s = só avança com ◀ ▶.</div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="row" style="margin:0 0 8px;align-items:center">
+      <h2 style="margin:0;flex:1">Monitor DMX — o que está a sair</h2>
+      <select id="dmxUni" style="width:auto"></select>
+      <button class="btn" id="dmxRun">LIGAR</button>
+    </div>
+    <div class="dmxgrid" id="dmxGrid"></div>
+    <div class="hint" id="dmxInfo">Toca num canal para ver a que luz pertence.</div>
+  </div>
+</section>
+
 <!-- ============================== TEST ============================= -->
 <section id="tab-test">
   <div class="row">
@@ -446,6 +491,10 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); }
       } else if (p[1] === "stageerror" || p[1] === "scripterror") {
         setStatus("erro a gravar " + (p[1] === "stageerror" ? "o palco" : "o guião"), "bad");
+      } else if (p[1] === "diag") {
+        try { renderDiag(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
+      } else if (p[1] === "dmx") {
+        renderDmx(+p[2], p[3] || "");
       } else if (p[1] === "cueinfo") {
         if (p[2] === cueList()) renderBlind(p);
       } else if (p[1] === "cuelist") {
@@ -532,6 +581,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
     document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + t.dataset.tab));
     if (t.dataset.tab === "test") live("fixtures");
+    if (t.dataset.tab === "tools") live("diag");
   }));
 
   /* ------------------------------ DJ ------------------------------ */
@@ -1083,6 +1133,90 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   $("scSmaller").addEventListener("click", () => { scriptFont = Math.max(13, scriptFont - 2); renderScript(); });
   $("scBigger").addEventListener("click", () => { scriptFont = Math.min(34, scriptFont + 2); renderScript(); });
   $("scFollow").addEventListener("click", () => { scriptFollow = !scriptFollow; $("scFollow").classList.toggle("on", scriptFollow); renderScript(); });
+
+  /* ----------------------------- Tools ----------------------------- */
+  let diag = { universes: [], problems: [], fixtures: [] };
+  let dmxRunning = false, walkIndex = -1, walkTimer = null;
+  $("diagRun").addEventListener("click", () => live("diag"));
+  function renderDiag(d) {
+    diag = d;
+    const box = $("diagProblems"); box.innerHTML = "";
+    const probs = d.problems || [];
+    if (!probs.length) { const ok = document.createElement("div"); ok.className = "prob ok"; ok.textContent = "✔ Nenhum problema encontrado."; box.appendChild(ok); }
+    for (const pr of probs) { const e = document.createElement("div"); e.className = "prob " + pr.level; e.textContent = pr.text; box.appendChild(e); }
+    const tb = $("diagUniverses"); tb.innerHTML = "";
+    const sel = $("dmxUni"); const prev = sel.value; sel.innerHTML = "";
+    for (const u of d.universes || []) {
+      const tr = document.createElement("tr");
+      const outs = (u.outputs || []).map((o) => o.output + " (" + o.plugin + ")").join(", ") || "— nenhuma —";
+      for (const t of [u.index + (u.name ? " · " + u.name : ""), outs, u.fixtures]) { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); }
+      if (!(u.outputs || []).length && u.fixtures) tr.style.color = "var(--red)";
+      tb.appendChild(tr);
+      const o = document.createElement("option"); o.value = u.index - 1; o.textContent = "Universo " + u.index; sel.appendChild(o);
+    }
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    buildDmxGrid();
+  }
+  function fixtureAt(uni, ch) {
+    return (diag.fixtures || []).find((f) => f.universe === uni + 1 && ch >= f.start && ch <= f.end);
+  }
+  function buildDmxGrid() {
+    const g = $("dmxGrid"); g.innerHTML = ""; const uni = +$("dmxUni").value || 0;
+    for (let c = 1; c <= 512; c++) {
+      const cell = document.createElement("div"); cell.textContent = "";
+      const f = fixtureAt(uni, c); if (f) cell.className = "used";
+      cell.title = "Canal " + c + (f ? " — " + f.name : "");
+      cell.onclick = () => { $("dmxInfo").textContent = "Canal " + c + ": " + (cell.dataset.v || 0) + (f ? " — " + f.name + " (canal " + (c - f.start + 1) + " da luz)" : " — sem luz"); };
+      g.appendChild(cell);
+    }
+  }
+  function renderDmx(uni, hex) {
+    if (uni !== (+$("dmxUni").value || 0)) return;
+    const cells = $("dmxGrid").children;
+    if (cells.length !== 512) buildDmxGrid();
+    for (let i = 0; i < 512 && i * 2 + 1 < hex.length; i++) {
+      const v = parseInt(hex.substr(i * 2, 2), 16); const cell = cells[i];
+      if (cell.dataset.v === String(v)) continue;
+      cell.dataset.v = v; cell.textContent = v ? v : "";
+      cell.style.background = v ? "rgba(62,166,255," + (0.15 + 0.85 * v / 255).toFixed(2) + ")" : "";
+      cell.style.color = v > 140 ? "#001" : "";
+    }
+  }
+  $("dmxUni").addEventListener("change", buildDmxGrid);
+  $("dmxRun").addEventListener("click", () => {
+    dmxRunning = !dmxRunning; $("dmxRun").classList.toggle("on", dmxRunning); $("dmxRun").textContent = dmxRunning ? "PARAR" : "LIGAR";
+    if (dmxRunning && !$("dmxGrid").children.length) live("diag");
+  });
+  setInterval(() => { if (dmxRunning && $("tab-tools").classList.contains("active")) live("dmx", +$("dmxUni").value || 0); }, 300);
+
+  function walkShow(i) {
+    if (!fixtures.length) { $("walkName").textContent = "Sem luzes no projeto"; return; }
+    if (walkIndex >= 0 && fixtures[walkIndex]) live("highlight", fixtures[walkIndex].id, 0);
+    walkIndex = (i + fixtures.length) % fixtures.length;
+    const f = fixtures[walkIndex];
+    live("highlight", f.id, 1);
+    $("walkName").textContent = (walkIndex + 1) + "/" + fixtures.length + " · " + f.name;
+    $("walkAddr").textContent = "Universo " + f.uni + ", endereço " + f.addr;
+  }
+  function walkStop() {
+    clearInterval(walkTimer); walkTimer = null;
+    if (walkIndex >= 0 && fixtures[walkIndex]) live("highlight", fixtures[walkIndex].id, 0);
+    walkIndex = -1; $("walkStart").textContent = "COMEÇAR"; $("walkStart").classList.remove("on");
+    $("walkName").textContent = "—"; $("walkAddr").textContent = "Acende uma luz de cada vez a branco.";
+  }
+  function walkRestartTimer() {
+    clearInterval(walkTimer); walkTimer = null;
+    const secs = +$("walkSec").value;
+    if (secs > 0 && walkIndex >= 0) walkTimer = setInterval(() => walkShow(walkIndex + 1), secs * 1000);
+  }
+  $("walkStart").addEventListener("click", () => {
+    if (walkIndex >= 0) { walkStop(); return; }
+    $("walkStart").textContent = "PARAR"; $("walkStart").classList.add("on");
+    walkShow(0); walkRestartTimer();
+  });
+  $("walkNext").addEventListener("click", () => { if (walkIndex < 0) { $("walkStart").click(); return; } walkShow(walkIndex + 1); walkRestartTimer(); });
+  $("walkPrev").addEventListener("click", () => { if (walkIndex < 0) { $("walkStart").click(); return; } walkShow(walkIndex - 1); walkRestartTimer(); });
+  $("walkSec").addEventListener("input", () => { $("walkSecVal").textContent = $("walkSec").value + " s"; walkRestartTimer(); });
 
   renderSelection();
   connect();

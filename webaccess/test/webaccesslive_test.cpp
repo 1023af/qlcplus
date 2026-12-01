@@ -16,6 +16,9 @@
 */
 
 #include <QtTest>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 
 #include "webaccesslive_test.h"
 #include "webaccesslive.h"
@@ -860,6 +863,36 @@ void WebAccessLive_Test::stageAndScript()
     live.handleCommand({"scriptset", "{}"});
     QVERIFY(m_doc->extraData("live.script").isEmpty());
     QVERIFY(!m_doc->extraData("live.stage").isEmpty());
+}
+
+void WebAccessLive_Test::diagnosticsAndMonitor()
+{
+    Fixture *a = buildLed(0);        // channels 1-6
+    Fixture *b = buildLed(3);        // 4-9: overlaps A -> refused by Doc
+    Fixture *c = buildLed(500);      // 501-506: fine
+    Q_UNUSED(a) Q_UNUSED(b) Q_UNUSED(c)
+    m_doc->inputOutputMap()->setBlackout(true);
+
+    WebAccessLive live(m_doc);
+    QString msg = live.handleCommand({"diag"});
+    QVERIFY(msg.startsWith("LIVE|diag|"));
+    QJsonObject root = QJsonDocument::fromJson(msg.mid(10).toUtf8()).object();
+    QCOMPARE(root.value("fixtures").toArray().count(), 2);
+    QVERIFY(root.value("universes").toArray().count() >= 1);
+    QCOMPARE(root.value("universes").toArray().at(0).toObject().value("fixtures").toInt(), 2);
+
+    QString all;
+    for (const QJsonValue &p : root.value("problems").toArray())
+        all += p.toObject().value("text").toString() + "\n";
+    QVERIFY2(all.contains("nenhuma saída"), qPrintable(all));      // no output patched in tests
+    QVERIFY2(all.contains("BLACKOUT"), qPrintable(all));
+    QVERIFY2(!all.contains("sobrepostos"), qPrintable(all));        // Doc already refuses overlaps
+
+    // DMX monitor: 512 values as hex
+    QStringList d = live.handleCommand({"dmx", "0"}).split('|');
+    QCOMPARE(d.at(1), QString("dmx"));
+    QCOMPARE(d.at(3).size(), 1024);
+    QVERIFY(live.handleCommand({"dmx", "999"}).isEmpty());
 }
 
 QTEST_MAIN(WebAccessLive_Test)
