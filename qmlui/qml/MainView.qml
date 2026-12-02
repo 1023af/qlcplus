@@ -362,6 +362,17 @@ Rectangle
                 checkable: false
                 onPressed: sceneAssistantPopup.open()
             }
+            MenuBarEntry
+            {
+                id: scriptLightsEntry
+                Layout.alignment: Qt.AlignTop
+                faSource: FontAwesome.fa_masks_theater
+                faColor: "#ffc060"
+                entryText: "Guião"
+                autoExclusive: false
+                checkable: false
+                onPressed: scriptLightsPopup.open()
+            }
             Rectangle
             {
                 // acts like an horizontal spacer
@@ -676,9 +687,11 @@ Rectangle
 
     PopupMusicReactive { id: musicReactivePopup }
     PopupSceneAssistant { id: sceneAssistantPopup }
+    PopupScriptLights { id: scriptLightsPopup }
 
     function openMusicReactive() { musicReactivePopup.open() }
     function openSceneAssistant() { sceneAssistantPopup.open() }
+    function openScriptLights() { scriptLightsPopup.open() }
 
     /* The Live console (DJ, Theatre, Stage, Script, Tests, Tools) is a web page
        served by QLC+: start the web server if needed and open it */

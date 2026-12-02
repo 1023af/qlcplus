@@ -22,6 +22,8 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QVariant>
 #include <QTimer>
 
@@ -29,6 +31,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class ScriptDesignJob;
 class Doc;
 
 /**
@@ -66,6 +69,13 @@ class LiveTools final : public QObject
     Q_PROPERTY(QString assistantNotes READ assistantNotes NOTIFY proposalChanged)
     Q_PROPERTY(QVariantList proposal READ proposal NOTIFY proposalChanged)
     Q_PROPERTY(bool canCreate READ canCreate NOTIFY proposalChanged)
+
+    /* Script to lights (Guião -> Luzes) */
+    Q_PROPERTY(QVariantList designScenes READ designScenes NOTIFY designChanged)
+    Q_PROPERTY(QString designStatus READ designStatus NOTIFY designChanged)
+    Q_PROPERTY(bool designBusy READ designBusy NOTIFY designChanged)
+    Q_PROPERTY(QString designTitle READ designTitle WRITE setDesignTitle NOTIFY designChanged)
+    Q_PROPERTY(bool scriptAvailable READ scriptAvailable NOTIFY designChanged)
 
 public:
     explicit LiveTools(Doc *doc, QObject *parent = nullptr);
@@ -135,6 +145,28 @@ public:
     Q_INVOKABLE void generate(const QString &text);
     Q_INVOKABLE void createProposal();
 
+    /*********************************************************************
+     * Script to lights (shares the script and the scenes with the Live page)
+     *********************************************************************/
+    QVariantList designScenes() const;
+    QString designStatus() const { return m_designStatus; }
+    bool designBusy() const;
+    QString designTitle() const;
+    void setDesignTitle(const QString &title);
+    bool scriptAvailable() const;
+
+    /** Scenes from @a text (a prompt or a script; empty = the script of the
+     *  Live page), with the local rules or with Claude */
+    Q_INVOKABLE void designFromText(const QString &text, bool ai);
+    /** key: effect (index), level (0-100), fade (seconds), title */
+    Q_INVOKABLE void setDesignValue(int index, const QString &key, const QVariant &value);
+    Q_INVOKABLE void removeDesignScene(int index);
+    Q_INVOKABLE void clearDesign();
+    /** The scenes as QLC+ functions + a cue list in the folder Guião/<title> */
+    Q_INVOKABLE void createDesignFunctions();
+    Q_INVOKABLE QVariantList designEffects() const;
+    Q_INVOKABLE void reloadDesign();
+
 signals:
     void runningChanged();
     void musicStatusChanged();
@@ -146,16 +178,20 @@ signals:
     void rulesChanged();
     void assistantChanged();
     void proposalChanged();
+    void designChanged();
 
 private slots:
     void slotDocReloaded();
     void slotReplyFinished();
     void slotMusicError(const QString &message);
+    void slotDesignFinished();
 
 private:
     void setMusicStatus(const QString &status);
     void applySettings();
     void showPlan(const ScenePlan &plan);
+    QJsonObject savedScript() const;
+    void saveDesign();
 
 private:
     Doc *m_doc;
@@ -171,6 +207,11 @@ private:
     QString m_notes;
     QNetworkAccessManager *m_network;
     QPointer<QNetworkReply> m_reply;
+
+    QJsonArray m_design;
+    QString m_designTitle;
+    QString m_designStatus;
+    ScriptDesignJob *m_designJob = nullptr;
 };
 
 #endif // LIVETOOLS_H

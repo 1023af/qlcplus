@@ -54,6 +54,8 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 
 **🎛️ CRIAR NO QLC+** (comando `designcreate`, `WebAccessLive::createDesignFunctions`): as cenas do Guião → Luzes passam a funções a sério do projeto, na pasta `Guião/<peça>`: uma Scene por look parado (cor alternada entre pars, macros a 0), Scene com o canal de strobe para strobe em pars que o têm, e uma Sequence em loop "(efeito)" + Scene "(base)" para os outros efeitos (suaves: 12-16 passos com crossfade; secos: amostrados a 40 ms com frames iguais juntos). Por cima, um Chaser "🎬 <peça>" em modo cue list (SingleShot, fade por passo, hold infinito, nota no formato do Teatro). Correr de novo substitui a pasta. Editável no QLC+, usável na Virtual Console; testado a tocar sozinho pelo QLC+.
 
+**Guião → Luzes dentro do QLC+ 5** (menu de cima "Guião" e Actions → "Guião → Luzes"; `qml/popup/PopupScriptLights.qml`, `LiveTools::design*`): prompt ou guião guardado (o mesmo `live.script` da página, as cenas são partilhadas), ✨ Criar cenas (regras) ou 🤖 Com IA (chave do Assistant), lista editável por cena (2 cores clicáveis com a paleta do QLC+, efeito, nível %, fade s, título, tirar) e 🎛️ Criar no QLC+ (`WebAccessLive::createDesignFunctions`, agora static com `Doc*`). Testado no ecrã (Xvfb): cria as funções, o editor de cue list mostra as cenas com fade e hold infinito.
+
 **Teatro toca cues de funções**: uma cue cujo passo é uma função que não é Scene (Sequence, EFX, RGB Matrix…) arranca essa função com o fade da cue e larga os canais do motor de cues; ao sair da cue a função para. Sequences "(efeito)" não aparecem na lista de peças.
 
 **Correção**: capacidades de shutter chamadas "No strobe"/"off" já não contam como strobe.

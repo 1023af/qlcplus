@@ -735,6 +735,19 @@ Popup
 
         ContextMenuEntry
         {
+            faSource: FontAwesome.fa_masks_theater
+            faColor: "#ffc060"
+            entryText: "Guião → Luzes"
+            onEntered: submenuItem = null
+            onClicked:
+            {
+                close()
+                mainView.openScriptLights()
+            }
+        }
+
+        ContextMenuEntry
+        {
             imgSource: "qrc:/diptool.svg"
             entryText: qsTr("Address tool")
             onEntered: submenuItem = null

@@ -26,6 +26,9 @@
 #include <cmath>
 
 #include "livetools.h"
+#include "scriptlighting.h"
+#include "webaccesslive.h"
+#include <QJsonDocument>
 #include "function.h"
 #include "doc.h"
 
@@ -98,6 +101,7 @@ LiveTools::~LiveTools()
 
 void LiveTools::slotDocReloaded()
 {
+    reloadDesign();
     refreshDevices();
     emit settingsChanged();
     emit rulesChanged();
@@ -630,4 +634,206 @@ void LiveTools::createProposal()
     m_plan = ScenePlan();
     m_notes = tr("%n function(s) created in the Function Manager (not started).", "", int(created.count()));
     emit proposalChanged();
+}
+
+/*********************************************************************
+ * Script to lights
+ *********************************************************************/
+
+namespace
+{
+const QStringList &designEffectNames()
+{
+    static const QStringList names = {
+        QString::fromUtf8("Sem efeito"), QString::fromUtf8("Strobe"), QString::fromUtf8("Respirar"), QString::fromUtf8("Arco-íris"),
+        QString::fromUtf8("Vela"), QString::fromUtf8("Fogo"), QString::fromUtf8("Relâmpago"), QString::fromUtf8("Polícia"),
+        QString::fromUtf8("Saltar cores"), QString::fromUtf8("Onda de cor") };
+    return names;
+}
+}
+
+QJsonObject LiveTools::savedScript() const
+{
+    return QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+}
+
+void LiveTools::saveDesign()
+{
+    // the same place the Live page keeps it: both see the same scenes
+    QJsonObject script = savedScript();
+    script["design"] = m_design;
+    script["title"] = m_designTitle;
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    m_doc->setModified();
+}
+
+void LiveTools::reloadDesign()
+{
+    const QJsonObject script = savedScript();
+    m_design = script.value("design").toArray();
+    m_designTitle = script.value("title").toString();
+    emit designChanged();
+}
+
+QVariantList LiveTools::designScenes() const
+{
+    QVariantList list;
+    for (const QJsonValue &v : m_design)
+    {
+        const QJsonObject o = v.toObject();
+        QVariantMap m;
+        m["title"] = o.value("title").toString();
+        m["reason"] = o.value("reason").toString();
+        m["color"] = "#" + o.value("color").toString();
+        m["alt"] = "#" + o.value("alt").toString(o.value("color").toString());
+        m["level"] = qRound(o.value("level").toInt(255) / 2.55);
+        m["effect"] = o.value("effect").toInt();
+        m["fade"] = o.value("fade").toInt(2000) / 1000.0;
+        m["line"] = o.value("line").toInt(-1);
+        list << m;
+    }
+    return list;
+}
+
+bool LiveTools::designBusy() const
+{
+    return m_designJob != nullptr && m_designJob->busy();
+}
+
+QString LiveTools::designTitle() const
+{
+    return m_designTitle;
+}
+
+void LiveTools::setDesignTitle(const QString &title)
+{
+    QString t = title.simplified().left(40);
+    t.replace('/', '-').replace('|', '-');
+    if (t == m_designTitle)
+        return;
+    m_designTitle = t;
+    saveDesign();
+    emit designChanged();
+}
+
+bool LiveTools::scriptAvailable() const
+{
+    return !savedScript().value("text").toString().trimmed().isEmpty();
+}
+
+QVariantList LiveTools::designEffects() const
+{
+    QVariantList list;
+    for (int i = 0; i < designEffectNames().count(); i++)
+        list << QVariantMap{ { "mLabel", designEffectNames().at(i) }, { "mValue", i } };
+    return list;
+}
+
+void LiveTools::designFromText(const QString &text, bool ai)
+{
+    QString source = text.trimmed();
+    if (source.isEmpty())
+        source = savedScript().value("text").toString();
+    if (source.trimmed().isEmpty())
+    {
+        m_designStatus = QString::fromUtf8("Escreve um prompt, ou cola o guião na aba Guião da página Live.");
+        emit designChanged();
+        return;
+    }
+
+    if (ai)
+    {
+        if (m_designJob == nullptr)
+        {
+            m_designJob = new ScriptDesignJob(this);
+            connect(m_designJob, &ScriptDesignJob::finished, this, &LiveTools::slotDesignFinished);
+        }
+        QString error;
+        m_designStatus = m_designJob->start(source, &error) ? QString::fromUtf8("A Claude está a ler o guião…") : error;
+        emit designChanged();
+        return;
+    }
+
+    const QJsonObject result = ScriptLighting::toJson(ScriptLighting::design(source),
+                                                      ScriptLighting::isPrompt(source) ? "prompt" : "script");
+    m_design = result.value("scenes").toArray();
+    if (m_designTitle.isEmpty() && ScriptLighting::isPrompt(source))
+        m_designTitle = source.simplified().left(30);
+    m_designStatus = QString::fromUtf8("%1 cenas. Ajusta-as e carrega em \"Criar no QLC+\".").arg(m_design.count());
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::slotDesignFinished()
+{
+    const QJsonObject result = m_designJob->result();
+    if (result.contains("error"))
+        m_designStatus = result.value("error").toString();
+    else
+    {
+        m_design = result.value("scenes").toArray();
+        m_designStatus = QString::fromUtf8("Claude: %1 cenas. Ajusta-as e carrega em \"Criar no QLC+\".").arg(m_design.count());
+        saveDesign();
+    }
+    emit designChanged();
+}
+
+void LiveTools::setDesignValue(int index, const QString &key, const QVariant &value)
+{
+    if (index < 0 || index >= m_design.count())
+        return;
+    QJsonObject o = m_design.at(index).toObject();
+    if (key == "effect")
+        o["effect"] = qBound(0, value.toInt(), int(designEffectNames().count()) - 1);
+    else if (key == "level")
+        o["level"] = qBound(0, qRound(value.toDouble() * 2.55), 255);
+    else if (key == "fade")
+        o["fade"] = qBound(0, qRound(value.toDouble() * 1000.0), 60000);
+    else if (key == "title")
+        o["title"] = value.toString().simplified().left(40);
+    else if (key == "color" || key == "alt")
+    {
+        const QColor c(value.toString());
+        if (!c.isValid())
+            return;
+        o[key] = c.name().mid(1);
+    }
+    else
+        return;
+    m_design[index] = o;
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::removeDesignScene(int index)
+{
+    if (index < 0 || index >= m_design.count())
+        return;
+    m_design.removeAt(index);
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::clearDesign()
+{
+    m_design = QJsonArray();
+    m_designStatus.clear();
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::createDesignFunctions()
+{
+    if (m_designTitle.isEmpty())
+        m_designTitle = QString::fromUtf8("Peça");
+    int created = 0;
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, m_design, m_designTitle, &created);
+    if (id == Function::invalidId())
+        m_designStatus = QString::fromUtf8("Nada criado: não há cenas ou não há luzes no projeto.");
+    else
+        m_designStatus = QString::fromUtf8("Criadas %1 funções na pasta \"Guião/%2\" e a cue list \"🎬 %2\". "
+                                             "Edita-as nas Funções, põe a cue list na Virtual Console, ou GO na página Live.")
+                             .arg(created).arg(m_designTitle);
+    saveDesign();
+    emit designChanged();
 }

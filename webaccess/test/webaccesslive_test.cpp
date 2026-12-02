@@ -1723,7 +1723,7 @@ void WebAccessLive_Test::designToQlcFunctions()
 
     WebAccessLive live(m_doc);
     int created = 0;
-    const quint32 id = live.createDesignFunctions(scenes, "A Peça", &created);
+    const quint32 id = live.createDesignFunctions(m_doc, scenes, "A Peça", &created);
     QVERIFY(id != Function::invalidId());
     Chaser *cues = qobject_cast<Chaser *>(m_doc->function(id));
     QVERIFY(cues != nullptr);
@@ -1777,7 +1777,7 @@ void WebAccessLive_Test::designToQlcFunctions()
 
     // a second run replaces the first one
     const int before = int(m_doc->functions().count());
-    const quint32 id2 = live.createDesignFunctions(scenes, "A Peça", &created);
+    const quint32 id2 = live.createDesignFunctions(m_doc, scenes, "A Peça", &created);
     QVERIFY(id2 != Function::invalidId());
     QCOMPARE(int(m_doc->functions().count()), before);
     int named = 0;
@@ -1790,9 +1790,10 @@ void WebAccessLive_Test::designToQlcFunctions()
     // titles that already carry their number keep it once
     const QJsonArray numbered = QJsonDocument::fromJson(QString::fromUtf8(
         R"([{"title":"3 · Clímax","color":"ff0000","alt":"ff0000","level":255,"effect":0,"speed":128,"fade":0}])").toUtf8()).array();
-    const quint32 nid = live.createDesignFunctions(numbered, "Num");
+    const quint32 nid = live.createDesignFunctions(m_doc, numbered, "Num");
     QCOMPARE(m_doc->function(qobject_cast<Chaser *>(m_doc->function(nid))->stepAt(0)->fid)->name(),
              QString::fromUtf8("3 · Clímax"));
+    QVERIFY(qobject_cast<Chaser *>(m_doc->function(nid))->stepAt(0)->note.startsWith(QString::fromUtf8("1|Clímax|")));
 
     // the page command reads the scenes saved with the script
     m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(QJsonObject{

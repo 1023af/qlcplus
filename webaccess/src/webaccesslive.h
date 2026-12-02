@@ -67,7 +67,8 @@ public:
      *  a Scene per still look, a looping Sequence per effect and a cue list
      *  Chaser (manual GO, one step per scene). An earlier run with the same
      *  title is replaced. Returns the cue list id, invalid if nothing made */
-    quint32 createDesignFunctions(const QJsonArray &scenes, const QString &title, int *created = nullptr);
+    static quint32 createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title,
+                                         int *created = nullptr);
 
     /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held" */
     QString stateMessage() const;

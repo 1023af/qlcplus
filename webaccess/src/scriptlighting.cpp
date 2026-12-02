@@ -563,4 +563,5 @@ void ScriptDesignJob::slotFinished()
     m_result = ScriptLighting::toJson(looks, "ai");
     if (!error.isEmpty())
         m_result["error"] = error;
+    emit finished();
 }

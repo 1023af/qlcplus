@@ -102,6 +102,9 @@ public:
     static QString apiKey();
     static QString model();
 
+signals:
+    void finished();
+
 private slots:
     void slotFinished();
 

@@ -600,12 +600,12 @@ DesignValues designFrame(const QList<Fixture *> &fixtures, const QJsonObject &sc
 }
 }
 
-quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QString &title, int *created)
+quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title, int *created)
 {
     if (created)
         *created = 0;
 
-    QList<Fixture *> fixtures = m_doc->fixtures();
+    QList<Fixture *> fixtures = doc->fixtures();
     std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
     if (fixtures.isEmpty() || scenes.isEmpty())
         return Function::invalidId();
@@ -618,17 +618,17 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
 
     // a new run replaces the functions of the previous one
     QList<quint32> old;
-    for (const Function *f : m_doc->functions())
+    for (const Function *f : doc->functions())
         if (f->path(true) == folder)
             old << f->id();
     for (quint32 id : std::as_const(old))
-        m_doc->deleteFunction(id);
+        doc->deleteFunction(id);
 
     int count = 0;
-    auto add = [this, &folder, &count](Function *f, const QString &fname) -> bool
+    auto add = [doc, &folder, &count](Function *f, const QString &fname) -> bool
     {
         f->setName(fname);
-        if (!m_doc->addFunction(f))
+        if (!doc->addFunction(f))
         {
             delete f;
             return false;
@@ -645,7 +645,7 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
             scene->setValue(it.key().first, it.key().second, it.value());
     };
 
-    Chaser *cues = new Chaser(m_doc);
+    Chaser *cues = new Chaser(doc);
     cues->setRunOrder(Function::SingleShot);
     cues->setFadeInMode(Chaser::PerStep);
     cues->setFadeOutMode(Chaser::Common);
@@ -690,7 +690,7 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
 
         if (effect == FxNone || hardwareStrobe)
         {
-            Scene *scene = new Scene(m_doc);
+            Scene *scene = new Scene(doc);
             fillScene(scene, hardwareStrobe ? strobeValues : designFrame(fixtures, sc, 0.0));
             if (add(scene, sceneName))
                 stepFunction = scene->id();
@@ -750,7 +750,7 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
             QList<QPair<quint32, quint32>> sortedKeys = keys.values();
             std::sort(sortedKeys.begin(), sortedKeys.end());
 
-            Scene *base = new Scene(m_doc);
+            Scene *base = new Scene(doc);
             DesignValues zero;
             for (const auto &key : std::as_const(sortedKeys))
                 zero[key] = 0;
@@ -758,7 +758,7 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
             if (!add(base, sceneName + QObject::tr(" (base)")))
                 continue;
 
-            Sequence *seq = new Sequence(m_doc);
+            Sequence *seq = new Sequence(doc);
             seq->setBoundSceneID(base->id());
             seq->setRunOrder(Function::Loop);
             seq->setFadeInMode(Chaser::PerStep);
@@ -789,6 +789,7 @@ quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QSt
         TheatreCueEngine::Cue info;
         info.number = QString::number(cues->stepsCount() + 1);
         info.label = sc.value("title").toString().simplified().left(40);
+        info.label.remove(QRegularExpression(QString::fromUtf8("^\\d+\\s*[·.:-]\\s*")));
         info.notes = sc.value("reason").toString().simplified().left(120);
         info.label.replace('|', '/');
         info.notes.replace('|', '/');
@@ -2048,7 +2049,7 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         // designcreate: the scenes of the Guião tab become QLC+ functions
         const QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
         int created = 0;
-        const quint32 id = createDesignFunctions(saved.value("design").toArray(), saved.value("title").toString(), &created);
+        const quint32 id = createDesignFunctions(m_doc, saved.value("design").toArray(), saved.value("title").toString(), &created);
         if (id == Function::invalidId())
             return QString("LIVE|designcreated|error|%1").arg(QObject::tr("Não há cenas para criar (ou não há luzes no projeto)"));
         return QString("LIVE|designcreated|%1|%2").arg(id).arg(created);

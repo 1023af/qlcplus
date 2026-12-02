@@ -60,6 +60,7 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Linha de comandos estilo grandMA (aba ⌨️ Comandos).
 - Executores (aba 🎚️): páginas de 10 faders com GO/FLASH, ligados a cenas, chasers, memórias ou peças.
 - Fader "Todas as luzes": acende todas as luzes de uma vez; o Dimmer geral fica como teto.
+- Guião → Luzes também dentro do QLC+ 5 (menu Guião), com cenas editáveis antes de criar.
 - 🎛️ CRIAR NO QLC+: cenas do guião viram Scenes/Sequences + cue list 🎬 editáveis no QLC+; o Teatro toca cues de funções.
 - Guião → Luzes (regras locais ou IA), PRÓXIMA CENA, memórias 🎬; 🎲 Surpresa na Caverna. Só QLC+ 5 daqui em diante.
 - Cores como no QLC+ (macros desligadas, RGB puro), dimmer da página junta-se ao QLC+ e botão DEVOLVER AO QLC.

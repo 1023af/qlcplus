@@ -85,6 +85,7 @@
     <file alias="PopupAbout.qml">qml/popup/PopupAbout.qml</file>
     <file alias="PopupMusicReactive.qml">qml/popup/PopupMusicReactive.qml</file>
     <file alias="PopupSceneAssistant.qml">qml/popup/PopupSceneAssistant.qml</file>
+    <file alias="PopupScriptLights.qml">qml/popup/PopupScriptLights.qml</file>
     <file alias="PopupAnimationPreset.qml">qml/popup/PopupAnimationPreset.qml</file>
     <file alias="PopupAudioConfiguration.qml">qml/popup/PopupAudioConfiguration.qml</file>
     <file alias="PopupChannelModifiers.qml">qml/popup/PopupChannelModifiers.qml</file>
