@@ -21,6 +21,7 @@
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QSettings>
+#include <QDebug>
 #include <algorithm>
 #include <cmath>
 
@@ -56,12 +57,8 @@ LiveTools::LiveTools(Doc *doc, QObject *parent)
     m_signalTimer->setInterval(400);
     connect(m_signalTimer, &QTimer::timeout, this, [this]()
     {
-        const bool now = receivingAudio();
-        if (now != m_lastSignal)
-        {
-            m_lastSignal = now;
-            emit signalChanged();
-        }
+        m_lastSignal = receivingAudio();
+        emit signalChanged();   // also refreshes the diagnostics line
     });
 
 #ifdef QLC_MUSIC_REACTIVE
@@ -312,6 +309,7 @@ void LiveTools::toggleListening()
 {
 #ifdef QLC_MUSIC_REACTIVE
     MusicReactive *mr = m_doc->musicReactive();
+    qDebug() << "[MusicReactive] button pressed, running" << mr->isRunning();
     if (mr->isRunning())
     {
         mr->stop();
@@ -334,6 +332,15 @@ bool LiveTools::receivingAudio() const
     return m_doc->musicReactive()->isRunning() && m_doc->musicReactive()->receivingAudio();
 #else
     return false;
+#endif
+}
+
+QString LiveTools::diagnostics() const
+{
+#ifdef QLC_MUSIC_REACTIVE
+    return m_doc->musicReactive()->diagnostics();
+#else
+    return QString();
 #endif
 }
 

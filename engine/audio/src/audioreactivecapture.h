@@ -74,6 +74,10 @@ public:
 
     int sampleRate() const { return m_sampleRate; }
     QString errorString() const { return m_error; }
+
+    /** One line about the running capture (format, packets received), for
+     *  the UI: tells "nothing arrives" apart from "silence arrives" */
+    QString diagnostics() const;
     Device currentDevice() const { return m_device; }
 
 signals:
@@ -96,6 +100,7 @@ private:
     QAudioSource *m_audioSource;
     QIODevice *m_inputDevice;
     int m_inputChannels;
+    qint64 m_inputBytes = 0;
     int m_inputSampleFormat;
 
     WasapiLoopback *m_loopback;

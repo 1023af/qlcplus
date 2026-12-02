@@ -21,6 +21,7 @@
 #include <QMediaDevices>
 #include <QAudioDevice>
 #include <QDebug>
+#include <QElapsedTimer>
 
 #include "audioreactivecapture.h"
 
@@ -77,10 +78,23 @@ public:
     {
         m_stop = true;
         if (m_thread.joinable())
+        {
+            QElapsedTimer t;
+            t.start();
             m_thread.join();
+            qDebug() << "[MusicReactive] loopback thread stopped in" << t.elapsed() << "ms";
+        }
         std::lock_guard<std::mutex> lock(m_bufferMutex);
         m_buffer.clear();
         m_deliveryPending = false;
+    }
+
+    /** Format and counters, for diagnostics() */
+    QString diagnostics() const
+    {
+        return QString("WASAPI loopback %1 · %2 Hz · pacotes %3 · entregas %4")
+                .arg(m_formatText).arg(m_sampleRate.load())
+                .arg(m_packets.load()).arg(m_delivered.load());
     }
 
     /** Output endpoints that can be captured in loopback */
@@ -182,6 +196,7 @@ private:
             batch.swap(m_buffer);
             m_deliveryPending = false;
         }
+        m_delivered++;
         if (!batch.isEmpty() && !m_stop)
             emit dataReady(batch, m_sampleRate.load());
     }
@@ -231,6 +246,9 @@ private:
         if (FAILED(hr)) { fail("Cannot start the stream", hr); goto cleanup; }
 
         m_sampleRate = int(format->nSamplesPerSec);
+        m_formatText = QString("%1 canais %2 bit (tag %3)").arg(format->nChannels)
+                           .arg(format->wBitsPerSample).arg(format->wFormatTag);
+        qDebug() << "[MusicReactive] loopback opened:" << m_formatText << m_sampleRate.load() << "Hz";
         result = 1;
 
         {
@@ -285,6 +303,7 @@ private:
                     }
 
                     capture->ReleaseBuffer(frames);
+                    m_packets++;
                     queueSamples(mono);
                     gotData = true;
                 }
@@ -322,6 +341,9 @@ private:
     std::atomic<int> m_result;   ///< 0 opening, 1 running, -1 failed
     QString m_threadError;       ///< written by the thread before m_result = -1
     std::atomic<int> m_sampleRate;
+    std::atomic<qint64> m_packets { 0 };
+    std::atomic<qint64> m_delivered { 0 };
+    QString m_formatText;             ///< written before m_result = 1
     std::mutex m_bufferMutex;
     QVector<float> m_buffer;          ///< filled by the capture thread
     bool m_deliveryPending = false;   ///< guarded by m_bufferMutex
@@ -342,6 +364,7 @@ public:
         return false;
     }
     void stop() {}
+    QString diagnostics() const { return QString(); }
     static QList<AudioReactiveCapture::Device> devices() { return {}; }
 signals:
     void dataReady(const QVector<float> &mono, int sampleRate);
@@ -494,6 +517,7 @@ bool AudioReactiveCapture::startInput(const Device &device)
 
     m_audioSource = new QAudioSource(audioDevice, format, this);
     m_audioSource->setBufferSize(m_sampleRate * m_inputChannels * format.bytesPerSample() / 20);
+    m_inputBytes = 0;
     m_inputDevice = m_audioSource->start();
     if (m_inputDevice == nullptr || m_audioSource->error() != QAudio::NoError)
     {
@@ -538,6 +562,7 @@ void AudioReactiveCapture::slotReadInput()
         return;
 
     const QByteArray data = m_inputDevice->readAll();
+    m_inputBytes += data.size();
     if (data.isEmpty())
         return;
 
@@ -579,6 +604,17 @@ void AudioReactiveCapture::slotReadInput()
     }
 
     emit samplesReady(mono, m_sampleRate);
+}
+
+QString AudioReactiveCapture::diagnostics() const
+{
+    if (m_loopback != nullptr)
+        return m_loopback->diagnostics();
+    if (m_audioSource != nullptr)
+        return QString("Entrada %1 · %2 Hz · %3 canais · formato %4 · bytes %5 · estado %6")
+                .arg(m_device.name).arg(m_sampleRate).arg(m_inputChannels)
+                .arg(int(m_inputSampleFormat)).arg(m_inputBytes).arg(int(m_audioSource->state()));
+    return QString();
 }
 
 void AudioReactiveCapture::slotLoopbackData(const QVector<float> &mono, int sampleRate)

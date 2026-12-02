@@ -153,8 +153,9 @@ MusicReactiveWindow::MusicReactiveWindow(QWidget *parent, Doc *doc)
         if (!engine->isRunning())
             return;
         const QString base = tr("Listening to: %1").arg(m_deviceCombo->currentText());
-        m_statusLabel->setText(engine->receivingAudio() ? base :
-                               base + " - " + tr("no audio arriving: play something or choose another source"));
+        m_statusLabel->setText((engine->receivingAudio() ? base :
+                                base + " - " + tr("no audio arriving: play something or choose another source"))
+                               + "\n" + tr("Diagnostic: ") + engine->diagnostics());
     });
     signalTimer->start();
 }

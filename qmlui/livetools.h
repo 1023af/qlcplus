@@ -55,6 +55,7 @@ class LiveTools final : public QObject
     Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
     Q_PROPERTY(int deviceIndex READ deviceIndex NOTIFY deviceIndexChanged)
     Q_PROPERTY(bool receivingAudio READ receivingAudio NOTIFY signalChanged)
+    Q_PROPERTY(QString diagnostics READ diagnostics NOTIFY signalChanged)
     Q_PROPERTY(QVariantList rules READ rules NOTIFY rulesChanged)
 
     /* Scene Assistant */
@@ -100,6 +101,7 @@ public:
 
     /** True when the audio source is sending samples */
     bool receivingAudio() const;
+    QString diagnostics() const;
 
     /** Fire the function of rule @a index for a moment, to check the lights
      *  without music */

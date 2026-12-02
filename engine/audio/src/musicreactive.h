@@ -70,6 +70,8 @@ public:
 
     /** Audio samples received since start(): 0 means the source sends nothing */
     qint64 samplesReceived() const { return m_samplesReceived; }
+    /** Capture format and counters, plus the samples analysed */
+    QString diagnostics() const;
     /** True when audio arrived in the last second */
     bool receivingAudio() const { return m_lastSamples >= 0 && now() - m_lastSamples < 1000; }
 

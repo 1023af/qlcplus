@@ -123,6 +123,16 @@ CustomPopupDialog
                 }
             }
 
+            RobotoText
+            {
+                Layout.fillWidth: true
+                visible: liveTools.running
+                wrapText: true
+                fontSize: UISettings.textSizeDefault * 0.75
+                labelColor: UISettings.fgMedium
+                label: qsTr("Diagnostic: ") + liveTools.diagnostics
+            }
+
             /* meters and analysis settings */
             RowLayout
             {

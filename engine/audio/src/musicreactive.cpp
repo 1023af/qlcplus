@@ -76,6 +76,8 @@ bool MusicReactive::start()
     device.id = cfg.deviceId;
     device.name = cfg.deviceName;
 
+    qDebug() << "[MusicReactive] start" << (device.kind == AudioReactiveCapture::Loopback ? "loopback" : "input")
+             << device.id << device.name;
     if (!m_capture->start(device))
     {
         m_error = m_capture->errorString();
@@ -92,8 +94,19 @@ bool MusicReactive::start()
     return true;
 }
 
+QString MusicReactive::diagnostics() const
+{
+    if (!m_running)
+        return QString();
+    const QString capture = m_capture->diagnostics();
+    return QString("%1%2amostras analisadas %3")
+            .arg(capture, capture.isEmpty() ? QString() : QString(" · "))
+            .arg(m_samplesReceived);
+}
+
 void MusicReactive::stop()
 {
+    qDebug() << "[MusicReactive] stop requested, running" << m_running;
     m_tick.stop();
     m_capture->stop();
     releaseAll();
