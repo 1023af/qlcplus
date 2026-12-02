@@ -18,6 +18,8 @@
 */
 
 #include <QApplication>
+#include <QDesktopServices>
+#include <QUrl>
 #include <QTextStream>
 #include <QTranslator>
 #include <QMetaType>
@@ -371,10 +373,13 @@ int main(int argc, char** argv)
     if (QLCArgs::kioskMode == true && QLCArgs::closeButtonRect.isValid() == true)
         app.createKioskCloseButton(QLCArgs::closeButtonRect);
 
-    if (QLCArgs::enableWebAccess == true)
+    WebAccess *webAccess = nullptr;
+    auto startWebAccess = [&app, &webAccess]()
     {
-        WebAccess *webAccess = new WebAccess(app.doc(), VirtualConsole::instance(), SimpleDesk::instance(),
-                                             QLCArgs::webAccessPort, QLCArgs::enableWebAuth, QLCArgs::webAccessPasswordFile);
+        if (webAccess != nullptr)
+            return;
+        webAccess = new WebAccess(app.doc(), VirtualConsole::instance(), SimpleDesk::instance(),
+                                  QLCArgs::webAccessPort, QLCArgs::enableWebAuth, QLCArgs::webAccessPasswordFile);
 
         QObject::connect(webAccess, SIGNAL(toggleDocMode()),
                 &app, SLOT(slotModeToggle()));
@@ -382,7 +387,18 @@ int main(int argc, char** argv)
                 &app, SLOT(slotLoadDocFromMemory(QString)));
         QObject::connect(webAccess, SIGNAL(storeAutostartProject(QString)),
                 &app, SLOT(slotSaveAutostart(QString)));
-    }
+    };
+
+    if (QLCArgs::enableWebAccess == true)
+        startWebAccess();
+
+    // Live console button: start the web server on demand and open /live
+    QObject::connect(&app, &App::liveConsoleRequested, &app, [startWebAccess]()
+    {
+        startWebAccess();
+        const int port = QLCArgs::webAccessPort > 0 ? QLCArgs::webAccessPort : 9999;
+        QDesktopServices::openUrl(QUrl(QString("http://127.0.0.1:%1/live").arg(port)));
+    });
 
     return qapp.exec();
 }

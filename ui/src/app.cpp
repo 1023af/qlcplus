@@ -740,6 +740,12 @@ void App::initActions()
     m_musicReactiveAction->setToolTip(tr("Make the lights react to music (microphone, line-in or system sound)"));
     m_musicReactiveAction->setShortcut(QKeySequence("CTRL+SHIFT+M"));
     connect(m_musicReactiveAction, &QAction::triggered, this, &App::slotMusicReactive);
+
+    m_liveConsoleAction = new QAction(QIcon(":/flash.png"), tr("Live console (DJ, Theatre, Stage...)"), this);
+    m_liveConsoleAction->setToolTip(tr("Open the Live console in the browser: DJ, theatre cues, 2D stage, script, tests and tools. "
+                                       "It also works from a phone on the same network."));
+    m_liveConsoleAction->setShortcut(QKeySequence("CTRL+SHIFT+L"));
+    connect(m_liveConsoleAction, &QAction::triggered, this, &App::liveConsoleRequested);
 #endif
 
     m_controlBlackoutAction = new QAction(QIcon(":/blackout.png"), tr("Toggle &Blackout"), this);
@@ -830,6 +836,7 @@ void App::initToolBar()
     m_toolbar->addAction(m_controlMonitorAction);
     m_toolbar->addAction(m_addressToolAction);
 #ifdef QLC_MUSIC_REACTIVE
+    m_toolbar->addAction(m_liveConsoleAction);
     m_toolbar->addAction(m_musicReactiveAction);
 #endif
     m_toolbar->addSeparator();

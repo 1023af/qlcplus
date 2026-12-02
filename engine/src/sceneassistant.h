@@ -63,6 +63,7 @@ struct LookIntent
     double intensity = 1.0;       ///< 0..1
     Speed speed = NoSpeed;
     Movement movement = NoMovement;
+    bool strobe = false;          ///< flash on/off
     QStringList notes;            ///< warnings for the operator
 
     QJsonObject toJson() const;

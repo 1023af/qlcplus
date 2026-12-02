@@ -48,6 +48,8 @@ private slots:
     void applyCreatesFunctionsOnlyOnRequest();
     void jsonIntentsValidated();
     void fixtureSummary();
+    void splitTypesAndColours();
+    void strobeAndRainbow();
 
 private:
     Fixture *addFixture(const QString &manufacturer, const QString &model,

@@ -696,6 +696,19 @@ Popup
 
         ContextMenuEntry
         {
+            faSource: FontAwesome.fa_bolt
+            faColor: "#ffcc33"
+            entryText: qsTr("Live console (DJ, Theatre, Stage...)")
+            onEntered: submenuItem = null
+            onClicked:
+            {
+                close()
+                mainView.openLiveConsole()
+            }
+        }
+
+        ContextMenuEntry
+        {
             faSource: FontAwesome.fa_music
             faColor: "#e04080"
             entryText: qsTr("Music Reactive")
@@ -703,10 +716,8 @@ Popup
             onClicked:
             {
                 close()
-                musicReactivePopup.open()
+                mainView.openMusicReactive()
             }
-
-            PopupMusicReactive { id: musicReactivePopup }
         }
 
         ContextMenuEntry
@@ -718,10 +729,8 @@ Popup
             onClicked:
             {
                 close()
-                sceneAssistantPopup.open()
+                mainView.openSceneAssistant()
             }
-
-            PopupSceneAssistant { id: sceneAssistantPopup }
         }
 
         ContextMenuEntry

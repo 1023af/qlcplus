@@ -353,4 +353,49 @@ void SceneAssistant_Test::fixtureSummary()
     QCOMPARE(summary.value("groups").toArray().count(), 1);
 }
 
+void SceneAssistant_Test::splitTypesAndColours()
+{
+    SceneAssistant sa(m_doc);
+
+    // a type on each side of "e"/"and": one clause each
+    QList<LookIntent> looks = sa.parse("pars vermelhos e moving heads azuis");
+    QCOMPARE(looks.count(), 2);
+    QCOMPARE(looks.at(0).colors, QList<QColor>() << QColor(255, 0, 0));
+    QVERIFY(looks.at(0).fixtures.contains(m_parFront->id()));
+    QVERIFY(!looks.at(0).fixtures.contains(m_movingL->id()));
+    QCOMPARE(looks.at(1).colors, QList<QColor>() << QColor(0, 0, 255));
+    QVERIFY(looks.at(1).fixtures.contains(m_movingL->id()));
+
+    looks = sa.parse("red pars and blue moving heads");
+    QCOMPARE(looks.count(), 2);
+
+    // two colours on the same fixtures stay together
+    QCOMPARE(sa.parse("azul e roxo nas moving heads").count(), 1);
+
+    // plural colours
+    QCOMPARE(sa.parse("vermelhos").first().colors, QList<QColor>() << QColor(255, 0, 0));
+}
+
+void SceneAssistant_Test::strobeAndRainbow()
+{
+    SceneAssistant sa(m_doc);
+
+    // no strobe fixtures in the project: strobe all of them, in white
+    LookIntent strobe = sa.parse("strobe rapido").first();
+    QVERIFY(strobe.strobe);
+    QVERIFY(!strobe.fixtures.isEmpty());
+    QCOMPARE(strobe.colors, QList<QColor>() << QColor(255, 255, 255));
+
+    ScenePlan plan = sa.propose("strobe rapido");
+    bool hasStrobe = false;
+    for (const ProposedFunction &f : plan.functions)
+        if (f.kind == ProposedFunction::ChaserKind && f.fadeMs == 0 && f.holdMs == 40 && f.steps.count() == 2)
+            hasStrobe = true;
+    QVERIFY(hasStrobe);
+
+    // a chase without colours is a rainbow
+    QCOMPARE(sa.parse("chaser de cores").first().colors.count(), 6);
+    QCOMPARE(sa.parse("festa").first().speed, LookIntent::Fast);
+}
+
 QTEST_MAIN(SceneAssistant_Test)

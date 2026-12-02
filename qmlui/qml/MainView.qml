@@ -328,6 +328,40 @@ Rectangle
                     contextManager.detachContext("IOMGR")
                 }
             }
+            // ################## QLC+ ULTIMATE ##################
+            MenuBarEntry
+            {
+                id: liveEntry
+                Layout.alignment: Qt.AlignTop
+                faSource: FontAwesome.fa_bolt
+                faColor: "#ffcc33"
+                entryText: qsTr("Live")
+                autoExclusive: false
+                checkable: false
+                onPressed: mainView.openLiveConsole()
+            }
+            MenuBarEntry
+            {
+                id: musicEntry
+                Layout.alignment: Qt.AlignTop
+                faSource: FontAwesome.fa_music
+                faColor: liveTools.running ? "#40d040" : "#e04080"
+                entryText: qsTr("Music")
+                autoExclusive: false
+                checkable: false
+                onPressed: musicReactivePopup.open()
+            }
+            MenuBarEntry
+            {
+                id: assistantEntry
+                Layout.alignment: Qt.AlignTop
+                faSource: FontAwesome.fa_wand_magic_sparkles
+                faColor: "#c0a0ff"
+                entryText: qsTr("Assistant")
+                autoExclusive: false
+                checkable: false
+                onPressed: sceneAssistantPopup.open()
+            }
             Rectangle
             {
                 // acts like an horizontal spacer
@@ -639,6 +673,21 @@ Rectangle
     }
 
     PopupNetworkConnect { id: clientAccessPopup }
+
+    PopupMusicReactive { id: musicReactivePopup }
+    PopupSceneAssistant { id: sceneAssistantPopup }
+
+    function openMusicReactive() { musicReactivePopup.open() }
+    function openSceneAssistant() { sceneAssistantPopup.open() }
+
+    /* The Live console (DJ, Theatre, Stage, Script, Tests, Tools) is a web page
+       served by QLC+: start the web server if needed and open it */
+    function openLiveConsole()
+    {
+        if (!networkManager.webServerStarted)
+            networkManager.startServerType(2) // NetworkManager.WebServer
+        Qt.openUrlExternally("http://127.0.0.1:9999/live")
+    }
 
     CustomPopupDialog
     {

@@ -77,6 +77,11 @@ class App final : public QMainWindow
     /*********************************************************************
      * Initialization
      *********************************************************************/
+signals:
+    /** The Live console (web page /live) was asked: main starts the web
+     *  server if needed and opens the page */
+    void liveConsoleRequested();
+
 public:
     App();
     ~App();
@@ -203,6 +208,7 @@ private:
     QAction* m_addressToolAction;
 #ifdef QLC_MUSIC_REACTIVE
     QAction* m_musicReactiveAction;
+    QAction* m_liveConsoleAction;
 #endif
     QAction* m_controlFullScreenAction;
     QAction* m_controlBlackoutAction;

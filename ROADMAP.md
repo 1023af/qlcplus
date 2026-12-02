@@ -49,3 +49,5 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Music Reactive (menu ⋮ → "Music Reactive"): fonte de áudio, medidores graves/médios/agudos/volume, LED de batida, BPM, sensibilidade, ganho automático, limiar, sincronizar tempo, regras Flash/Toggle/Intensidade. Mesma config do projeto que o QLC+ 4.
 - Scene Assistant (menu ⋮ → "Scene Assistant"): motor local offline ou Claude (chave API partilhada com o QLC+ 4); propõe cenas/chasers/EFX/coleções e cria-as no Function Manager.
 - ClaudeSceneBackend passou para o engine (sceneassistant.h), usado pelo 4 e pelo 5.
+- Botões à vista: QLC+ 5 barra de cima → "Live", "Music", "Assistant"; QLC+ 4 barra de ferramentas → Live console (Ctrl+Shift+L). O Live liga o servidor web sozinho e abre /live no browser.
+- Scene Assistant: cores no plural, "pars vermelhos e moving heads azuis" separa por tipo, strobe/piscar, chaser/festa sem cores = arco-íris, moving heads com pan/tilt fora das cabeças agora reconhecidos.

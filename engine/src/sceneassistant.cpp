@@ -49,18 +49,18 @@ struct Word
 const QList<QPair<QStringList, QColor>> &colorWords()
 {
     static const QList<QPair<QStringList, QColor>> words = {
-        { { "vermelho", "vermelha", "red" },                     QColor(255, 0, 0) },
-        { { "verde", "green" },                                   QColor(0, 255, 0) },
+        { { "vermelho", "vermelha", "vermelhos", "vermelhas", "red" },                     QColor(255, 0, 0) },
+        { { "verde", "verdes", "green" },                                   QColor(0, 255, 0) },
         { { "azul", "azuis", "blue" },                            QColor(0, 0, 255) },
-        { { "roxo", "roxa", "violeta", "purple", "violet", "lilas" }, QColor(128, 0, 255) },
-        { { "rosa", "pink" },                                     QColor(255, 60, 160) },
+        { { "roxo", "roxa", "roxos", "roxas", "violeta", "violetas", "purple", "violet", "lilas" }, QColor(128, 0, 255) },
+        { { "rosa", "rosas", "pink" },                                     QColor(255, 60, 160) },
         { { "magenta" },                                          QColor(255, 0, 255) },
-        { { "ciano", "cyan", "turquesa", "turquoise" },           QColor(0, 255, 255) },
-        { { "amarelo", "amarela", "yellow" },                     QColor(255, 200, 0) },
-        { { "laranja", "orange" },                                QColor(255, 100, 0) },
-        { { "branco", "branca", "white" },                        QColor(255, 255, 255) },
+        { { "ciano", "cianos", "cyan", "turquesa", "turquoise" },           QColor(0, 255, 255) },
+        { { "amarelo", "amarela", "amarelos", "amarelas", "yellow" },                     QColor(255, 200, 0) },
+        { { "laranja", "laranjas", "orange" },                                QColor(255, 100, 0) },
+        { { "branco", "branca", "brancos", "brancas", "white" },                        QColor(255, 255, 255) },
         { { "quente", "quentes", "warm", "ambar", "amber" },      QColor(255, 150, 40) },
-        { { "frio", "fria", "frios", "cool", "cold" },            QColor(180, 210, 255) },
+        { { "frio", "fria", "frios", "frias", "cool", "cold" },            QColor(180, 210, 255) },
         { { "uv", "ultravioleta", "ultraviolet" },                QColor(100, 0, 255) },
     };
     return words;
@@ -377,6 +377,45 @@ QList<LookIntent> SceneAssistant::parse(const QString &text) const
     // A clause per comma / semicolon / new line / " depois " / " then "
     QString norm = normalize(text);
     norm.replace(QRegularExpression("\\s+(depois|then|e depois|and then)\\s+"), ",");
+    // "pars vermelhos e moving heads azuis": a new clause starts at " e "/" and "
+    // when the text before it already names a fixture type and another type
+    // follows, so every type gets its own colour ("azul e roxo nas moving
+    // heads" stays one clause: two colours on the same fixtures)
+    {
+        QStringList types;
+        for (const TypeWords &tw : typeWords())
+            for (const QString &w : tw.words)
+                types << QRegularExpression::escape(w);
+        const QRegularExpression typeRe(QString("(^|\\W)(%1)(\\W|$)").arg(types.join('|')));
+        const QRegularExpression nextTypeRe(QString("^([a-z0-9%]+\\s+){0,3}(%1)(\\W|$)").arg(types.join('|')));
+        const QRegularExpression andRe("\\s+(e|and)\\s+");
+
+        QString rebuilt;
+        int clauseStart = 0;
+        int pos = 0;
+        auto it = andRe.globalMatch(norm);
+        while (it.hasNext())
+        {
+            const QRegularExpressionMatch m = it.next();
+            const QString before = norm.mid(clauseStart, m.capturedStart() - clauseStart);
+            const QString after = norm.mid(m.capturedEnd());
+            rebuilt += norm.mid(pos, m.capturedStart() - pos);
+            const int lastSep = before.lastIndexOf(QRegularExpression("[,;\\n]"));
+            const QString current = lastSep >= 0 ? before.mid(lastSep + 1) : before;
+            if (typeRe.match(current).hasMatch() && nextTypeRe.match(after).hasMatch())
+            {
+                rebuilt += ",";
+                clauseStart = m.capturedEnd();
+            }
+            else
+            {
+                rebuilt += m.captured(0);
+            }
+            pos = m.capturedEnd();
+        }
+        rebuilt += norm.mid(pos);
+        norm = rebuilt;
+    }
     const QStringList clauses = norm.split(QRegularExpression("[,;\\n]+"), Qt::SkipEmptyParts);
 
     for (QString clause : clauses)
@@ -440,9 +479,37 @@ QList<LookIntent> SceneAssistant::parse(const QString &text) const
         else if (QRegularExpression("(^|\\W)(movimento|mexer|a mexer|mover|movement|moving around|move)(\\W|$)").match(clause).hasMatch())
             look.movement = LookIntent::Circle;
 
+        /* strobe */
+        if (QRegularExpression("(^|\\W)(strobe|strobo|estrobo|estroboscopio|estroboscopico|piscar|a piscar|flash|flashes)(\\W|$)").match(clause).hasMatch())
+            look.strobe = true;
+
+        /* colour chase without colours: a rainbow */
+        if (look.colors.isEmpty() &&
+            QRegularExpression("(^|\\W)(chaser|chase|sequencia|arco iris|arcoiris|rainbow|cores|colors|colours|disco|festa|party|discoteca)(\\W|$)").match(clause).hasMatch())
+        {
+            look.colors << QColor(255, 0, 0) << QColor(255, 200, 0) << QColor(0, 255, 0)
+                        << QColor(0, 255, 255) << QColor(0, 0, 255) << QColor(255, 0, 255);
+            if (look.speed == LookIntent::NoSpeed &&
+                QRegularExpression("(^|\\W)(disco|festa|party|discoteca)(\\W|$)").match(clause).hasMatch())
+                look.speed = LookIntent::Fast;
+        }
+
         look.fixtures = selectFixtures(clause, look.notes);
 
-        if (look.colors.isEmpty() && look.movement == LookIntent::NoMovement &&
+        // "strobe" names an effect too: with no strobe fixtures use them all
+        if (look.strobe)
+        {
+            if (look.fixtures.isEmpty())
+            {
+                QStringList ignored;
+                look.notes.clear();
+                look.fixtures = selectFixtures(QString(), ignored);
+            }
+            if (look.colors.isEmpty())
+                look.colors << QColor(255, 255, 255);
+        }
+
+        if (look.colors.isEmpty() && look.movement == LookIntent::NoMovement && !look.strobe &&
             !pct.hasMatch() && qFuzzyCompare(look.intensity, 1.0))
         {
             look.notes << QObject::tr("Nothing understood in \"%1\"").arg(clause);
@@ -461,8 +528,14 @@ bool SceneAssistant::hasPanTilt(quint32 fixtureId) const
     Fixture *fxi = m_doc->fixture(fixtureId);
     if (fxi == nullptr)
         return false;
-    return fxi->channelNumber(QLCChannel::Pan, QLCChannel::MSB) != QLCChannel::invalid() ||
-           fxi->channelNumber(QLCChannel::Tilt, QLCChannel::MSB) != QLCChannel::invalid();
+    // pan/tilt are often outside the heads: look at every channel
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch != nullptr && (ch->group() == QLCChannel::Pan || ch->group() == QLCChannel::Tilt))
+            return true;
+    }
+    return false;
 }
 
 QList<SceneValue> SceneAssistant::fixtureValues(quint32 fixtureId, const QColor &color,
@@ -637,8 +710,36 @@ ScenePlan SceneAssistant::plan(const QList<LookIntent> &intents) const
             }
         }
 
+        /* strobe: the look and black, very fast */
+        if (look.strobe && !colorScenes.isEmpty())
+        {
+            ProposedFunction off;
+            off.kind = ProposedFunction::SceneKind;
+            off.name = QObject::tr("%1 - black").arg(base);
+            for (quint32 id : look.fixtures)
+                off.values << fixtureValues(id, QColor(), false, 0.0);
+            off.description = QObject::tr("Scene: %1 fixtures at 0%").arg(look.fixtures.count());
+            const int offIndex = plan.functions.count();
+            plan.functions << off;
+
+            ProposedFunction f;
+            f.kind = ProposedFunction::ChaserKind;
+            f.name = QObject::tr("%1 - strobe").arg(base);
+            for (int sc : colorScenes)
+                f.steps << sc << offIndex;
+            f.fadeMs = 0;
+            switch (look.speed)
+            {
+                case LookIntent::Slow: f.holdMs = 250; break;
+                case LookIntent::Fast: f.holdMs = 40;  break;
+                default:               f.holdMs = 80;  break;
+            }
+            f.description = QObject::tr("Strobe: on/off every %1 ms").arg(f.holdMs);
+            topLevel << plan.functions.count();
+            plan.functions << f;
+        }
         /* colour chase */
-        if (colorScenes.count() > 1)
+        else if (colorScenes.count() > 1)
         {
             ProposedFunction f;
             f.kind = ProposedFunction::ChaserKind;
