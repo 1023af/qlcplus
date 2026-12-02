@@ -177,6 +177,8 @@ private:
     bool m_workLightActive = false;   //! copy for the MasterTimer thread
     QElapsedTimer m_cueClock;
     QString fixturesMessage() const;
+    QString looksMessage() const;
+    void applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint32, quint32>, uchar> &values) const;
     QString fixtureChannelsMessage(quint32 fxi) const;
     QString chaserStep(quint32 fid, bool forward);
 
@@ -189,6 +191,7 @@ private:
     /** Live colour per fixture: pressing a colour sets it on the current
      *  selection only, so groups can show different colours */
     QMap<quint32, QColor> m_colors;
+    QMap<quint32, uchar> m_levels;   ///< per fixture intensity set from the Lights tab
     QSet<quint32> m_highlight;
 
     /** Fixtures the next effect goes to (empty = all). Each effect keeps

@@ -895,4 +895,59 @@ void WebAccessLive_Test::diagnosticsAndMonitor()
     QVERIFY(live.handleCommand({"dmx", "999"}).isEmpty());
 }
 
+void WebAccessLive_Test::fixtureLevelAndColor()
+{
+    Fixture *led = buildLed(0);    // dimmer, R, G, B, amber, shutter
+    Fixture *par = buildPar(20);   // no dimmer
+    WebAccessLive live(m_doc);
+    const QString ledId = QString::number(led->id());
+    const QString parId = QString::number(par->id());
+
+    // colour on one fixture only, the other untouched
+    QString reply = live.handleCommand(QStringList() << "fxset" << ledId << "color" << "ff0000");
+    QVERIFY(reply.startsWith("LIVE|looks|"));
+    QVERIFY(reply.contains(QString("|%1|ff0000|-1|").arg(ledId)));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+    QVERIFY(!v.contains(Key(par->id(), 0)));
+
+    // level with a dimmer: dimmer channel, colour kept
+    live.handleCommand(QStringList() << "fxset" << ledId << "level" << "128");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(128));
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+
+    // level without a dimmer: white scaled
+    live.handleCommand(QStringList() << "fxset" << parId << "level" << "51");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(par->id(), 0)), uchar(51));
+
+    // release one fixture
+    reply = live.handleCommand(QStringList() << "fxset" << ledId << "release");
+    QVERIFY(reply.contains(QString("|%1|-|-1|").arg(ledId)));
+    v = live.computeValues();
+    QVERIFY(!v.contains(Key(led->id(), 0)));
+    QCOMPARE(v.value(Key(par->id(), 0)), uchar(51));
+
+    // RGB without a dimmer: the colour is scaled
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *rgb = buildCustom(m_doc, 40, chans);
+    const QString rgbId = QString::number(rgb->id());
+    live.handleCommand(QStringList() << "fxset" << rgbId << "level" << "128");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(rgb->id(), 0)), uchar(128));
+    QCOMPARE(v.value(Key(rgb->id(), 2)), uchar(128));
+    live.handleCommand(QStringList() << "fxset" << rgbId << "color" << "0000ff");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(rgb->id(), 0)), uchar(0));
+    QCOMPARE(v.value(Key(rgb->id(), 2)), uchar(128));
+
+    // release all clears the levels too
+    live.handleCommand(QStringList() << "release");
+    QVERIFY(live.computeValues().isEmpty());
+}
+
 QTEST_MAIN(WebAccessLive_Test)

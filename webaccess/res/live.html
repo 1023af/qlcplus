@@ -2,7 +2,10 @@
 <html lang="pt">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>QLC+ Live</title>
 <style>
 :root {
@@ -94,27 +97,207 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 .prob.ok { background: #0f3a24; color: #a8f0c6; }
 .hint { color: var(--dim); font-size: 12px; margin-top: 8px; }
 .empty { color: var(--dim); padding: 20px; text-align: center; }
+
+/* ---------------- tabs with icons ---------------- */
+.tab { display: inline-flex; align-items: center; gap: 6px; }
+.tab .ic { font-size: 17px; line-height: 1; }
+/* ---------------- master bar (always visible) ---------------- */
+#masterBar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #10151c;
+  border-bottom: 1px solid var(--line); position: sticky; top: var(--hdr, 58px); z-index: 6; }
+#masterBar .lbl { font-weight: 700; white-space: nowrap; font-size: 14px; }
+#masterBar .lbl small { display: block; font-weight: 500; color: var(--dim); font-size: 11px; }
+#masterBar input[type=range] { flex: 1; height: 40px; }
+#masterBar .pct { min-width: 52px; text-align: right; font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; }
+#masterBar .btn { padding: 10px 14px; min-width: 0; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--red); }
+.status.ok .dot { background: var(--on); }
+/* ---------------- help boxes ---------------- */
+details.help { background: #0f1a26; border: 1px solid #1d3550; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+details.help summary { cursor: pointer; font-weight: 700; color: #a9d6ff; list-style: none; }
+details.help summary::before { content: "💡 "; }
+details.help ol, details.help ul { margin: 8px 0 0 18px; padding: 0; color: #c9d7e6; }
+details.help li { margin: 4px 0; }
+/* ---------------- Lights tab ---------------- */
+.lt-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.lt-tools .inp { flex: 1; min-width: 160px; }
+.lt-wrap { display: flex; gap: 12px; align-items: flex-start; }
+.lt-grid { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.fxtile { position: relative; text-align: left; background: var(--panel); border: 2px solid var(--line); border-radius: 14px;
+  padding: 10px 10px 12px; color: var(--text); cursor: pointer; min-height: 92px; font: inherit; }
+.fxtile.sel { border-color: var(--accent); background: #10263a; }
+.fxtile .nm { font-weight: 700; font-size: 14px; padding-right: 30px; word-break: break-word; }
+.fxtile .ad { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.fxtile .sw { position: absolute; top: 10px; right: 10px; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid #ffffff40; background: #222; }
+.fxtile .lv { height: 6px; background: #1d232c; border-radius: 4px; margin-top: 10px; overflow: hidden; }
+.fxtile .lv div { height: 100%; background: var(--warn); width: 0; }
+.fxtile .caps { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+.fxtile .caps span { font-size: 10px; padding: 1px 6px; border-radius: 6px; background: #22303f; color: #a9d6ff; }
+.fxtile .chk { position: absolute; left: 6px; top: 6px; display: none; width: 20px; height: 20px; border-radius: 6px;
+  background: var(--accent); color: #000; font-weight: 900; font-size: 14px; text-align: center; line-height: 20px; }
+.fxtile.sel .chk { display: block; }
+.fxtile.sel .nm { padding-left: 22px; }
+.lt-panel { width: 360px; flex: 0 0 360px; position: sticky; top: calc(var(--hdr, 58px) + 66px);
+  max-height: calc(100vh - var(--hdr, 58px) - 80px); overflow-y: auto; }
+.lt-panel .ttl { font-size: 18px; font-weight: 800; margin-bottom: 2px; word-break: break-word; }
+.lt-panel .sub { color: var(--dim); font-size: 12px; margin-bottom: 10px; }
+.bigfader { display: flex; align-items: center; gap: 10px; }
+.bigfader input[type=range] { flex: 1; height: 48px; }
+.bigfader .pct { font-size: 26px; font-weight: 800; min-width: 70px; text-align: right; font-variant-numeric: tabular-nums; }
+.quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 14px; }
+.quick .btn { padding: 10px 0; min-width: 0; font-size: 14px; }
+.lt-panel .swatches { grid-template-columns: repeat(4, 1fr); }
+.lt-panel .swatch { min-height: 52px; font-size: 11px; }
+.lt-empty { color: var(--dim); text-align: center; padding: 30px 10px; }
+.closeX { position: absolute; right: 10px; top: 8px; display: none; }
+.grab { display: none; width: 44px; height: 5px; border-radius: 3px; background: #3a4452; margin: 0 auto 10px; }
+
+/* ---------------- tablets ---------------- */
+@media (max-width: 1000px) {
+  .lt-panel { width: 300px; flex-basis: 300px; }
+}
+
+/* ---------------- phones ---------------- */
+@media (max-width: 760px) {
+  html, body { font-size: 15px; }
+  header { padding: 8px 10px; gap: 6px; flex-wrap: nowrap; }
+  header h1 { font-size: 15px; }
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--panel);
+    border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    overflow-x: auto; gap: 2px; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 1 0 64px; flex-direction: column; gap: 2px; border: 0; border-radius: 10px; padding: 6px 2px;
+    font-size: 11px; font-weight: 600; }
+  .tab .ic { font-size: 21px; }
+  .tab.active { background: #10263a; color: #fff; }
+  main { padding: 10px 10px calc(84px + env(safe-area-inset-bottom)); }
+  #masterBar { padding: 6px 10px; gap: 8px; }
+  #masterBar .lbl small { display: none; }
+  #masterBar .pct { font-size: 17px; min-width: 44px; }
+  .row { gap: 8px; }
+  .card { min-width: 0 !important; flex: 1 1 100% !important; padding: 10px; }
+  .btn { padding: 12px 12px; font-size: 15px; min-width: 0; }
+  .btn.big { min-width: 0; min-height: 76px; font-size: 17px; }
+  .btn.huge { min-height: 120px; font-size: 30px; }
+  .fader { min-width: 0 !important; flex: 1 1 40% !important; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  .grid .btn { min-height: 64px; font-size: 14px; }
+  .swatches { grid-template-columns: repeat(4, 1fr); }
+  .swatch { min-height: 56px; font-size: 11px; }
+  .card table { display: block; overflow-x: auto; white-space: nowrap; }
+  .chan { grid-template-columns: 1fr 48px 40px; row-gap: 2px; }
+  .chan span:first-child { grid-column: 1 / -1; }
+  .chan input { grid-column: 1; }
+  .dmxgrid { grid-template-columns: repeat(16, 1fr); }
+  .selbar { top: calc(var(--hdr, 50px) + 54px); }
+  .script { font-size: 17px; }
+  .script .ln { flex-direction: column; gap: 2px; }
+  .script .ln .n { flex: none; }
+  .lt-wrap { display: block; }
+  .lt-grid { grid-template-columns: repeat(2, 1fr); }
+  .fxtile { min-height: 84px; }
+  .lt-panel { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 78vh; z-index: 40;
+    border-radius: 18px 18px 0 0; border-bottom: 0; padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+    box-shadow: 0 -10px 40px #000c; transform: translateY(110%); transition: transform .22s ease; }
+  .lt-panel.open { transform: none; }
+  .closeX, .grab { display: block; }
+  .lt-panel .swatches { grid-template-columns: repeat(4, 1fr); }
+  .hide-phone { display: none !important; }
+  .row > .btn.big { flex: 1 1 calc(50% - 8px); }
+  #fxTable td:last-child { white-space: normal !important; }
+  #fxTable td:last-child .btn { display: block; width: 100%; margin: 3px 0 !important; }
+  #tab-test .card table { white-space: normal; }
+  .lt-tools .inp { flex: 1 1 100%; }
+  .lt-tools .btn { flex: 1 1 calc(50% - 8px); }
+  .selbar { padding-top: 4px; }
+}
+@media (max-width: 380px) {
+  .lt-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .fxtile .nm { font-size: 13px; }
+  #masterBar .lbl { font-size: 12px; }
+}
 </style>
 </head>
 <body>
 <header>
   <h1>QLC+ LIVE</h1>
-  <div class="tabs">
-    <button class="tab active" data-tab="dj">DJ</button>
-    <button class="tab" data-tab="theatre">Teatro</button>
-    <button class="tab" data-tab="stage">Palco</button>
-    <button class="tab" data-tab="script">Guião</button>
-    <button class="tab" data-tab="test">Testes</button>
-    <button class="tab" data-tab="tools">Ferramentas</button>
-  </div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="lights"><span class="ic">💡</span><span>Luzes</span></button>
+    <button class="tab" data-tab="dj"><span class="ic">🎧</span><span>DJ</span></button>
+    <button class="tab" data-tab="theatre"><span class="ic">🎭</span><span>Teatro</span></button>
+    <button class="tab" data-tab="stage"><span class="ic">🗺️</span><span>Palco</span></button>
+    <button class="tab" data-tab="script"><span class="ic">📜</span><span>Guião</span></button>
+    <button class="tab" data-tab="test"><span class="ic">🔧</span><span>Testes</span></button>
+    <button class="tab" data-tab="tools"><span class="ic">🩺</span><span>Ferramentas</span></button>
+  </nav>
   <div class="spacer"></div>
-  <button class="btn red" id="hdrBlackout" style="padding:8px 14px;min-width:0">BLACKOUT</button>
-  <span class="status" id="status">a ligar…</span>
+  <span class="status" id="status"><span class="dot"></span> <span id="statusText">a ligar…</span></span>
 </header>
+<div id="masterBar">
+  <div class="lbl">Dimmer geral<small>todas as luzes</small></div>
+  <input type="range" id="masterGm" min="0" max="255" value="255" aria-label="Dimmer geral">
+  <div class="pct" id="masterGmVal">100%</div>
+  <button class="btn red" id="hdrBlackout">BLACKOUT</button>
+</div>
 
 <main>
+<!-- ============================= LIGHTS ============================ -->
+<section id="tab-lights" class="active">
+  <details class="help" id="ltHelp" open>
+    <summary>Como funciona</summary>
+    <ol>
+      <li><b>Toca numa luz</b> para a escolher. Abre o painel com a <b>intensidade</b> e as <b>cores</b>.</li>
+      <li>Para mexer em várias ao mesmo tempo liga <b>VÁRIAS</b> e toca em cada uma (ou em <b>TODAS</b>).</li>
+      <li><b>Localizar</b> acende a luz a branco para saberes qual é. <b>Largar</b> devolve a luz ao show.</li>
+      <li>O <b>Dimmer geral</b> lá em cima baixa ou sobe todas as luzes de uma vez.</li>
+    </ol>
+  </details>
+  <div class="lt-tools">
+    <input id="ltSearch" class="inp" placeholder="🔍 Procurar luz…" type="search">
+    <button class="btn" id="ltMulti">VÁRIAS: NÃO</button>
+    <button class="btn" id="ltAll">TODAS</button>
+  </div>
+  <div class="chips" id="ltGroups"></div>
+  <div class="lt-wrap">
+    <div class="lt-grid" id="ltGrid"><div class="lt-empty">A carregar as luzes…</div></div>
+    <div class="card lt-panel" id="ltPanel">
+      <div class="grab"></div>
+      <button class="btn closeX" id="ltClose" style="padding:6px 12px">✕</button>
+      <div class="ttl" id="ltTitle">Escolhe uma luz</div>
+      <div class="sub" id="ltSub">Toca numa luz da lista.</div>
+      <h2>Intensidade</h2>
+      <div class="bigfader">
+        <input type="range" id="ltLevel" min="0" max="255" value="0" aria-label="Intensidade">
+        <div class="pct" id="ltLevelVal">—</div>
+      </div>
+      <div class="quick" id="ltQuick"></div>
+      <h2>Cor</h2>
+      <div class="hint" id="ltNoColor" style="display:none;margin:0 0 8px">Esta luz não tem cor (só intensidade).</div>
+      <div class="swatches" id="ltSwatches"></div>
+      <div class="row" style="margin:10px 0 0;align-items:center">
+        <input type="color" id="ltCustom" value="#ff00aa" style="width:64px;height:48px;border:0;background:none" aria-label="Outra cor">
+        <span class="hint" style="margin:0;flex:1">Outra cor</span>
+      </div>
+      <div class="row" style="margin:12px 0 0">
+        <button class="btn" id="ltLocate" style="flex:1">LOCALIZAR</button>
+        <button class="btn" id="ltRelease" style="flex:1">LARGAR</button>
+      </div>
+      <div class="hint">Largar devolve a luz ao que o QLC+ está a tocar (cenas, chasers…).</div>
+    </div>
+  </div>
+</section>
+
 <!-- ============================== DJ ============================== -->
-<section id="tab-dj" class="active">
+<section id="tab-dj">
+  <details class="help">
+    <summary>Como usar o modo DJ</summary>
+    <ul>
+      <li>Escolhe em cima que luzes queres controlar (grupos ou todas).</li>
+      <li><b>STROBE segurar</b> pisca enquanto tens o dedo. <b>BLINDER</b> dá luz total enquanto seguras.</li>
+      <li>Bate o <b>TAP</b> ao ritmo da música para os efeitos seguirem o BPM.</li>
+      <li>Toca numa <b>cor</b>, numa <b>posição</b> ou num <b>efeito</b>. <b>RELEASE</b> tira tudo.</li>
+    </ul>
+  </details>
   <div class="selbar">
     <div class="chips" id="selChips" style="margin:0"></div>
     <div class="hint" id="selInfo" style="margin-top:6px">Seleção: todas as fixtures</div>
@@ -145,7 +328,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     <div class="card" style="min-width:220px">
       <h2>Master</h2>
       <div class="fader">
-        <label><span>Grand Master</span><span id="gmVal">100%</span></label>
+        <label><span>Dimmer geral (Grand Master)</span><span id="gmVal">100%</span></label>
         <input type="range" id="gm" min="0" max="255" value="255">
       </div>
       <div class="row" style="margin:10px 0 0">
@@ -205,6 +388,15 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================ THEATRE ============================ -->
 <section id="tab-theatre">
+  <details class="help">
+    <summary>Como usar o modo Teatro</summary>
+    <ol>
+      <li>Cria uma <b>peça</b> (+ NOVA).</li>
+      <li>Monta o look (nas Luzes, DJ ou Testes) e em baixo carrega em <b>GRAVAR CUE</b>. Repete para cada momento.</li>
+      <li>No espetáculo, carrega em <b>GO</b> (ou na barra de espaço) para passar à cue seguinte. <b>BACK</b> volta atrás.</li>
+      <li>"In" e "Out" são os segundos da transição. "Follow" faz a cue seguinte entrar sozinha.</li>
+    </ol>
+  </details>
   <div class="row">
     <div class="card" style="flex:2;min-width:280px">
       <h2>Peça (cue list)</h2>
@@ -252,7 +444,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
       <button class="btn red" id="workLight" style="width:100%">LUZ DE SERVIÇO</button>
     </div>
   </div>
-  <div class="hint" style="margin-bottom:12px">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = release · B = blackout</div>
+  <div class="hint hide-phone" style="margin-bottom:12px">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = release · B = blackout</div>
 
   <div class="card" style="margin-bottom:12px">
     <h2>Folha de cues</h2>
@@ -287,6 +479,14 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================== STAGE ============================ -->
 <section id="tab-stage">
+  <details class="help">
+    <summary>Como usar o Palco</summary>
+    <ol>
+      <li>Carrega em <b>EDITAR</b> e depois em <b>ZONAS PADRÃO</b> (ou + ZONA) para desenhar o palco.</li>
+      <li>Em "Luzes por colocar", toca numa luz e depois no sítio onde ela está no palco.</li>
+      <li>Volta a <b>USAR</b>: tocar numa zona escolhe as luzes que estão lá dentro e podes dar-lhes cor.</li>
+    </ol>
+  </details>
   <div class="row" style="align-items:center">
     <button class="btn on" id="stUse">USAR</button>
     <button class="btn" id="stEdit">EDITAR</button>
@@ -319,6 +519,14 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================== SCRIPT =========================== -->
 <section id="tab-script">
+  <details class="help">
+    <summary>Como usar o Guião</summary>
+    <ol>
+      <li>Carrega em <b>EDITAR TEXTO</b> e cola o guião (ou carrega um ficheiro .txt).</li>
+      <li>Toca numa linha para pôr um apontamento: que cue entra ali, que zona acende, notas.</li>
+      <li>Com <b>SEGUIR CUES</b> ligado, a linha da cue atual fica a verde e a próxima a amarelo.</li>
+    </ol>
+  </details>
   <div class="row" style="align-items:center">
     <input id="scTitle" class="inp" placeholder="Título da peça" style="flex:2;min-width:200px">
     <button class="btn" id="scEditText">EDITAR TEXTO</button>
@@ -349,6 +557,14 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================== TOOLS ============================ -->
 <section id="tab-tools">
+  <details class="help">
+    <summary>Para que serve</summary>
+    <ul>
+      <li><b>Diagnóstico</b>: diz porque é que uma luz não acende (sem saída, endereços sobrepostos…).</li>
+      <li><b>Percorrer luzes</b>: acende uma de cada vez para saberes qual é qual.</li>
+      <li><b>Monitor DMX</b>: mostra os valores que estão a sair pelo cabo.</li>
+    </ul>
+  </details>
   <div class="row">
     <div class="card" style="flex:1;min-width:300px">
       <h2>Diagnóstico — "esta luz não acende"</h2>
@@ -384,6 +600,13 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 
 <!-- ============================== TEST ============================= -->
 <section id="tab-test">
+  <details class="help">
+    <summary>Para que serve</summary>
+    <ul>
+      <li><b>Localizar</b> acende uma luz a branco. <b>Canais</b> abre um fader para cada canal DMX da luz.</li>
+      <li>Serve para testar uma luz nova ou descobrir o que faz cada canal. <b>RELEASE</b> larga tudo.</li>
+    </ul>
+  </details>
   <div class="row">
     <div class="card" style="flex:1;min-width:300px">
       <h2>Fixtures</h2>
@@ -440,7 +663,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
-      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget");
+      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -448,7 +671,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     };
     ws.onmessage = (ev) => handle(String(ev.data));
   }
-  function setStatus(text, cls) { const s = $("status"); s.textContent = text; s.className = "status " + cls; }
+  function setStatus(text, cls) { $("statusText").textContent = text; $("status").className = "status " + cls; }
 
   function handle(msg) {
     const p = msg.split("|");
@@ -512,6 +735,11 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
         renderSelection();
       } else if (p[1] === "channels") {
         renderChannels(p);
+      } else if (p[1] === "looks") {
+        looks = {};
+        for (let i = 2; i + 3 < p.length; i += 4)
+          looks[p[i]] = { color: p[i + 1] === "-" ? null : p[i + 1], level: +p[i + 2], caps: p[i + 3] };
+        renderLights();
       }
     } else if (p[0] === "FUNCTION") {
       const f = functions.find((x) => x.id === p[1]);
@@ -529,6 +757,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     $("blinderHold").classList.toggle("on", !!state.blinder);
     if (!dragging.gm) { $("gm").value = state.gm; }
     $("gmVal").textContent = Math.round(state.gm / 2.55) + "%";
+    if (!dragging.masterGm) { $("masterGm").value = state.gm; }
+    $("masterGmVal").textContent = Math.round(state.gm / 2.55) + "%";
+    $("masterBar").style.background = state.blackout ? "#3a1418" : "";
     if (!dragging.speed) { $("speed").value = state.speed; }
     $("speedVal").textContent = Math.round(state.speed / 2.55) + "%";
     document.querySelectorAll(".swatch").forEach((b) => b.classList.toggle("active", b.dataset.c === state.color));
@@ -577,15 +808,21 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   $("colorOff").addEventListener("click", () => live("color", "off"));
 
   /* ---------------------------- tabs ----------------------------- */
-  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
+  function showTab(name) {
+    const t = document.querySelector('.tab[data-tab="' + name + '"]');
+    if (!t) return;
     document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    document.querySelectorAll("section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + t.dataset.tab));
-    if (t.dataset.tab === "test") live("fixtures");
-    if (t.dataset.tab === "tools") live("diag");
-  }));
+    document.querySelectorAll("main > section").forEach((s) => s.classList.toggle("active", s.id === "tab-" + name));
+    if (name === "test") live("fixtures");
+    if (name === "tools") live("diag");
+    if (name === "lights") live("looks");
+    try { localStorage.setItem("live.tab", name); } catch (e) {}
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 
   /* ------------------------------ DJ ------------------------------ */
-  const dragging = { gm: false, speed: false };
+  const dragging = { gm: false, speed: false, masterGm: false };
   function bindFader(id, onInput) {
     const el = $(id);
     el.addEventListener("pointerdown", () => dragging[id] = true);
@@ -593,6 +830,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     el.addEventListener("input", () => onInput(+el.value));
   }
   bindFader("gm", (v) => { $("gmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
+  bindFader("masterGm", (v) => { state.gm = v; $("masterGmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
   bindFader("speed", (v) => {
     state.speed = v; $("speedVal").textContent = Math.round(v / 2.55) + "%";
     if (state.strobe || strobeHeld) live("strobe", 1, v);
@@ -873,6 +1111,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
     renderFixtureButtons();
     renderSelection();
     renderStage();
+    renderLights();
   }
   function renderFixtureButtons() {
     document.querySelectorAll("button[data-fx]").forEach((b) => b.classList.toggle("on", highlighted.has(b.dataset.fx)));
@@ -896,6 +1135,153 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   }
   $("fxAllOn").addEventListener("click", () => { for (const fx of fixtures) { highlighted.add(fx.id); live("highlight", fx.id, 1); } renderFixtureButtons(); });
   $("testRelease").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); if (currentFixture) live("fxchannels", currentFixture.id); });
+
+  /* ----------------------------- Lights ----------------------------- */
+  let looks = {};                 // id -> {color, level, caps}
+  const ltSel = new Set();
+  let ltMulti = false, ltGroup = null, ltDragging = false;
+  const pct = (v) => Math.round(v / 2.55) + "%";
+  function ltVisible() {
+    const q = $("ltSearch").value.trim().toLowerCase();
+    const g = ltGroup ? groups.find((x) => x.id === ltGroup) : null;
+    return fixtures.filter((f) => (!q || f.name.toLowerCase().includes(q)) && (!g || g.fixtures.includes(f.id)));
+  }
+  function renderLights() {
+    // groups chips
+    const gc = $("ltGroups"); gc.innerHTML = "";
+    if (groups.length) {
+      gc.appendChild(chip("Todas as luzes", !ltGroup, () => { ltGroup = null; renderLights(); }));
+      for (const g of groups) gc.appendChild(chip(g.name, ltGroup === g.id, () => { ltGroup = g.id; renderLights(); }));
+    }
+    const grid = $("ltGrid"); grid.innerHTML = "";
+    const list = ltVisible();
+    if (!fixtures.length) { grid.innerHTML = '<div class="lt-empty">Este projeto ainda não tem luzes.<br>Adiciona fixtures no QLC+ (Fixtures &amp; Functions).</div>'; }
+    else if (!list.length) { grid.innerHTML = '<div class="lt-empty">Nenhuma luz com esse nome.</div>'; }
+    for (const fx of list) {
+      const lk = looks[fx.id] || { color: null, level: -1, caps: "" };
+      const b = document.createElement("button");
+      b.className = "fxtile" + (ltSel.has(fx.id) ? " sel" : "");
+      const caps = [];
+      if (lk.caps.includes("D")) caps.push("dimmer");
+      if (lk.caps.includes("C")) caps.push("cor");
+      if (lk.caps.includes("P")) caps.push("move");
+      b.innerHTML = '<span class="chk">✓</span><div class="nm"></div><div class="ad"></div><span class="sw"></span>' +
+                    '<div class="lv"><div></div></div><div class="caps"></div>';
+      b.querySelector(".nm").textContent = fx.name;
+      b.querySelector(".ad").textContent = "U" + fx.uni + " · DMX " + fx.addr + (lk.level >= 0 ? " · " + pct(lk.level) : "");
+      const sw = b.querySelector(".sw");
+      if (lk.color) { sw.style.background = "#" + lk.color; sw.style.boxShadow = "0 0 12px #" + lk.color; }
+      if (highlighted.has(fx.id)) { sw.style.background = "#fff"; sw.style.boxShadow = "0 0 12px #fff"; }
+      b.querySelector(".lv div").style.width = (lk.level >= 0 ? lk.level / 2.55 : 0) + "%";
+      for (const c of caps) { const t = document.createElement("span"); t.textContent = c; b.querySelector(".caps").appendChild(t); }
+      b.onclick = () => ltPick(fx.id);
+      grid.appendChild(b);
+    }
+    renderLightPanel();
+  }
+  function ltPick(id) {
+    if (ltMulti) { ltSel.has(id) ? ltSel.delete(id) : ltSel.add(id); }
+    else { const only = ltSel.size === 1 && ltSel.has(id); ltSel.clear(); if (!only) ltSel.add(id); }
+    renderLights();
+    $("ltPanel").classList.toggle("open", ltSel.size > 0);
+  }
+  function renderLightPanel() {
+    const ids = [...ltSel].filter((id) => fixtures.some((f) => f.id === id));
+    const panel = $("ltPanel");
+    const on = ids.length > 0;
+    panel.querySelectorAll("input,button:not(#ltClose)").forEach((e) => e.disabled = !on);
+    if (!on) {
+      $("ltTitle").textContent = "Escolhe uma luz"; $("ltSub").textContent = "Toca numa luz da lista.";
+      $("ltLevelVal").textContent = "—"; $("ltNoColor").style.display = "none";
+      panel.classList.remove("open"); return;
+    }
+    const first = fixtures.find((f) => f.id === ids[0]);
+    const lk = looks[ids[0]] || { color: null, level: -1, caps: "" };
+    $("ltTitle").textContent = ids.length === 1 ? first.name : ids.length + " luzes";
+    $("ltSub").textContent = ids.length === 1 ? "Universo " + first.uni + " · endereço DMX " + first.addr
+                                               : fixtures.filter((f) => ltSel.has(f.id)).map((f) => f.name).join(", ");
+    if (!ltDragging) {
+      $("ltLevel").value = lk.level >= 0 ? lk.level : 0;
+      $("ltLevelVal").textContent = lk.level >= 0 ? pct(lk.level) : "show";
+    }
+    const noColor = ids.every((id) => !((looks[id] || {}).caps || "").includes("C"));
+    $("ltNoColor").style.display = noColor ? "block" : "none";
+    $("ltSwatches").style.opacity = noColor ? ".35" : "1";
+    document.querySelectorAll("#ltSwatches .swatch").forEach((b) => b.classList.toggle("active", ids.length === 1 && b.dataset.c === lk.color));
+    const loc = ids.every((id) => highlighted.has(id));
+    $("ltLocate").classList.toggle("on", loc);
+    $("ltLocate").textContent = loc ? "LOCALIZAR: LIGADO" : "LOCALIZAR";
+  }
+  const ltIds = () => [...ltSel].join(",");
+  let ltLevelTimer = null, ltLevelPending = null;
+  function ltSendLevel(v) {
+    // at most ~25 messages per second while the finger moves
+    ltLevelPending = v;
+    if (ltLevelTimer) return;
+    ltLevelTimer = setTimeout(() => { ltLevelTimer = null; if (ltSel.size) live("fxset", ltIds(), "level", ltLevelPending); }, 40);
+  }
+  $("ltLevel").addEventListener("pointerdown", () => ltDragging = true);
+  $("ltLevel").addEventListener("pointerup", () => { ltDragging = false; });
+  $("ltLevel").addEventListener("input", (e) => {
+    $("ltLevelVal").textContent = pct(+e.target.value);
+    for (const id of ltSel) { looks[id] = looks[id] || { color: null, level: -1, caps: "" }; looks[id].level = +e.target.value; }
+    ltSendLevel(+e.target.value);
+  });
+  for (const v of [0, 25, 50, 75, 100]) {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = v + "%";
+    b.onclick = () => { const val = Math.round(v * 2.55); $("ltLevel").value = val; $("ltLevelVal").textContent = v + "%";
+                        live("fxset", ltIds(), "level", val); };
+    $("ltQuick").appendChild(b);
+  }
+  for (const [name, hex] of COLORS) {
+    const b = document.createElement("button");
+    b.className = "swatch"; b.dataset.c = hex; b.textContent = name; b.style.background = "#" + hex;
+    b.onclick = () => {
+      live("fxset", ltIds(), "color", hex);
+      // no intensity chosen yet: a colour alone would stay dark on most fixtures
+      if ([...ltSel].every((id) => (looks[id] || {}).level < 0)) live("fxset", ltIds(), "level", 255);
+    };
+    $("ltSwatches").appendChild(b);
+  }
+  $("ltCustom").addEventListener("input", (e) => live("fxset", ltIds(), "color", e.target.value.slice(1)));
+  $("ltRelease").addEventListener("click", () => {
+    for (const id of ltSel) if (highlighted.delete(id)) live("highlight", id, 0);
+    live("fxset", ltIds(), "release");
+  });
+  $("ltLocate").addEventListener("click", () => {
+    const on = ![...ltSel].every((id) => highlighted.has(id));
+    for (const id of ltSel) { on ? highlighted.add(id) : highlighted.delete(id); live("highlight", id, on ? 1 : 0); }
+    renderFixtureButtons(); renderLights();
+  });
+  $("ltClose").addEventListener("click", () => { ltSel.clear(); renderLights(); });
+  $("ltMulti").addEventListener("click", () => {
+    ltMulti = !ltMulti; $("ltMulti").classList.toggle("on", ltMulti);
+    $("ltMulti").textContent = "VÁRIAS: " + (ltMulti ? "SIM" : "NÃO");
+    if (!ltMulti && ltSel.size > 1) { const keep = [...ltSel][0]; ltSel.clear(); ltSel.add(keep); }
+    renderLights();
+  });
+  $("ltAll").addEventListener("click", () => {
+    const vis = ltVisible();
+    const all = vis.length && vis.every((f) => ltSel.has(f.id));
+    ltSel.clear();
+    if (!all) { ltMulti = true; $("ltMulti").classList.add("on"); $("ltMulti").textContent = "VÁRIAS: SIM"; for (const f of vis) ltSel.add(f.id); }
+    renderLights();
+    $("ltPanel").classList.toggle("open", ltSel.size > 0);
+  });
+  $("ltSearch").addEventListener("input", renderLights);
+  // other tablets change the looks too: refresh while the tab is open
+  setInterval(() => { if ($("tab-lights").classList.contains("active") && !ltDragging) live("looks"); }, 2000);
+
+  /* help boxes: remember the ones closed */
+  document.querySelectorAll("details.help").forEach((d, i) => {
+    const key = "live.help." + (d.closest("section") ? d.closest("section").id : i);
+    try { if (localStorage.getItem(key) === "closed") d.open = false; } catch (e) {}
+    d.addEventListener("toggle", () => { try { localStorage.setItem(key, d.open ? "open" : "closed"); } catch (e) {} });
+  });
+
+  /* sticky offsets follow the real header height */
+  const fitHeader = () => document.documentElement.style.setProperty("--hdr", document.querySelector("header").offsetHeight + "px");
+  window.addEventListener("resize", fitHeader); fitHeader();
 
   /* ----------------------------- Stage ----------------------------- */
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -1219,6 +1605,7 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   $("walkSec").addEventListener("input", () => { $("walkSecVal").textContent = $("walkSec").value + " s"; walkRestartTimer(); });
 
   renderSelection();
+  try { const t = localStorage.getItem("live.tab"); if (t) showTab(t); } catch (e) {}
   connect();
   // blackout/GM/BPM can also change from the desktop or a MIDI controller
   setInterval(() => live("state"), 2000);

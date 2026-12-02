@@ -51,3 +51,7 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - ClaudeSceneBackend passou para o engine (sceneassistant.h), usado pelo 4 e pelo 5.
 - Botões à vista: QLC+ 5 barra de cima → "Live", "Music", "Assistant"; QLC+ 4 barra de ferramentas → Live console (Ctrl+Shift+L). O Live liga o servidor web sozinho e abre /live no browser.
 - Scene Assistant: cores no plural, "pars vermelhos e moving heads azuis" separa por tipo, strobe/piscar, chaser/festa sem cores = arco-íris, moving heads com pan/tilt fora das cabeças agora reconhecidos.
+- /live 100% responsivo: no telemóvel as abas ficam em baixo (com ícones), "Dimmer geral" (grand master) + BLACKOUT sempre visíveis no topo.
+- Nova aba "Luzes" (a primeira): escolhe uma luz (ou várias / todas / por grupo), intensidade 0-100% com atalhos, 12 cores + cor livre, Localizar, Largar. Comando servidor fxset|ids|color/level/release e looks.
+- Ajuda "Como usar" em cada aba (fecha-se e fica lembrado).
+- Music Reactive (Windows, System sound): o áudio do WASAPI vai em lotes para o ecrã e os temporizadores não congelarem (barras paradas, "No audio arriving", Stop sem efeito).

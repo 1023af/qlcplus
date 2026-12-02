@@ -333,6 +333,82 @@ void WebAccessLive::applyFullOn(QMap<QPair<quint32, quint32>, uchar> &values, co
     }
 }
 
+void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint32, quint32>, uchar> &values) const
+{
+    // a fixture with a dimmer: dimmer = level, shutter open so light comes out
+    bool hasDimmer = false;
+    for (quint32 i = 0; i < fxi->channels(); i++)
+    {
+        const QLCChannel *ch = fxi->channel(i);
+        if (ch == nullptr)
+            continue;
+        if (isDimmer(ch))
+        {
+            values[qMakePair(fxi->id(), i)] = level;
+            hasDimmer = true;
+        }
+        else if (level > 0)
+        {
+            const int open = shutterOpenValue(ch);
+            if (open >= 0 && !values.contains(qMakePair(fxi->id(), i)))
+                values[qMakePair(fxi->id(), i)] = uchar(open);
+        }
+    }
+    if (hasDimmer)
+    {
+        // RGB fixtures with a master dimmer still need a colour to show light
+        if (!m_colors.contains(fxi->id()))
+        {
+            QMap<QPair<quint32, quint32>, uchar> white;
+            colorValues(fxi, Qt::white, white);
+            for (auto it = white.cbegin(); it != white.cend(); ++it)
+                if (!values.contains(it.key()))
+                    values[it.key()] = it.value();
+        }
+        return;
+    }
+
+    // no dimmer (plain RGB par): the colour itself is scaled
+    QMap<QPair<quint32, quint32>, uchar> colour;
+    colorValues(fxi, m_colors.value(fxi->id(), QColor(Qt::white)), colour);
+    for (auto it = colour.cbegin(); it != colour.cend(); ++it)
+    {
+        const QLCChannel *ch = fxi->channel(it.key().second);
+        // a colour wheel slot cannot be scaled
+        if (ch != nullptr && ch->group() == QLCChannel::Intensity)
+            values[it.key()] = uchar(int(it.value()) * level / 255);
+        else
+            values[it.key()] = it.value();
+    }
+}
+
+QString WebAccessLive::looksMessage() const
+{
+    // LIVE|looks|id|rrggbb or -|level 0-255 or -1|capabilities (C colour, D dimmer, P pan/tilt)
+    QString msg = "LIVE|looks";
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        QString caps;
+        QMap<QPair<quint32, quint32>, uchar> probe;
+        if (colorValues(fxi, Qt::red, probe))
+            caps += 'C';
+        for (quint32 i = 0; i < fxi->channels(); i++)
+        {
+            const QLCChannel *ch = fxi->channel(i);
+            if (ch != nullptr && isDimmer(ch)) { caps += 'D'; break; }
+        }
+        if (hasPanTilt(fxi))
+            caps += 'P';
+        const QColor c = m_colors.value(fxi->id());
+        msg += QString("|%1|%2|%3|%4")
+                .arg(fxi->id())
+                .arg(c.isValid() ? c.name().mid(1) : QString("-"))
+                .arg(m_levels.contains(fxi->id()) ? int(m_levels.value(fxi->id())) : -1)
+                .arg(caps);
+    }
+    return msg;
+}
+
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
 {
     QMap<QPair<quint32, quint32>, uchar> values = m_testChannels;
@@ -356,6 +432,9 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
     {
         if (m_colors.contains(fxi->id()))
             colorValues(fxi, m_colors.value(fxi->id()), values);
+
+        if (m_levels.contains(fxi->id()))
+            applyLevel(fxi, m_levels.value(fxi->id()), values);
 
         if ((m_blinder && inTargets(m_blinderTargets, fxi->id())) || m_highlight.contains(fxi->id()))
             applyFullOn(values, fxi);
@@ -731,6 +810,7 @@ void WebAccessLive::releaseAll()
     m_strobe = false;
     m_blinder = false;
     m_colors.clear();
+    m_levels.clear();
     m_position.clear();
     m_moveMode = MoveNone;
     m_dimFxMode = DimFxNone;
@@ -1283,6 +1363,59 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         m_doc->masterTimer()->stopAllFunctions();
     else if (cmd == "fixtures")
         return fixturesMessage();
+    else if (cmd == "looks")
+        return looksMessage();
+    else if (cmd == "fxset")
+    {
+        // fxset|<id,id,...>|color|<rrggbb or off>   or   fxset|<ids>|level|<0-255 or -1>
+        // acts on these fixtures only: the DJ selection of other tablets is untouched
+        QList<quint32> ids;
+        for (const QString &id : arg(1).split(',', Qt::SkipEmptyParts))
+        {
+            bool ok = false;
+            const quint32 fid = id.toUInt(&ok);
+            if (ok && m_doc->fixture(fid) != nullptr)
+                ids.append(fid);
+        }
+        if (arg(1) == "all")
+            for (const Fixture *fxi : m_doc->fixtures())
+                ids.append(fxi->id());
+
+        if (arg(2) == "color")
+        {
+            const QString hex = arg(3);
+            const QColor color(hex.startsWith('#') ? hex : "#" + hex);
+            for (quint32 id : ids)
+            {
+                if (color.isValid())
+                    m_colors[id] = color;
+                else
+                    m_colors.remove(id);
+            }
+        }
+        else if (arg(2) == "level")
+        {
+            const int level = arg(3).toInt();
+            for (quint32 id : ids)
+            {
+                if (level < 0)
+                    m_levels.remove(id);
+                else
+                    m_levels[id] = uchar(qBound(0, level, 255));
+            }
+        }
+        else if (arg(2) == "release")
+        {
+            for (quint32 id : ids)
+            {
+                m_colors.remove(id);
+                m_levels.remove(id);
+                m_highlight.remove(id);
+            }
+        }
+        rebuild();
+        return looksMessage();
+    }
     else if (cmd == "fxchannels")
         return fixtureChannelsMessage(arg(1).toUInt());
     else
