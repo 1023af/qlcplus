@@ -99,7 +99,11 @@ QString MusicReactive::diagnostics() const
     if (!m_running)
         return QString();
     const QString capture = m_capture->diagnostics();
-    return QString("%1%2amostras analisadas %3")
+#ifndef QLC_ULTIMATE_BUILD
+#define QLC_ULTIMATE_BUILD "unknown"
+#endif
+    return QString("build %1 · %2%3amostras analisadas %4")
+            .arg(QLC_ULTIMATE_BUILD)
             .arg(capture, capture.isEmpty() ? QString() : QString(" · "))
             .arg(m_samplesReceived);
 }

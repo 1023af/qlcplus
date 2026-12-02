@@ -28,6 +28,7 @@
 class QAudioSource;
 class QIODevice;
 class WasapiLoopback;
+class QTimer;
 
 /** @addtogroup engine_audio Audio
  * @{
@@ -86,7 +87,7 @@ signals:
 
 private slots:
     void slotReadInput();
-    void slotLoopbackData(const QVector<float> &mono, int sampleRate);
+    void slotPollLoopback();
 
 private:
     bool startInput(const Device &device);
@@ -104,6 +105,7 @@ private:
     int m_inputSampleFormat;
 
     WasapiLoopback *m_loopback;
+    QTimer *m_pollTimer;   ///< collects the loopback audio on the GUI thread
 };
 
 /** @} */

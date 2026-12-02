@@ -21,6 +21,7 @@
 #include <QMediaDevices>
 #include <QAudioDevice>
 #include <QDebug>
+#include <QTimer>
 #include <QElapsedTimer>
 
 #include "audioreactivecapture.h"
@@ -29,6 +30,7 @@
 #include <atomic>
 #include <thread>
 #include <mutex>
+#include <memory>
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -39,62 +41,116 @@
  * WASAPI loopback (Windows)
  *****************************************************************************/
 
-class WasapiLoopback final : public QObject
+/* Everything the capture thread touches lives here, owned by a shared
+   pointer: if a driver call never returns, stop() can give the thread up
+   without the GUI waiting for it and without anything being freed under it */
+struct WasapiShared
 {
-    Q_OBJECT
+    std::atomic<bool> stop { false };
+    std::atomic<int> result { 0 };       ///< 0 opening, 1 running, -1 failed
+    std::atomic<bool> finished { false };
+    std::atomic<int> sampleRate { 0 };
+    std::atomic<qint64> packets { 0 };
+    std::atomic<qint64> frames { 0 };
+    std::atomic<qint64> silentFeeds { 0 };
+    std::atomic<qint64> errors { 0 };
+    std::atomic<quint32> lastError { 0 };
+    std::mutex mutex;                    ///< guards the fields below
+    QString error;
+    QString formatText;
+    QVector<float> buffer;
+};
 
+class WasapiLoopback final
+{
 public:
-    explicit WasapiLoopback(QObject *parent = nullptr)
-        : QObject(parent), m_stop(false), m_result(0), m_sampleRate(0) {}
-
-    ~WasapiLoopback() override { stop(); }
+    WasapiLoopback() = default;
+    ~WasapiLoopback() { stop(); }
 
     /** @a endpointId empty = default output device. Returns false and
      *  sets @a error when the stream cannot be opened. */
     bool start(const QString &endpointId, QString &error)
     {
         stop();
-        m_stop = false;
+        m_shared = std::make_shared<WasapiShared>();
+        std::shared_ptr<WasapiShared> shared = m_shared;
+        m_thread = std::thread([shared, endpointId]() { run(shared, endpointId); });
 
-        m_result = 0;
-        m_threadError.clear();
-        m_thread = std::thread([this, endpointId]() { run(endpointId); });
-
-        // wait for the stream to be opened (or to fail)
-        while (m_result.load() == 0)
+        // wait for the stream to be opened (or to fail), not forever
+        QElapsedTimer waited;
+        waited.start();
+        while (m_shared->result.load() == 0 && waited.elapsed() < 4000)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
-        if (m_result.load() < 0)
+        if (m_shared->result.load() == 1)
+            return true;
+
+        if (m_shared->result.load() == 0)
+            error = QObject::tr("Windows did not open the device within 4 seconds");
+        else
         {
-            if (m_thread.joinable())
-                m_thread.join();
-            error = m_threadError;
-            return false;
+            std::lock_guard<std::mutex> lock(m_shared->mutex);
+            error = m_shared->error;
         }
-        return true;
+        stop();
+        return false;
     }
 
+    /** Never blocks for long: a thread stuck in the driver is left behind */
     void stop()
     {
-        m_stop = true;
+        if (!m_shared)
+            return;
+        m_shared->stop = true;
         if (m_thread.joinable())
         {
             QElapsedTimer t;
             t.start();
-            m_thread.join();
-            qDebug() << "[MusicReactive] loopback thread stopped in" << t.elapsed() << "ms";
+            while (!m_shared->finished.load() && t.elapsed() < 1500)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (m_shared->finished.load())
+                m_thread.join();
+            else
+            {
+                qWarning() << "[MusicReactive] capture thread did not stop in 1.5 s: left behind";
+                m_thread.detach();
+            }
+            qDebug() << "[MusicReactive] loopback stopped in" << t.elapsed() << "ms";
         }
-        std::lock_guard<std::mutex> lock(m_bufferMutex);
-        m_buffer.clear();
-        m_deliveryPending = false;
+        m_shared.reset();
     }
 
-    /** Format and counters, for diagnostics() */
+    /** GUI thread: the audio collected since the last call */
+    QVector<float> take(int &sampleRate)
+    {
+        QVector<float> batch;
+        if (!m_shared)
+            return batch;
+        std::lock_guard<std::mutex> lock(m_shared->mutex);
+        batch.swap(m_shared->buffer);
+        sampleRate = m_shared->sampleRate.load();
+        return batch;
+    }
+
     QString diagnostics() const
     {
-        return QString("WASAPI loopback %1 · %2 Hz · pacotes %3 · entregas %4")
-                .arg(m_formatText).arg(m_sampleRate.load())
-                .arg(m_packets.load()).arg(m_delivered.load());
+        if (!m_shared)
+            return QString();
+        QString format;
+        {
+            std::lock_guard<std::mutex> lock(m_shared->mutex);
+            format = m_shared->formatText;
+        }
+        QString text = QString("WASAPI loopback %1 · %2 Hz · pacotes %3 · frames %4 · silêncio %5")
+                .arg(format).arg(m_shared->sampleRate.load())
+                .arg(m_shared->packets.load()).arg(m_shared->frames.load())
+                .arg(m_shared->silentFeeds.load());
+        if (m_shared->errors.load() > 0)
+            text += QString(" · erros %1 (último 0x%2)").arg(m_shared->errors.load())
+                    .arg(m_shared->lastError.load(), 8, 16, QLatin1Char('0'));
+        if (m_shared->finished.load())
+            text += QString(" · captura terminou");
+        return text;
     }
 
     /** Output endpoints that can be captured in loopback */
@@ -155,56 +211,19 @@ public:
         return list;
     }
 
-signals:
-    void dataReady(const QVector<float> &mono, int sampleRate);
-
 private:
-    /* WASAPI hands out a packet every ~10 ms. One queued signal per packet
-       floods the GUI thread: on Windows WM_PAINT and WM_TIMER are only
-       delivered when the message queue is empty, so the UI stops repainting
-       and every QTimer stops firing (meters frozen, Stop ignored, flash
-       rules never released). The capture thread collects the samples and
-       the GUI thread gets them in batches of >= 30 ms, with at most one
-       delivery waiting in the queue. */
-    void queueSamples(const QVector<float> &mono)
+    static void push(const std::shared_ptr<WasapiShared> &sh, const QVector<float> &mono)
     {
-        bool post = false;
-        {
-            std::lock_guard<std::mutex> lock(m_bufferMutex);
-            m_buffer += mono;
-            // drop the oldest audio if the GUI thread is busy for long
-            const int rate = qMax(1, m_sampleRate.load());
-            const int maxSamples = rate * 2;
-            if (m_buffer.size() > maxSamples)
-                m_buffer.remove(0, m_buffer.size() - maxSamples);
-            if (!m_deliveryPending && m_buffer.size() >= rate * 30 / 1000)
-            {
-                m_deliveryPending = true;
-                post = true;
-            }
-        }
-        if (post)
-            QMetaObject::invokeMethod(this, &WasapiLoopback::deliver, Qt::QueuedConnection);
+        std::lock_guard<std::mutex> lock(sh->mutex);
+        sh->buffer += mono;
+        // the GUI thread did not collect for 2 s: drop the oldest audio
+        const int maxSamples = qMax(1, sh->sampleRate.load()) * 2;
+        if (sh->buffer.size() > maxSamples)
+            sh->buffer.remove(0, sh->buffer.size() - maxSamples);
     }
 
-    /* GUI thread */
-    void deliver()
+    static void run(std::shared_ptr<WasapiShared> sh, QString endpointId)
     {
-        QVector<float> batch;
-        {
-            std::lock_guard<std::mutex> lock(m_bufferMutex);
-            batch.swap(m_buffer);
-            m_deliveryPending = false;
-        }
-        m_delivered++;
-        if (!batch.isEmpty() && !m_stop)
-            emit dataReady(batch, m_sampleRate.load());
-    }
-
-    void run(const QString &endpointId)
-    {
-        std::atomic<int> &result = m_result;
-        QString &error = m_threadError;
         const bool comInit = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         IMMDeviceEnumerator *enumerator = nullptr;
         IMMDevice *device = nullptr;
@@ -214,8 +233,11 @@ private:
 
         auto fail = [&](const QString &msg, HRESULT hr)
         {
-            error = QString("%1 (0x%2)").arg(msg).arg(quint32(hr), 8, 16, QLatin1Char('0'));
-            result = -1;
+            {
+                std::lock_guard<std::mutex> lock(sh->mutex);
+                sh->error = QString("%1 (0x%2)").arg(msg).arg(quint32(hr), 8, 16, QLatin1Char('0'));
+            }
+            sh->result = -1;
         };
 
         HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -245,16 +267,10 @@ private:
         hr = client->Start();
         if (FAILED(hr)) { fail("Cannot start the stream", hr); goto cleanup; }
 
-        m_sampleRate = int(format->nSamplesPerSec);
-        m_formatText = QString("%1 canais %2 bit (tag %3)").arg(format->nChannels)
-                           .arg(format->wBitsPerSample).arg(format->wFormatTag);
-        qDebug() << "[MusicReactive] loopback opened:" << m_formatText << m_sampleRate.load() << "Hz";
-        result = 1;
-
         {
-            const int channels = format->nChannels;
+            const int channels = qMax(1, int(format->nChannels));
             bool isFloat = format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
-            int bits = format->wBitsPerSample;
+            const int bits = format->wBitsPerSample;
             if (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE)
             {
                 const WAVEFORMATEXTENSIBLE *ext = reinterpret_cast<WAVEFORMATEXTENSIBLE *>(format);
@@ -262,31 +278,56 @@ private:
                 // compare the format tag part, avoiding a link dependency on ksguid
                 isFloat = ext->SubFormat.Data1 == WAVE_FORMAT_IEEE_FLOAT &&
                           ext->SubFormat.Data2 == 0x0000 && ext->SubFormat.Data3 == 0x0010;
-                bits = format->wBitsPerSample;
             }
+            sh->sampleRate = int(format->nSamplesPerSec);
+            {
+                std::lock_guard<std::mutex> lock(sh->mutex);
+                sh->formatText = QString("%1 canais %2 bit %3").arg(channels).arg(bits)
+                                     .arg(isFloat ? "float" : "int");
+            }
+            qDebug() << "[MusicReactive] loopback opened:" << channels << "ch" << bits << "bit"
+                     << (isFloat ? "float" : "int") << sh->sampleRate.load() << "Hz";
+            sh->result = 1;
 
             QVector<float> mono;
             ULONGLONG silentSince = GetTickCount64();
 
-            while (!m_stop)
+            while (!sh->stop.load())
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
-                UINT32 packet = 0;
                 bool gotData = false;
-                while (SUCCEEDED(capture->GetNextPacketSize(&packet)) && packet > 0)
+                // bounded: a driver that keeps reporting packets cannot keep
+                // this loop from seeing stop
+                for (int guard = 0; guard < 64 && !sh->stop.load(); guard++)
                 {
+                    UINT32 packet = 0;
+                    hr = capture->GetNextPacketSize(&packet);
+                    if (FAILED(hr))
+                    {
+                        sh->errors++;
+                        sh->lastError = quint32(hr);
+                        break;
+                    }
+                    if (packet == 0)
+                        break;
+
                     BYTE *data = nullptr;
                     UINT32 frames = 0;
                     DWORD flags = 0;
-                    if (FAILED(capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr)))
+                    hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+                    if (FAILED(hr))
+                    {
+                        sh->errors++;
+                        sh->lastError = quint32(hr);
                         break;
+                    }
 
                     mono.resize(int(frames));
                     for (UINT32 f = 0; f < frames; f++)
                     {
                         float acc = 0.0f;
-                        if (!(flags & AUDCLNT_BUFFERFLAGS_SILENT))
+                        if (data != nullptr && !(flags & AUDCLNT_BUFFERFLAGS_SILENT))
                         {
                             for (int c = 0; c < channels; c++)
                             {
@@ -297,15 +338,32 @@ private:
                                     acc += reinterpret_cast<const int16_t *>(data)[idx] / 32768.0f;
                                 else if (bits == 32)
                                     acc += reinterpret_cast<const int32_t *>(data)[idx] / 2147483648.0f;
+                                else if (bits == 24)
+                                {
+                                    const uint8_t *b = reinterpret_cast<const uint8_t *>(data) + idx * 3;
+                                    const int32_t v = int32_t((uint32_t(b[0]) << 8) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 24));
+                                    acc += v / 2147483648.0f;
+                                }
                             }
                         }
                         mono[int(f)] = acc / float(channels);
                     }
 
                     capture->ReleaseBuffer(frames);
-                    m_packets++;
-                    queueSamples(mono);
+                    sh->packets++;
+                    sh->frames += frames;
+                    if (frames == 0)
+                        break;
+                    push(sh, mono);
                     gotData = true;
+                }
+
+                // A device lost (unplugged, format changed) never recovers: stop here
+                if (hr == AUDCLNT_E_DEVICE_INVALIDATED || hr == AUDCLNT_E_SERVICE_NOT_RUNNING)
+                {
+                    std::lock_guard<std::mutex> lock(sh->mutex);
+                    sh->error = QString("Device lost (0x%1)").arg(quint32(hr), 8, 16, QLatin1Char('0'));
+                    break;
                 }
 
                 // Nothing is playing: WASAPI sends no packets at all, feed
@@ -315,8 +373,9 @@ private:
                     silentSince = now;
                 else if (now - silentSince >= 50)
                 {
-                    mono.fill(0.0f, m_sampleRate * int(now - silentSince) / 1000);
-                    queueSamples(mono);
+                    mono.fill(0.0f, sh->sampleRate.load() * int(now - silentSince) / 1000);
+                    push(sh, mono);
+                    sh->silentFeeds++;
                     silentSince = now;
                 }
             }
@@ -331,43 +390,31 @@ private:
         if (device) device->Release();
         if (enumerator) enumerator->Release();
         if (comInit) CoUninitialize();
-        if (result.load() == 0)
-            result = -1;
+        if (sh->result.load() == 0)
+            sh->result = -1;
+        sh->finished = true;
     }
 
-private:
+    std::shared_ptr<WasapiShared> m_shared;
     std::thread m_thread;
-    std::atomic<bool> m_stop;
-    std::atomic<int> m_result;   ///< 0 opening, 1 running, -1 failed
-    QString m_threadError;       ///< written by the thread before m_result = -1
-    std::atomic<int> m_sampleRate;
-    std::atomic<qint64> m_packets { 0 };
-    std::atomic<qint64> m_delivered { 0 };
-    QString m_formatText;             ///< written before m_result = 1
-    std::mutex m_bufferMutex;
-    QVector<float> m_buffer;          ///< filled by the capture thread
-    bool m_deliveryPending = false;   ///< guarded by m_bufferMutex
 };
 
 #else
 
 /* Other platforms: the system output is reached through monitor capture
- * devices, so there is no native loopback backend */
-class WasapiLoopback final : public QObject
+   devices (PulseAudio/PipeWire), listed as normal inputs */
+class WasapiLoopback final
 {
-    Q_OBJECT
 public:
-    explicit WasapiLoopback(QObject *parent = nullptr) : QObject(parent) {}
     bool start(const QString &, QString &error)
     {
         error = QObject::tr("Loopback capture is only available on Windows");
         return false;
     }
     void stop() {}
+    QVector<float> take(int &) { return QVector<float>(); }
     QString diagnostics() const { return QString(); }
     static QList<AudioReactiveCapture::Device> devices() { return {}; }
-signals:
-    void dataReady(const QVector<float> &mono, int sampleRate);
 };
 
 #endif
@@ -385,7 +432,10 @@ AudioReactiveCapture::AudioReactiveCapture(QObject *parent)
     , m_inputChannels(1)
     , m_inputSampleFormat(QAudioFormat::Int16)
     , m_loopback(nullptr)
+    , m_pollTimer(new QTimer(this))
 {
+    m_pollTimer->setInterval(20);
+    connect(m_pollTimer, &QTimer::timeout, this, &AudioReactiveCapture::slotPollLoopback);
     qRegisterMetaType<QVector<float>>("QVector<float>");
 }
 
@@ -455,9 +505,7 @@ bool AudioReactiveCapture::start(const Device &device)
 
     if (device.kind == Loopback)
     {
-        m_loopback = new WasapiLoopback(this);
-        connect(m_loopback, &WasapiLoopback::dataReady,
-                this, &AudioReactiveCapture::slotLoopbackData, Qt::QueuedConnection);
+        m_loopback = new WasapiLoopback();
         if (!m_loopback->start(device.id, m_error))
         {
             qWarning() << "[MusicReactive] loopback start failed:" << m_error;
@@ -465,6 +513,7 @@ bool AudioReactiveCapture::start(const Device &device)
             m_loopback = nullptr;
             return false;
         }
+        m_pollTimer->start();
     }
     else if (!startInput(device))
     {
@@ -534,6 +583,7 @@ bool AudioReactiveCapture::startInput(const Device &device)
 
 void AudioReactiveCapture::stop()
 {
+    m_pollTimer->stop();
     if (m_loopback)
     {
         m_loopback->stop();
@@ -617,12 +667,15 @@ QString AudioReactiveCapture::diagnostics() const
     return QString();
 }
 
-void AudioReactiveCapture::slotLoopbackData(const QVector<float> &mono, int sampleRate)
+void AudioReactiveCapture::slotPollLoopback()
 {
     if (m_loopback == nullptr)
         return;
-    m_sampleRate = sampleRate;
-    emit samplesReady(mono, sampleRate);
+    int rate = 0;
+    const QVector<float> mono = m_loopback->take(rate);
+    if (mono.isEmpty() || rate <= 0)
+        return;
+    m_sampleRate = rate;
+    emit samplesReady(mono, rate);
 }
 
-#include "audioreactivecapture.moc"

@@ -67,6 +67,17 @@ if(NOT ((QT_VERSION_MAJOR LESS 6)))
     )
 endif()
 
+# which build the operator runs: shown in the Music Reactive diagnostics
+execute_process(COMMAND git rev-parse --short HEAD
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                OUTPUT_VARIABLE QLC_ULTIMATE_BUILD
+                OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT QLC_ULTIMATE_BUILD)
+    set(QLC_ULTIMATE_BUILD "unknown")
+endif()
+set_source_files_properties(musicreactive.cpp PROPERTIES
+    COMPILE_DEFINITIONS "QLC_ULTIMATE_BUILD=\"${QLC_ULTIMATE_BUILD}\"")
+
 if((((QT_VERSION_MAJOR LESS 5)) AND (APPLE)))
     if (${PORTAUDIO_2_FOUND})
         target_sources(${module_name} PRIVATE

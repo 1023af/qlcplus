@@ -27,6 +27,8 @@
 #include <QGroupBox>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QCloseEvent>
+#include <QSettings>
 #include <QSpinBox>
 #include <QSlider>
 #include <QPainter>
@@ -160,9 +162,17 @@ MusicReactiveWindow::MusicReactiveWindow(QWidget *parent, Doc *doc)
     signalTimer->start();
 }
 
+void MusicReactiveWindow::closeEvent(QCloseEvent *event)
+{
+    // a capture nobody sees keeps the device busy: stop it unless asked not to
+    if (!m_backgroundCheck->isChecked() && m_doc->musicReactive()->isRunning())
+        m_doc->musicReactive()->stop();
+    QWidget::closeEvent(event);
+}
+
 MusicReactiveWindow::~MusicReactiveWindow()
 {
-    // the engine keeps running when the window is closed
+    // closeEvent() stopped the engine unless "keep listening" is on
     s_instance = nullptr;
 }
 
@@ -246,7 +256,16 @@ void MusicReactiveWindow::buildUi()
     setLay->addWidget(new QLabel(tr("Hit threshold"), setBox), 2, 0);
     setLay->addWidget(m_thresholdSpin, 2, 1, 1, 2);
     setLay->addWidget(m_syncTempoCheck, 3, 0, 1, 3);
-    setLay->setRowStretch(4, 1);
+
+    m_backgroundCheck = new QCheckBox(tr("Keep listening when this window is closed"), setBox);
+    m_backgroundCheck->setToolTip(tr("Off: closing the window stops the audio capture and releases the device"));
+    m_backgroundCheck->setChecked(QSettings().value("musicreactive/background", false).toBool());
+    connect(m_backgroundCheck, &QCheckBox::toggled, this, [](bool on)
+    {
+        QSettings().setValue("musicreactive/background", on);
+    });
+    setLay->addWidget(m_backgroundCheck, 4, 0, 1, 3);
+    setLay->setRowStretch(5, 1);
     middle->addWidget(setBox, 2);
     main->addLayout(middle, 2);
 

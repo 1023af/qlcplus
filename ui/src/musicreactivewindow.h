@@ -30,6 +30,7 @@ class QTableWidget;
 class QPushButton;
 class QComboBox;
 class QCheckBox;
+class QCloseEvent;
 class QSlider;
 class QLabel;
 class LevelMeter;
@@ -64,6 +65,10 @@ private:
     void storeRules();
     void updateRunningState(bool running);
 
+protected:
+    /** Closing the window stops the capture, unless asked to keep listening */
+    void closeEvent(QCloseEvent *event) override;
+
 private slots:
     void slotStartStop();
     void slotDeviceChanged(int index);
@@ -96,6 +101,7 @@ private:
     QCheckBox *m_autoGainCheck;
     QDoubleSpinBox *m_thresholdSpin;
     QCheckBox *m_syncTempoCheck;
+    QCheckBox *m_backgroundCheck;
 
     QTableWidget *m_rulesTable;
     QPushButton *m_addRuleButton;
