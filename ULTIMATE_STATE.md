@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
 | CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
 | Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 38/38 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes) |
+| `webaccesslive_test` | 40/40 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -48,7 +48,11 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 
 **Fader "Todas as luzes"** (barra de cima, Caverna e linha de comandos `All At 60` / `All 0`, comando `alllevel`): acende todas as luzes a branco ao nível escolhido, por cima do show. A 0 larga e as luzes voltam ao show. O **Dimmer geral** (Grand Master) continua a ser um teto: só reduz o que está aceso. Estado: campo 14 do `LIVE|state|`.
 
-**Modo Caverna** (botão 🦇): ecrã cheio, BLACKOUT, SALA, dimmer grande, GO/BACK com a cue atual e a seguinte, strobe e blinder a segurar, memórias, executores. Mantém o ecrã ligado (Wake Lock). Para sair é preciso segurar 1 s. Espaço = GO.
+**Efeitos ao ritmo** (botão ♪ AO RITMO no painel da luz e na Caverna, comando `fxsync`, `Sync On/Off` e `Bpm 120` na linha de comandos): strobe dá um flash por batida, respirar uma respiração a cada 2 batidas, arco-íris dá a volta em 8 batidas, polícia troca a cada meia batida. O TAP é o mesmo em todo o lado (DJ, painel da luz, Caverna). Estado: campo 15 do `LIVE|state|`.
+
+**Executores na linha de comandos**: `Executor 3 At 50`, `Exec 3 At +10`, `Executor 3 Go`, `Executor 3 Off`, `Executor 2.4 At Full` (página 2). Lê as páginas de `live.exec`.
+
+**Modo Caverna** (botão 🦇): ecrã cheio, BLACKOUT, SALA, dimmer grande, GO/BACK com a cue atual e a seguinte, strobe e blinder a segurar, memórias, executores. Mantém o ecrã ligado (Wake Lock). Para sair é preciso segurar 1 s. Espaço = GO. Tem também TAP/BPM, ♪ AO RITMO e as cores rápidas para todas as luzes (acendem a 100% se o fader TODAS estiver no show; SHOW larga a cor).
 
 **Luz de sala / emergência** (🚨): todas as luzes a branco 100%, acima de tudo: blackout desligado, dimmer geral a 100%, efeitos e strobe suspensos. Ao desligar volta tudo como estava. Também por comando: `Emergency` / `Sala`. Testado.
 
@@ -73,8 +77,8 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 ## Roadmap por prioridades
 
 1. **Confirmar o Music Reactive no PC real** com o build novo: ler a linha Diagnostic, corrigir a causa que ela mostrar.
-2. **Executores, 2.ª parte**: Swop/Temp, masters de grupo e velocidade, executores na linha de comandos (`Executor 3 At 50`) e no QLC+ 5 nativo, MIDI e OSC para os faders.
-3. **Caverna, 2.ª parte**: grupos rápidos com cor, BPM/TAP, escolher a peça dentro do modo.
+2. **Executores, 2.ª parte**: Swop/Temp, masters de grupo e velocidade, executores no QLC+ 5 nativo, MIDI e OSC para os faders.
+3. **Caverna, 2.ª parte**: grupos rápidos e escolher a peça dentro do modo (BPM/TAP e cores já feitos).
 4. **Teatro** (§6): imprimir a folha de cues, importar o guião de DOCX/PDF, aviso de cue sem tempo ou vazia, modo ensaio, part cues e prioridades.
 5. **Efeitos** (§5): editor com fase, espalhamento, asas, blocos, direção e curvas, sobre os efeitos por luz e o `dimfx` atuais, com gravação e associação a executores.
 6. **Protocolos** (§8): OSC de entrada para a linha de comandos (Companion/TouchOSC), MIDI para executores. Art-Net e sACN já existem no QLC+: validar e documentar.

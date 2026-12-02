@@ -253,6 +253,19 @@ body.emergency #emergBanner { display: block; }
 .cv-info .nx { color: var(--warn); }
 .cv-fx { display: grid; grid-template-columns: 1fr 1fr 0.8fr; gap: 10px; margin-top: 10px; }
 .cv-fx .btn { min-height: 90px; font-size: 22px; font-weight: 900; min-width: 0; }
+.beatrow { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 8px; align-items: center; margin-top: 12px; }
+.beatrow .btn { min-width: 0; }
+.bpmval { font-size: 14px; color: var(--muted, #8a96a8); white-space: nowrap; }
+.bpmval b { font-size: 22px; color: var(--fg, #fff); }
+.tapbtn.on { background: var(--warn); border-color: var(--warn); color: #1a1000; }
+.cv-beat { display: grid; grid-template-columns: 1fr 0.7fr 1fr; gap: 10px; margin-top: 10px; align-items: stretch; }
+.cv-beat .btn { min-height: 80px; font-size: 22px; font-weight: 900; min-width: 0; }
+.cv-bpm { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid #2a3445; border-radius: 14px; }
+.cv-bpm b { font-size: 34px; line-height: 1; }
+.cv-bpm small { font-size: 12px; color: #8a96a8; letter-spacing: .1em; }
+.cv-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.cv-cols button { min-height: 64px; border-radius: 14px; border: 2px solid #2a3445; font-weight: 800; font-size: 13px; color: #000; cursor: pointer; }
+.cv-cols button.show { background: #1a2130; color: #fff; }
 .cv-h { font-size: 13px; letter-spacing: .08em; color: #8a96a8; margin: 16px 2px 6px; font-weight: 700; }
 .cv-mems { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .cv-mems .btn { min-height: 70px; font-size: 18px; min-width: 0; }
@@ -441,6 +454,12 @@ body.emergency #emergBanner { display: block; }
       <div class="fxgrid" id="ltFx"></div>
       <div class="slab"><span>Velocidade do efeito</span><span id="ltFxSpeedVal">50%</span></div>
       <input type="range" id="ltFxSpeed" min="0" max="255" value="128" aria-label="Velocidade do efeito">
+      <div class="beatrow">
+        <button class="btn" id="ltSync">♪ AO RITMO</button>
+        <button class="btn tapbtn" id="ltTap">TAP</button>
+        <span class="bpmval"><b id="ltBpm">--</b> BPM</span>
+      </div>
+      <div class="hint" style="margin-top:4px">Com <b>AO RITMO</b> ligado, strobe, respirar, arco-íris e polícia seguem a música em vez da velocidade. Bate no <b>TAP</b> 4 vezes ao ritmo.</div>
       <div class="row" style="margin:12px 0 0">
         <button class="btn" id="ltLocate" style="flex:1">LOCALIZAR</button>
         <button class="btn" id="ltRelease" style="flex:1">LARGAR</button>
@@ -877,6 +896,13 @@ body.emergency #emergBanner { display: block; }
     <button class="btn" id="cvBlinder">💡 BLINDER</button>
     <button class="btn" id="cvRelease">LARGAR</button>
   </div>
+  <div class="cv-beat">
+    <button class="btn tapbtn" id="cvTap">TAP</button>
+    <div class="cv-bpm"><b id="cvBpm">--</b><small>BPM</small></div>
+    <button class="btn" id="cvSync">♪ AO RITMO</button>
+  </div>
+  <div class="cv-h">COR DE TODAS AS LUZES</div>
+  <div class="cv-cols" id="cvCols"></div>
   <div class="cv-h">MEMÓRIAS</div>
   <div class="cv-mems" id="cvMems"></div>
   <div class="cv-h">EXECUTORES</div>
@@ -938,6 +964,7 @@ body.emergency #emergBanner { display: block; }
         state.pos = p[9] || "off"; state.move = p[10] || "none"; state.dimfx = p[11] || "none";
         state.emergency = +(p[13] || 0);
         state.all = p[14] === undefined ? -1 : +p[14];
+        state.sync = +p[15] || 0;
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -1026,7 +1053,8 @@ body.emergency #emergBanner { display: block; }
 
   /* ----------------------------- state ----------------------------- */
   function renderState() {
-    $("bpm").textContent = state.bpm > 0 ? state.bpm : "--";
+    for (const id of ["bpm", "ltBpm", "cvBpm"]) $(id).textContent = state.bpm > 0 ? state.bpm : "--";
+    for (const id of ["ltSync", "cvSync"]) $(id).classList.toggle("on", !!state.sync);
     for (const id of ["blackout", "blackout2", "hdrBlackout"]) $(id).classList.toggle("on", !!state.blackout);
     $("strobeLatch").classList.toggle("on", !!state.strobe);
     $("blinderHold").classList.toggle("on", !!state.blinder);
@@ -1153,18 +1181,40 @@ body.emergency #emergBanner { display: block; }
     if (name !== null) live("store", name.replace(/\|/g, "/"));
   });
 
+  // TAP: the same tempo for the DJ tab, the Lights panel and the cave
   const taps = [];
-  $("tap").addEventListener("pointerdown", () => {
+  function tapNow(btn) {
     const now = performance.now();
     if (taps.length && now - taps[taps.length - 1] > 2000) taps.length = 0;
     taps.push(now); if (taps.length > 8) taps.shift();
     if (taps.length >= 3) {
       const avg = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
       const bpm = Math.round(60000 / avg);
-      if (bpm >= 20 && bpm <= 300) { state.bpm = bpm; $("bpm").textContent = bpm; live("bpm", bpm); }
+      if (bpm >= 20 && bpm <= 300) {
+        state.bpm = bpm;
+        for (const id of ["bpm", "ltBpm", "cvBpm"]) $(id).textContent = bpm;
+        live("bpm", bpm);
+      }
     }
-    $("tap").classList.add("on"); setTimeout(() => $("tap").classList.remove("on"), 90);
+    btn.classList.add("on"); setTimeout(() => btn.classList.remove("on"), 90);
+  }
+  for (const id of ["tap", "ltTap", "cvTap"]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); tapNow($(id)); });
+  for (const id of ["ltSync", "cvSync"]) $(id).addEventListener("click", () => {
+    state.sync = state.sync ? 0 : 1; renderState(); live("fxsync", state.sync);
   });
+  // cave colours: paint every light; lights them up when the "all" fader is on the show
+  (function () {
+    const box = $("cvCols");
+    for (const [name, hex] of COLORS) {
+      const b = document.createElement("button"); b.style.background = "#" + hex; b.title = name; b.setAttribute("aria-label", name);
+      b.onclick = () => { live("fxset", "all", "color", hex); if (!(state.all > 0)) live("alllevel", 255); };
+      box.appendChild(b);
+    }
+    const back = document.createElement("button"); back.className = "show"; back.textContent = "SHOW";
+    back.title = "Larga a cor e devolve as luzes ao show";
+    back.onclick = () => { live("fxset", "all", "color", "off"); live("alllevel", 0); };
+    box.appendChild(back);
+  })();
 
   function renderFunctions() {
     const types = ["Todas"].concat([...new Set(functions.map((f) => f.type))].sort());
@@ -1741,7 +1791,7 @@ body.emergency #emergBanner { display: block; }
     $("cmdSel").append("Seleção: ", b);
     if (sel.length) $("cmdSel").append(" — " + sel.map((id) => { const f = fixtures.find((x) => x.id === id); return (+id + 1) + " " + (f ? f.name : ""); }).join(", "));
     // what the command changed shows everywhere
-    live("state"); live("looks"); live("memget");
+    live("state"); live("looks"); live("memget"); live("exstate");
     if (cueList()) { live("cues", cueList()); live("cuestate"); }
   }
   function renderSuggestions(parts) {

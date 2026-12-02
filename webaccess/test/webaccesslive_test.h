@@ -67,6 +67,8 @@ private slots:
     void emergencyLight();
     void executors();
     void allFixturesFader();
+    void effectsFollowBpm();
+    void commandLineExecutorsAndBpm();
 
 private:
     Fixture *buildLed(quint32 address);

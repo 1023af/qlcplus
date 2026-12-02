@@ -74,6 +74,9 @@ const QList<QPair<QString, QStringList>> &keywordTable()
         { "HELP",      { "help", "ajuda", "?" } },
         { "EMERGENCY", { "emergency", "emergencia", "sala", "houselight" } },
         { "ALL",       { "all", "todas", "tudo" } },
+        { "EXECUTOR",  { "executor", "exec", "ex", "executores" } },
+        { "BPM",       { "bpm" } },
+        { "SYNC",      { "sync", "ritmo" } },
         { "PLUS",      { "+" } },
         { "MINUS",     { "-" } },
         { "EQUALS",    { "=" } },
@@ -168,6 +171,8 @@ QStringList LiveCommandLine::help()
         "Blackout  ·  Blackout On  ·  Master 80",
         "Emergency  ·  Emergency Off  — luz de sala: tudo a branco 100%",
         "All At 60  — acende todas as luzes a 60%  ·  All At 0 — devolve ao show",
+        "Executor 3 At 50  ·  Executor 3 Go  ·  Executor 3 Off  ·  Executor 2.4 At Full (página 2)",
+        "Bpm 120  — muda o ritmo  ·  Sync On / Sync Off — efeitos das luzes ao ritmo",
         "Go  ·  Go-  ·  Goto Cue 5",
         "Store Cue 5 \"Abertura\"  ·  Store Scene \"Final\"  ·  Store Memory \"Azul\"",
         "Memory 2  ·  Memory \"Azul\"  — chama uma memória",
@@ -716,6 +721,78 @@ LiveCommandLine::Result LiveCommandLine::executeOne(const QList<Token> &t, int d
                               : QObject::tr("Todas as luzes devolvidas ao show");
         return r;
     }
+    if (first == "BPM")
+    {
+        if (t.count() < 2 || t.at(1).type != Number)
+            return fail(QObject::tr("Bpm precisa do ritmo (ex.: Bpm 120)"));
+        const int bpm = qBound(20, int(std::lround(t.at(1).text.toDouble())), 300);
+        m_live->handleCommand({ "bpm", QString::number(bpm) });
+        r.message = QObject::tr("Ritmo a %1 BPM").arg(bpm);
+        return r;
+    }
+    if (first == "SYNC")
+    {
+        const bool off = t.count() > 1 && t.at(1).key == "OFF";
+        m_live->handleCommand({ "fxsync", off ? "0" : "1" });
+        r.message = off ? QObject::tr("Efeitos das luzes com a velocidade própria")
+                        : QObject::tr("Efeitos das luzes ao ritmo (%1 BPM)")
+                              .arg(m_doc->inputOutputMap()->bpmNumber());
+        return r;
+    }
+    if (first == "EXECUTOR")
+    {
+        // Executor 3 At 50 / Executor 3 Go / Executor 3 Off / Executor 2.4 At Full (page 2)
+        if (t.count() < 3 || t.at(1).type != Number)
+            return fail(QObject::tr("Diz o executor e o que fazer (ex.: Executor 3 At 50)"));
+        const QString n = t.at(1).text;
+        int page = 1;
+        int slot = 0;
+        if (n.contains('.'))
+        {
+            page = n.section('.', 0, 0).toInt();
+            slot = n.section('.', 1, 1).toInt();
+        }
+        else
+            slot = n.toInt();
+        const QJsonArray pages = QJsonDocument::fromJson(m_doc->extraData("live.exec").toUtf8())
+                                     .object().value("pages").toArray();
+        if (page < 1 || page > pages.count())
+            return fail(QObject::tr("Não há página %1 de executores").arg(page));
+        const QJsonArray slotList = pages.at(page - 1).toObject().value("slots").toArray();
+        const QJsonObject ex = slot >= 1 && slot <= slotList.count() ? slotList.at(slot - 1).toObject()
+                                                                   : QJsonObject();
+        const QString type = ex.value("type").toString();
+        if (type.isEmpty())
+            return fail(QObject::tr("O executor %1 está vazio: escolhe o que ele toca na aba Executores").arg(n));
+        const QString key = QString("%1:%2").arg(page - 1).arg(slot - 1);
+        const QString ref = QString::number(ex.value("ref").toInt());
+        const QString name = ex.value("name").toString();
+        i = 2;
+        if (t.at(i).key == "GO")
+        {
+            m_live->handleCommand({ "exgo", key, type, ref });
+            r.message = QObject::tr("Executor %1 (%2): GO").arg(n, name);
+            return r;
+        }
+        if (type == "cuelist")
+            return fail(QObject::tr("O executor %1 é uma peça: usa Executor %1 Go").arg(n));
+        int value = 0;
+        bool relative = false;
+        if (t.at(i).key == "OFF")
+            i++;
+        else
+        {
+            if (t.at(i).key == "AT")
+                i++;
+            if (!parseValue(t, i, value, relative, error))
+                return fail(error);
+        }
+        int level = relative ? m_live->m_executors.value(key).level + toLevel(value) : toLevel(value);
+        level = qBound(0, level, 255);
+        m_live->handleCommand({ "exfader", key, type, ref, QString::number(level) });
+        r.message = QObject::tr("Executor %1 (%2) a %3%").arg(n, name).arg(toPercent(level));
+        return r;
+    }
     if (first == "EMERGENCY")
     {
         const bool off = t.count() > 1 && t.at(1).key == "OFF";
@@ -1190,7 +1267,7 @@ QList<QPair<QString, QString>> LiveCommandLine::suggest(const QString &line) con
     if (before.isEmpty() || before == "SEMI")
         words = { "Fixture", "Group", "At", "Color", "Effect", "Clear", "Off", "Release", "Blackout",
                   "Go", "Go-", "Goto", "Store", "Memory", "Macro", "Master", "Fade", "Park", "Unpark",
-                  "Highlight", "Set", "Emergency", "All", "Help" };
+                  "Highlight", "Set", "Emergency", "All", "Executor", "Bpm", "Sync", "Help" };
     else
         words = { "Thru", "At", "Color", "Effect", "Position", "Off", "Park", "Unpark", "Highlight" };
     for (const QString &w : words)

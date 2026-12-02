@@ -59,7 +59,7 @@ public:
     /** Process one command (without the "QLC+LIVE" prefix) */
     QString handleCommand(const QStringList &args);
 
-    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder" */
+    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync" */
     QString stateMessage() const;
 
     /** @reimp */
@@ -216,6 +216,7 @@ public:
         int fromLevel = -1;
         qint64 fadeStart = 0;
         int fadeMs = 0;
+        double beatHz = 0.0;      ///< > 0: strobe/breathe/rainbow/police follow the BPM
     };
     /** Values of one fixture at @a seconds (effects and transitions) */
     static void fxLookValues(const Fixture *fxi, const FxLook &look, double seconds,
@@ -232,6 +233,7 @@ private:
     /* emergency: every fixture full white, above everything else */
     /* "all fixtures" fader: -1 = not used (the show controls the levels) */
     int m_allLevel = -1;
+    bool m_fxSync = false;  // per fixture effects follow the BPM (TAP)
     bool m_emergency = false;
     uchar m_preEmergencyGm = 255;
     bool m_preEmergencyBlackout = false;

@@ -1243,7 +1243,7 @@ void WebAccessLive_Test::emergencyLight()
 
     QString reply = live.handleCommand(QStringList() << "emergency" << "1");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|1|-1"));     // emergency on, "all" fader unused
+    QVERIFY(reply.endsWith("|1|-1|0"));     // emergency on, "all" fader unused
     QVERIFY(!io->blackout());
     QCOMPARE(int(io->grandMasterValue()), 255);
     QMap<Key, uchar> v = live.computeValues();
@@ -1255,7 +1255,7 @@ void WebAccessLive_Test::emergencyLight()
 
     // off: previous grand master and blackout come back, the show too
     reply = live.handleCommand(QStringList() << "emergency" << "0");
-    QVERIFY(reply.endsWith("|0|-1"));
+    QVERIFY(reply.endsWith("|0|-1|0"));
     QCOMPARE(int(io->grandMasterValue()), 40);
     QVERIFY(io->blackout());
     QCOMPARE(live.computeValues().value(Key(led->id(), 1)), uchar(255));
@@ -1330,7 +1330,7 @@ void WebAccessLive_Test::allFixturesFader()
     // from nothing lit: every fixture lights up, white where no colour
     QString reply = live.handleCommand(QStringList() << "alllevel" << "153");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|153"));
+    QVERIFY(reply.endsWith("|153|0"));
     QMap<Key, uchar> v = live.computeValues();
     QCOMPARE(v.value(Key(led->id(), 0)), uchar(153));
     QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
@@ -1345,7 +1345,7 @@ void WebAccessLive_Test::allFixturesFader()
 
     // 0: back to the show, the colour stays chosen
     reply = live.handleCommand(QStringList() << "alllevel" << "0");
-    QVERIFY(reply.endsWith("|-1"));
+    QVERIFY(reply.endsWith("|-1|0"));
     v = live.computeValues();
     QVERIFY(!v.contains(Key(par->id(), 0)));
 
@@ -1354,6 +1354,89 @@ void WebAccessLive_Test::allFixturesFader()
     QCOMPARE(live.computeValues().value(Key(par->id(), 0)), uchar(153));
     QCOMPARE(cmdReply(live, "All 0").at(2), QString("ok"));
     QVERIFY(!live.computeValues().contains(Key(par->id(), 0)));
+}
+
+
+void WebAccessLive_Test::effectsFollowBpm()
+{
+    Fixture *led = buildLed(0);    // dimmer, R, G, B, amber, shutter
+    QMap<Key, uchar> v;
+
+    // strobe synced at 60 BPM: one short flash at the start of every beat
+    WebAccessLive::FxLook look;
+    look.level = 255;
+    look.effect = WebAccessLive::FxStrobe;
+    look.beatHz = 1.0;
+    WebAccessLive::fxLookValues(led, look, 2.05, v);
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(255));
+    v.clear();
+    WebAccessLive::fxLookValues(led, look, 2.5, v);
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(0));
+
+    // rainbow synced at 120 BPM: the whole wheel in 8 beats, so cyan after 4 beats (2 s)
+    look.effect = WebAccessLive::FxRainbow;
+    look.beatHz = 2.0;
+    v.clear();
+    WebAccessLive::fxLookValues(led, look, 2.0, v);
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(0));
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(255));
+
+    // the command and the state
+    WebAccessLive live(m_doc);
+    QString reply = live.handleCommand(QStringList() << "fxsync" << "1");
+    QVERIFY(reply.startsWith("LIVE|state|"));
+    QVERIFY(reply.endsWith("|-1|1"));
+    reply = live.handleCommand(QStringList() << "fxsync" << "0");
+    QVERIFY(reply.endsWith("|-1|0"));
+}
+
+void WebAccessLive_Test::commandLineExecutorsAndBpm()
+{
+    Fixture *led = buildLed(0);
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "memset"
+                       << QString("{\"list\":[{\"name\":\"Azul\",\"fx\":{\"%1\":[\"0000ff\",255,0,128]}}]}").arg(led->id()));
+    live.handleCommand(QStringList() << "execset"
+                       << "{\"pages\":[{\"name\":\"P1\",\"slots\":[{\"type\":\"memory\",\"ref\":0,\"name\":\"Azul\"}]},"
+                          "{\"name\":\"P2\",\"slots\":[null,{\"type\":\"memory\",\"ref\":0,\"name\":\"Azul\"}]}]}");
+
+    QString reply = live.handleCommand(QStringList() << "cmdline" << "Executor 1 At 50");
+    QVERIFY2(reply.startsWith("LIVE|cmd|ok|"), qPrintable(reply));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(128));
+    QVERIFY(live.handleCommand(QStringList() << "exstate").contains("0:0|128|"));
+
+    reply = live.handleCommand(QStringList() << "cmdline" << "Exec 1 At +10");
+    QVERIFY2(reply.startsWith("LIVE|cmd|ok|"), qPrintable(reply));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(154));
+
+    reply = live.handleCommand(QStringList() << "cmdline" << "Executor 1 Off");
+    QVERIFY(reply.startsWith("LIVE|cmd|ok|"));
+    QVERIFY(live.computeValues().isEmpty());
+
+    // page 2, slot 2
+    reply = live.handleCommand(QStringList() << "cmdline" << "Executor 2.2 At Full");
+    QVERIFY2(reply.startsWith("LIVE|cmd|ok|"), qPrintable(reply));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(255));
+    live.handleCommand(QStringList() << "cmdline" << "Executor 2.2 Off");
+
+    // GO toggles
+    live.handleCommand(QStringList() << "cmdline" << "Executor 1 Go");
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(255));
+
+    // errors
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Executor 5 At 50").startsWith("LIVE|cmd|error|"));
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Executor 3.1 At 50").startsWith("LIVE|cmd|error|"));
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Executor").startsWith("LIVE|cmd|error|"));
+
+    // BPM and sync
+    reply = live.handleCommand(QStringList() << "cmdline" << "Bpm 128");
+    QVERIFY(reply.startsWith("LIVE|cmd|ok|"));
+    QCOMPARE(m_doc->inputOutputMap()->bpmNumber(), 128);
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Sync On").startsWith("LIVE|cmd|ok|"));
+    QVERIFY(live.handleCommand(QStringList() << "state").endsWith("|1"));
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Sync Off").startsWith("LIVE|cmd|ok|"));
+    QVERIFY(live.handleCommand(QStringList() << "state").endsWith("|0"));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

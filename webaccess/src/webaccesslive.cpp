@@ -441,23 +441,26 @@ void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double 
 
     /* effect on top */
     const double s = qBound(0, look.speed, 255) / 255.0;
-    const double hz = 0.2 + s * 3.8;                 // 0.2 .. 4 per second
+    // synced to the BPM: one cycle per beat (strobe: one flash per beat)
+    const double hz = look.beatHz > 0 ? look.beatHz : 0.2 + s * 3.8;   // 0.2 .. 4 per second
     const quint32 seed = fxi->id() * 2654435761u;
     const double phase = look.count > 1 ? double(look.index) / double(look.count) : 0.0;
     switch (look.effect)
     {
         case FxStrobe:
         {
-            const double f = 2.0 + s * 18.0;          // 2 .. 20 flashes per second
-            if (std::fmod(seconds * f, 1.0) >= 0.3)
+            const double f = look.beatHz > 0 ? look.beatHz : 2.0 + s * 18.0;   // 2 .. 20 per second
+            if (std::fmod(seconds * f, 1.0) >= (look.beatHz > 0 ? 0.15 : 0.3))
                 level = 0;
         }
         break;
         case FxBreathe:
+            // synced: one breath every two beats
             level *= 0.08 + 0.92 * (0.5 - 0.5 * std::cos(2.0 * M_PI * (seconds * hz * 0.5 + phase)));
         break;
         case FxRainbow:
-            color = QColor::fromHsvF(std::fmod(seconds * hz * 0.15 + phase, 1.0), 1.0, 1.0);
+            // synced: the whole wheel in 8 beats
+            color = QColor::fromHsvF(std::fmod(seconds * hz * (look.beatHz > 0 ? 0.125 : 0.15) + phase, 1.0), 1.0, 1.0);
             hasColor = true;
         break;
         case FxCandle:
@@ -1015,6 +1018,7 @@ void WebAccessLive::rebuild()
         {
             look.effect = m_effects.value(id).first;
             look.speed = m_effects.value(id).second;
+            look.beatHz = (m_fxSync && bpm > 0) ? double(bpm) / 60.0 : 0.0;
             look.index = perEffect.value(look.effect);
             perEffect[look.effect]++;
         }
@@ -1257,7 +1261,7 @@ QString WebAccessLive::stateMessage() const
     for (quint32 id : m_selection)
         sel << QString::number(id);
     std::sort(sel.begin(), sel.end());
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
@@ -1270,7 +1274,8 @@ QString WebAccessLive::stateMessage() const
             .arg(QString(dimfx[m_dimFxMode]))
             .arg(sel.isEmpty() ? QString("all") : sel.join(','))
             .arg(m_emergency ? 1 : 0)
-            .arg(m_allLevel);
+            .arg(m_allLevel)
+            .arg(m_fxSync ? 1 : 0);
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -1685,6 +1690,13 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return m_cmdline->suggestMessage(args.mid(1).join('|'));
     else if (cmd == "cmdhelp")
         return QString("LIVE|cmdhelp|") + LiveCommandLine::help().join('|');
+    else if (cmd == "fxsync")
+    {
+        // fxsync|0/1: strobe, breathe, rainbow and police of the Lights tab follow the BPM
+        m_fxSync = arg(1) != "0";
+        rebuild();
+        return stateMessage();
+    }
     else if (cmd == "alllevel")
     {
         // "All fixtures" fader: lights every fixture at this level (white
