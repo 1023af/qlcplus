@@ -1,0 +1,73 @@
+# QLC+ Ultimate — estado do projeto
+
+Branch `ultimate` em https://github.com/1023af/qlcplus. Atualizado a cada etapa.
+O `ROADMAP.md` tem o histórico das funções. Este ficheiro diz o que está feito,
+o que está testado, o que falha e o que vem a seguir.
+
+## Build e testes (último ponto de controlo)
+
+| O quê | Estado |
+|---|---|
+| QLC+ 5 (qmlui), gcc, `-Werror` | compila |
+| QLC+ 4 (ui), gcc, `-Werror` | compila |
+| Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
+| CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
+| Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
+| `webaccesslive_test` | 35/35 (Live, cues, efeitos, memórias, linha de comandos) |
+| `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
+| `sceneassistant_test` | 19/19 |
+
+Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
+(ver `/tmp/runtests.sh` na máquina de desenvolvimento; usa `QT_QPA_PLATFORM=offscreen`).
+
+## O que está feito e como foi verificado
+
+**Live (página web `/live`, QLC+ 4 e 5)**: `webaccess/res/live.html`, `webaccess/src/webaccesslive.*`, `theatrecueengine.*`, `livecommandline.*`
+- Luzes: seleção, intensidade, cor (fixa, tom/saturação, quente/frio), 8 efeitos, transições, memórias, localizar e largar. Testes unitários, DMX verificado com o QLC+ 5 a correr.
+- Comandos (grandMA): ver abaixo. Testes unitários, DMX verificado no browser em ecrã de telemóvel.
+- DJ, Teatro (cues com tracking, fades, follow, delay, manual, preview, relógio), Palco 2D, Guião, Testes, Ferramentas (diagnóstico, monitor DMX). Testes unitários.
+- Cues e STORE gravam o palco real (universos), não só o programador do Live.
+- Telemóvel: abas em baixo, dimmer geral e blackout sempre visíveis. Verificado com screenshots a 390 px e 1366 px.
+
+**Linha de comandos** (`webaccess/src/livecommandline.*`, aba ⌨️ Comandos)
+- `Fixture 1 Thru 4 + 6 - 2 At 50`, `Group 1 At Full`, `Fixture "Par 1"`, `At +10`
+- `Color Red|#ff8800`, `Effect Fire 60`, `Position Home`
+- `Off`, `Clear`, `ClearAll`/`Release`, `Blackout [On|Off]`, `Master 80`, `Fade 2`
+- `Go`, `Go-`, `Goto Cue 5`
+- `Store Cue 5 "Nome" Fade 2`, `Store Scene "x"`, `Store Memory "x"`, `Memory 2|"x"`
+- `Park`, `Unpark`, `Macro 1 = ...; ...`, `Macro 1`, `Macro Delete 1`, `Set $v = 50`
+- Aliases PT/EN (F, G, T, @, Cor, Efeito, Gravar…), `;` para encadear, sugestões por contexto, histórico, realce de sintaxe e teclado tátil.
+- Tudo passa por `WebAccessLive`: é saída DMX real.
+
+**Programa**
+- Music Reactive QLC+ 4/5 (`engine/audio/src/audioreactive*`, `musicreactive*`, `ui/src/musicreactivewindow.*`, `qmlui/livetools.*`)
+- Scene Assistant 4/5 (`engine/src/sceneassistant.*`, `ui/src/sceneassistantdialog.*`, `qmlui/livetools.*`)
+- Envelope de áudio nos Audio Triggers 4/5
+- Autosave, versões e recuperação 4/5 (`engine/src/projectbackup.*`)
+- FTDI: envio mais estável e religação (`plugins/dmxusb/src/enttecdmxusbopen.*`)
+- Botões Live, Music e Assistant na barra do QLC+ 5; ação Live console no QLC+ 4
+
+## Problemas conhecidos
+
+1. **Music Reactive no PC do utilizador (Windows, "System sound" do HyperX)**: o áudio não chegava e o Stop não respondia.
+   - Causa confirmada na 1.ª versão: cerca de 100 eventos/s entre threads deixavam o Windows sem desenhar o ecrã nem disparar temporizadores. Corrigido em `2c859c1`.
+   - Em `852fe0b` a captura passou a ser por recolha (*pull*): sem eventos entre threads, o Stop nunca bloqueia mais de 1,5 s e o thread é abandonado em segurança se o driver ficar preso.
+   - Não se sabe se o utilizador já testou um build com estas correções. A linha **Diagnostic** mostra o hash do build, os pacotes, os frames, o silêncio e os erros WASAPI.
+   - **Por verificar no PC real.**
+2. O WASAPI só é compilado e testado no CI e com verificação de sintaxe MinGW. Não há testes de execução em Windows.
+3. `Position` na linha de comandos usa a seleção partilhada do DJ (comando `select`).
+
+## Roadmap por prioridades
+
+1. **Confirmar o Music Reactive no PC real** com o build novo: ler a linha Diagnostic, corrigir a causa que ela mostrar.
+2. **Executores** (missão §4): páginas de executores na web e no QLC+ 5, com fader, GO, Flash, Temp, Swop e Release por executor, ligados a Functions e às listas de cues existentes. Masters de grupo e de velocidade. Várias sequências ao mesmo tempo. Reutilizar `TheatreCueEngine`, sem motor novo.
+3. **Modo Caverna** (§10): ecrã cheio só com o essencial (blackout, GM, GO, strobe, blinder, grupos rápidos, executores) para tablet e telemóvel, construído sobre o `/live`.
+4. **Teatro** (§6): imprimir a folha de cues, importar o guião de DOCX/PDF, aviso de cue sem tempo ou vazia, modo ensaio, part cues e prioridades.
+5. **Efeitos** (§5): editor com fase, espalhamento, asas, blocos, direção e curvas, sobre os efeitos por luz e o `dimfx` atuais, com gravação e associação a executores.
+6. **Protocolos** (§8): OSC de entrada para a linha de comandos (Companion/TouchOSC), MIDI para executores. Art-Net e sACN já existem no QLC+: validar e documentar.
+7. **Scene Assistant** (§12): cues e paletas a partir de texto, sempre com aprovação antes de ir para palco.
+8. **Visualizador 3D** (§7) e **workspaces** (§9): avaliar o 3D que o QLC+ 5 já tem (Qt3D) antes de qualquer coisa nova.
+
+## Próxima tarefa
+
+Prioridade 1 assim que o utilizador tiver o build novo instalado. Enquanto isso, prioridade 2 (executores).
