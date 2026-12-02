@@ -174,6 +174,34 @@ details.help li { margin: 4px 0; }
 .fadechips { display: flex; gap: 4px; align-items: center; }
 .fadechips .chip { padding: 8px 10px; }
 
+/* ---------------- command line ---------------- */
+.cmdbox { display: flex; gap: 8px; }
+.cmdbox input { flex: 1; font: 600 20px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 14px;
+  background: #05080b; color: #e6e9ef; border: 2px solid #1d3550; border-radius: 12px; min-width: 0; }
+.cmdbox input:focus { outline: none; border-color: var(--accent); }
+.cmdpreview { font: 15px/1.5 ui-monospace, Consolas, monospace; min-height: 24px; margin: 8px 2px 0; word-break: break-word; }
+.tk-kw { color: #6fb6ff; font-weight: 700; }
+.tk-num { color: #ffd166; }
+.tk-txt { color: #9be29b; }
+.tk-var { color: #ff9be0; }
+.tk-sym { color: #ff8f5a; font-weight: 700; }
+.tk-bad { color: #ff6b7a; text-decoration: underline wavy; }
+.cmdsug { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; min-height: 36px; }
+.cmdsug .chip small { color: var(--dim); margin-left: 4px; }
+.keypad { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.keypad .btn { min-width: 0; padding: 12px 2px; font-size: 15px; }
+.keypad .k-num { background: #232b36; font-size: 19px; }
+.keypad .k-kw { color: #6fb6ff; }
+.keypad .k-go { background: #0f3a24; border-color: var(--on); }
+.keypad .k-enter { grid-column: span 2; background: #10263a; border-color: var(--accent); color: #fff; }
+.cmdlog { max-height: 40vh; overflow-y: auto; font: 14px/1.45 ui-monospace, Consolas, monospace; }
+.cmdlog .l { padding: 6px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.cmdlog .l .c { color: #c9d7e6; }
+.cmdlog .l .r { display: block; font-family: system-ui, sans-serif; font-size: 13px; color: var(--on); white-space: pre-wrap; }
+.cmdlog .l.err .r { color: #ff8c97; }
+.cmdsel { font-size: 13px; color: var(--dim); margin-top: 6px; }
+.cmdsel b { color: var(--text); }
+
 /* ---------------- tablets ---------------- */
 @media (max-width: 1000px) {
   .lt-panel { width: 300px; flex-basis: 300px; }
@@ -226,6 +254,8 @@ details.help li { margin: 4px 0; }
   .lt-panel .swatches { grid-template-columns: repeat(4, 1fr); }
   .fadechips { flex-wrap: wrap; width: 100%; }
   .hide-phone { display: none !important; }
+  .keypad { grid-template-columns: repeat(4, 1fr); }
+  .cmdbox input { font-size: 18px; }
   .row > .btn.big { flex: 1 1 calc(50% - 8px); }
   #fxTable td:last-child { white-space: normal !important; }
   #fxTable td:last-child .btn { display: block; width: 100%; margin: 3px 0 !important; }
@@ -246,6 +276,7 @@ details.help li { margin: 4px 0; }
   <h1>QLC+ LIVE</h1>
   <nav class="tabs">
     <button class="tab active" data-tab="lights"><span class="ic">💡</span><span>Luzes</span></button>
+    <button class="tab" data-tab="cmd"><span class="ic">⌨️</span><span>Comandos</span></button>
     <button class="tab" data-tab="dj"><span class="ic">🎧</span><span>DJ</span></button>
     <button class="tab" data-tab="theatre"><span class="ic">🎭</span><span>Teatro</span></button>
     <button class="tab" data-tab="stage"><span class="ic">🗺️</span><span>Palco</span></button>
@@ -329,6 +360,41 @@ details.help li { margin: 4px 0; }
         <button class="btn" id="ltRelease" style="flex:1">LARGAR</button>
       </div>
       <div class="hint">Largar devolve a luz ao que o QLC+ está a tocar (cenas, chasers…).</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ COMMANDS =========================== -->
+<section id="tab-cmd">
+  <details class="help">
+    <summary>Como usar a linha de comandos</summary>
+    <ul>
+      <li>Escreve como numa mesa de luz: <b>Fixture 1 Thru 4 At 50</b> e carrega em Enter (ou no botão ENTER).</li>
+      <li>As luzes têm números (estão no canto de cada luz na aba Luzes). <b>At</b> é a intensidade em %.</li>
+      <li>Atalhos: <b>F</b> = Fixture, <b>G</b> = Group, <b>T</b> = Thru, <b>@</b> = At. Vários comandos de uma vez: separa com <b>;</b></li>
+      <li>As setas ↑ ↓ trazem os comandos anteriores. <b>Tab</b> aceita a primeira sugestão.</li>
+    </ul>
+  </details>
+  <div class="card" style="margin-bottom:10px">
+    <div class="cmdbox">
+      <input id="cmdInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Fixture 1 Thru 4 At 50" aria-label="Comando">
+      <button class="btn" id="cmdRun" style="border-color:var(--accent);color:var(--accent)">ENTER</button>
+    </div>
+    <div class="cmdpreview" id="cmdPreview"></div>
+    <div class="cmdsug" id="cmdSug"></div>
+    <div class="cmdsel" id="cmdSel">Seleção: nada</div>
+  </div>
+  <div class="row">
+    <div class="card" style="flex:1;min-width:300px">
+      <h2>Teclado</h2>
+      <div class="keypad" id="cmdKeys"></div>
+    </div>
+    <div class="card" style="flex:1;min-width:300px">
+      <div class="row" style="margin:0 0 8px;align-items:center">
+        <h2 style="margin:0;flex:1">Histórico</h2>
+        <button class="btn" id="cmdHelpBtn" style="padding:6px 12px">AJUDA</button>
+      </div>
+      <div class="cmdlog" id="cmdLog"><div class="hint" style="padding:8px">Os comandos que correres aparecem aqui. Toca num para o repetir.</div></div>
     </div>
   </div>
 </section>
@@ -787,6 +853,12 @@ details.help li { margin: 4px 0; }
         for (let i = 3; i + 5 < p.length; i += 6)
           looks[p[i]] = { color: p[i + 1] === "-" ? null : p[i + 1], level: +p[i + 2], caps: p[i + 3], effect: +p[i + 4], speed: +p[i + 5] };
         renderLights(); renderFade();
+      } else if (p[1] === "cmd") {
+        cmdResult(p[2] === "ok", p[3] || "", p[4] || "");
+      } else if (p[1] === "cmdsuggest") {
+        renderSuggestions(p.slice(2));
+      } else if (p[1] === "cmdhelp") {
+        cmdLogAdd("Help", p.slice(2).join("\n"), true);
       } else if (p[1] === "mem" || p[1] === "memload") {
         try { const o = JSON.parse(p.slice(2).join("|")); memories = Array.isArray(o.list) ? o.list : []; } catch (e) { memories = []; }
         renderMemories();
@@ -866,6 +938,7 @@ details.help li { margin: 4px 0; }
     if (name === "test") live("fixtures");
     if (name === "tools") live("diag");
     if (name === "lights") live("looks");
+    if (name === "cmd") setTimeout(() => $("cmdInput").focus(), 50);
     try { localStorage.setItem("live.tab", name); } catch (e) {}
     window.scrollTo(0, 0);
   }
@@ -1218,7 +1291,7 @@ details.help li { margin: 4px 0; }
       if (lk.effect > 0) caps.unshift(["", "⚡ strobe", "🌬️ respirar", "🌈 arco-íris", "🕯️ vela", "🔥 fogo", "🌩️ relâmpago", "🚨 polícia"][lk.effect] || "efeito");
       b.innerHTML = '<span class="chk">✓</span><div class="nm"></div><div class="ad"></div><span class="sw"></span>' +
                     '<div class="lv"><div></div></div><div class="caps"></div>';
-      b.querySelector(".nm").textContent = fx.name;
+      b.querySelector(".nm").textContent = (+fx.id + 1) + " · " + fx.name;
       b.querySelector(".ad").textContent = "U" + fx.uni + " · DMX " + fx.addr + (lk.level >= 0 ? " · " + pct(lk.level) : "");
       const sw = b.querySelector(".sw");
       if (lk.color) { sw.style.background = "#" + lk.color; sw.style.boxShadow = "0 0 12px #" + lk.color; }
@@ -1433,6 +1506,138 @@ details.help li { margin: 4px 0; }
     memories.push({ name: name.slice(0, 40), fx });
     saveMemories(); renderMemories();
   });
+
+  /* ----------------------------- Commands ----------------------------- */
+  const KW = new Set(["fixture","fixtures","fix","f","luz","luzes","group","grp","g","grupo","selection","sel","thru","through","t","ate","at","a","full","cheio","zero","out",
+    "color","colour","col","cor","effect","fx","efeito","position","pos","clear","limpar","clearall","off","desligar","release","largar","blackout","bo","go","go+","go-","back",
+    "goto","cue","store","gravar","rec","scene","cena","memory","memoria","preset","mem","park","unpark","macro","m","set","var","fade","master","gm","highlight","localizar",
+    "on","ligar","delete","apagar","help","ajuda"]);
+  const plainWord = (w) => w.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  function highlightCmd(text) {
+    const box = $("cmdPreview"); box.innerHTML = "";
+    const re = /("[^"]*"?|\$[A-Za-z_]\w*|[@=;+\-]|[^\s"@=;]+)/g;
+    let m, last = 0;
+    while ((m = re.exec(text))) {
+      if (m.index > last) box.append(text.slice(last, m.index));
+      const tok = m[0], span = document.createElement("span");
+      span.textContent = tok;
+      if (tok.startsWith('"')) span.className = tok.length > 1 && tok.endsWith('"') ? "tk-txt" : "tk-bad";
+      else if (tok.startsWith("$")) span.className = "tk-var";
+      else if (/^[@=;+\-]$/.test(tok)) span.className = "tk-sym";
+      else if (/^[+\-]?\d+([.,]\d+)?$/.test(tok)) span.className = "tk-num";
+      else if (tok.startsWith("#")) span.className = /^#[0-9a-f]{6}$/i.test(tok) ? "tk-num" : "tk-bad";
+      else if (KW.has(plainWord(tok))) span.className = "tk-kw";
+      box.appendChild(span);
+      last = m.index + tok.length;
+    }
+    if (last < text.length) box.append(text.slice(last));
+  }
+  let cmdHistory = [];
+  try { cmdHistory = JSON.parse(localStorage.getItem("live.cmdhistory") || "[]"); } catch (e) {}
+  let histPos = -1, sugTimer = null, lastSuggestions = [], pendingCmd = null;
+  function cmdLogAdd(cmd, result, ok) {
+    const log = $("cmdLog");
+    if (log.querySelector(".hint")) log.innerHTML = "";
+    const l = document.createElement("div"); l.className = "l" + (ok ? "" : " err");
+    const c = document.createElement("span"); c.className = "c"; c.textContent = "> " + cmd;
+    const r = document.createElement("span"); r.className = "r"; r.textContent = (ok ? "✓ " : "✗ ") + result;
+    l.append(c, r);
+    l.onclick = () => { $("cmdInput").value = cmd; onCmdInput(); $("cmdInput").focus(); };
+    log.prepend(l);
+    while (log.children.length > 60) log.lastChild.remove();
+  }
+  function runCmd() {
+    const text = $("cmdInput").value.trim();
+    if (!text) return;
+    pendingCmd = text;
+    live("cmdline", text);
+    if (cmdHistory[0] !== text) cmdHistory.unshift(text);
+    cmdHistory = cmdHistory.slice(0, 50);
+    try { localStorage.setItem("live.cmdhistory", JSON.stringify(cmdHistory)); } catch (e) {}
+    histPos = -1;
+  }
+  function cmdResult(ok, message, ids) {
+    cmdLogAdd(pendingCmd || "", message, ok);
+    if (ok) { $("cmdInput").value = ""; onCmdInput(); }
+    pendingCmd = null;
+    const sel = ids ? ids.split(",").filter((x) => x !== "") : [];
+    $("cmdSel").innerHTML = "";
+    const b = document.createElement("b"); b.textContent = sel.length ? sel.length + " luz(es)" : "nada";
+    $("cmdSel").append("Seleção: ", b);
+    if (sel.length) $("cmdSel").append(" — " + sel.map((id) => { const f = fixtures.find((x) => x.id === id); return (+id + 1) + " " + (f ? f.name : ""); }).join(", "));
+    // what the command changed shows everywhere
+    live("state"); live("looks"); live("memget");
+    if (cueList()) { live("cues", cueList()); live("cuestate"); }
+  }
+  function renderSuggestions(parts) {
+    lastSuggestions = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) lastSuggestions.push([parts[i], parts[i + 1]]);
+    const box = $("cmdSug"); box.innerHTML = "";
+    for (const [ins, label] of lastSuggestions) {
+      const c = document.createElement("button"); c.className = "chip"; c.textContent = ins;
+      if (label && label !== ins) { const sm = document.createElement("small"); sm.textContent = label.replace(/^\S+\s?/, ""); c.appendChild(sm); }
+      c.onclick = () => { acceptSuggestion(ins); $("cmdInput").focus(); };
+      box.appendChild(c);
+    }
+  }
+  function acceptSuggestion(word) {
+    const inp = $("cmdInput"); const v = inp.value;
+    // replace the word being typed (or append after a space)
+    const m = v.match(/(^|[\s;@=+\-])([^\s;@=+\-]*)$/);
+    const head = m ? v.slice(0, v.length - m[2].length) : v;
+    inp.value = head + word + " ";
+    onCmdInput();
+  }
+  function onCmdInput() {
+    highlightCmd($("cmdInput").value);
+    clearTimeout(sugTimer);
+    sugTimer = setTimeout(() => live("cmdsuggest", $("cmdInput").value), 120);
+  }
+  $("cmdInput").addEventListener("input", onCmdInput);
+  $("cmdInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); runCmd(); }
+    else if (e.key === "Tab" && lastSuggestions.length) { e.preventDefault(); acceptSuggestion(lastSuggestions[0][0]); }
+    else if (e.key === "ArrowUp" && cmdHistory.length) { e.preventDefault(); histPos = Math.min(cmdHistory.length - 1, histPos + 1); $("cmdInput").value = cmdHistory[histPos]; onCmdInput(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); histPos = Math.max(-1, histPos - 1); $("cmdInput").value = histPos < 0 ? "" : cmdHistory[histPos]; onCmdInput(); }
+    else if (e.key === "Escape") { $("cmdInput").value = ""; onCmdInput(); }
+  });
+  $("cmdRun").addEventListener("click", runCmd);
+  $("cmdHelpBtn").addEventListener("click", () => { pendingCmd = null; live("cmdhelp"); });
+  // keypad: words get a space, digits do not
+  const KEYS_WIDE = [["Fixture","kw"],["Group","kw"],["Thru","kw"],["At","kw"],["Full","kw"],["+","kw"],
+                ["7","num"],["8","num"],["9","num"],["Color","kw"],["Effect","kw"],["-","kw"],
+                ["4","num"],["5","num"],["6","num"],["Store","kw"],["Cue","kw"],["Off","kw"],
+                ["1","num"],["2","num"],["3","num"],["Clear","kw"],["Release","kw"],["⌫","del"],
+                ["0","num"],[".","num"],["Go-","go"],["Go","go"],["ENTER","enter"]];
+  // phones: a real number pad in the middle, 4 columns
+  const KEYS_PHONE = [["Fixture","kw"],["Group","kw"],["Thru","kw"],["At","kw"],
+                ["7","num"],["8","num"],["9","num"],["Full","kw"],
+                ["4","num"],["5","num"],["6","num"],["+","kw"],
+                ["1","num"],["2","num"],["3","num"],["-","kw"],
+                ["0","num"],[".","num"],["⌫","del"],["Clear","kw"],
+                ["Color","kw"],["Effect","kw"],["Off","kw"],["Release","kw"],
+                ["Store","kw"],["Cue","kw"],["Go-","go"],["Go","go"],["ENTER","enter"]];
+  const phoneQuery = window.matchMedia("(max-width: 760px)");
+  function renderKeypad() {
+    const box = $("cmdKeys"); box.innerHTML = "";
+    for (const [k, kind] of (phoneQuery.matches ? KEYS_PHONE : KEYS_WIDE)) {
+      const b = document.createElement("button"); b.className = "btn k-" + kind; b.textContent = k;
+      if (kind === "enter" && phoneQuery.matches) b.style.gridColumn = "span 4";
+      b.onclick = () => {
+        const inp = $("cmdInput");
+        if (kind === "enter") { runCmd(); return; }
+        if (kind === "del") { inp.value = inp.value.replace(/\s*\S\s*$|.$/, (m) => m.endsWith(" ") ? "" : m.slice(0, -1)); onCmdInput(); return; }
+        if (kind === "go") { inp.value = k; onCmdInput(); runCmd(); return; }
+        if (kind === "num") inp.value += k;
+        else inp.value = inp.value.replace(/\s*$/, "") + (inp.value.trim() ? " " : "") + k + " ";
+        onCmdInput();
+      };
+      box.appendChild(b);
+    }
+  }
+  renderKeypad();
+  phoneQuery.addEventListener("change", renderKeypad);
+  onCmdInput();
 
   /* help boxes: remember the ones closed */
   document.querySelectorAll("details.help").forEach((d, i) => {

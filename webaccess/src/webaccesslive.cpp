@@ -26,6 +26,7 @@
 #include <QHash>
 
 #include "webaccesslive.h"
+#include "livecommandline.h"
 #include "inputoutputmap.h"
 #include "qlccapability.h"
 #include "genericfader.h"
@@ -116,6 +117,7 @@ WebAccessLive::WebAccessLive(Doc *doc)
     m_cueChaser = Function::invalidId();
     m_cueClock.start();
     m_fxClock.start();
+    m_cmdline.reset(new LiveCommandLine(doc, this));
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
 }
@@ -1563,6 +1565,16 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return fixturesMessage();
     else if (cmd == "looks")
         return looksMessage();
+    else if (cmd == "cmdline")
+    {
+        // console command line: the text may contain '|', put it back together
+        const LiveCommandLine::Result r = m_cmdline->execute(args.mid(1).join('|'));
+        return m_cmdline->resultMessage(r);
+    }
+    else if (cmd == "cmdsuggest")
+        return m_cmdline->suggestMessage(args.mid(1).join('|'));
+    else if (cmd == "cmdhelp")
+        return QString("LIVE|cmdhelp|") + LiveCommandLine::help().join('|');
     else if (cmd == "fxfade")
     {
         // transition time of the Lights tab, in ms (0 = instant)

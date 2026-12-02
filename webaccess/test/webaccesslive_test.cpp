@@ -1057,4 +1057,175 @@ void WebAccessLive_Test::fixtureEffectsAndFades()
     QVERIFY(live.handleCommand(QStringList() << "memget").contains("Azul"));
 }
 
+static QStringList cmdReply(WebAccessLive &live, const QString &line)
+{
+    return live.handleCommand(QStringList() << "cmdline" << line).split('|');
+}
+
+void WebAccessLive_Test::commandLineSelectionAndLevels()
+{
+    Fixture *a = buildPar(0);     // fixture 1 (generic dimmer)
+    Fixture *b = buildPar(1);     // fixture 2
+    Fixture *c = buildPar(2);     // fixture 3
+    Fixture *d = buildPar(3);     // fixture 4
+    a->setName("Par A");
+    WebAccessLive live(m_doc);
+
+    QStringList r = cmdReply(live, "Fixture 1 Thru 3 At 50");
+    QCOMPARE(r.at(1), QString("cmd"));
+    QCOMPARE(r.at(2), QString("ok"));
+    QCOMPARE(r.at(4), QString("%1,%2,%3").arg(a->id()).arg(b->id()).arg(c->id()));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(a->id(), 0)), uchar(128));
+    QCOMPARE(v.value(Key(c->id(), 0)), uchar(128));
+    QVERIFY(!v.contains(Key(d->id(), 0)));
+
+    // aliases, + and -, Full
+    r = cmdReply(live, "f 1 t 4 - 2 @ full");
+    QCOMPARE(r.at(2), QString("ok"));
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(d->id(), 0)), uchar(255));
+    QCOMPARE(v.value(Key(b->id(), 0)), uchar(128));   // not in the selection
+
+    // At on the current selection, relative
+    cmdReply(live, "At -50");
+    QCOMPARE(live.computeValues().value(Key(a->id(), 0)), uchar(128));
+    // by name, then add one more
+    cmdReply(live, "Clear; Fixture \"Par A\"; + Fixture 2; At 10");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(a->id(), 0)), uchar(26));
+    QCOMPARE(v.value(Key(b->id(), 0)), uchar(26));
+
+    // Off releases the selection only, Release everything
+    cmdReply(live, "Fixture 1 Off");
+    QVERIFY(!live.computeValues().contains(Key(a->id(), 0)));
+    QVERIFY(live.computeValues().contains(Key(c->id(), 0)));
+    r = cmdReply(live, "Release");
+    QCOMPARE(r.at(2), QString("ok"));
+    QVERIFY(live.computeValues().isEmpty());
+
+    // grand master and blackout reach the real output map
+    cmdReply(live, "Master 40");
+    QCOMPARE(int(m_doc->inputOutputMap()->grandMasterValue()), 102);
+    cmdReply(live, "Blackout On");
+    QVERIFY(m_doc->inputOutputMap()->blackout());
+    cmdReply(live, "bo");
+    QVERIFY(!m_doc->inputOutputMap()->blackout());
+}
+
+void WebAccessLive_Test::commandLineColorEffectPark()
+{
+    Fixture *led = buildLed(0);    // fixture 1: dimmer, R, G, B, amber, shutter
+    WebAccessLive live(m_doc);
+
+    QStringList r = cmdReply(live, "Fixture 1 Color Azul");
+    QCOMPARE(r.at(2), QString("ok"));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(255));   // blue
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(0));
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(255));   // a colour alone gets light
+
+    cmdReply(live, "Color #ff0000 At 20");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(51));
+
+    r = cmdReply(live, "Effect Fogo 80");
+    QCOMPARE(r.at(2), QString("ok"));
+    QVERIFY(live.handleCommand(QStringList() << "looks").contains(QString("|%1|ff0000|51|").arg(led->id())));
+    QVERIFY(live.handleCommand(QStringList() << "looks").contains(QString("|5|204")));
+    QVERIFY(live.dynamicActive());
+    cmdReply(live, "Effect None");
+    QVERIFY(!live.dynamicActive());
+
+    // Park freezes the channels at what is on stage, Unpark lets them go
+    r = cmdReply(live, "Park");
+    QCOMPARE(r.at(2), QString("ok"));
+    cmdReply(live, "Off");
+    v = live.computeValues();
+    QVERIFY(v.contains(Key(led->id(), 0)));    // still held by the park
+    cmdReply(live, "Unpark");
+    QVERIFY(live.computeValues().isEmpty());
+
+    // memories: store then recall by number and by name
+    cmdReply(live, "Fixture 1 Color Verde At Full");
+    r = cmdReply(live, "Store Memory \"Verde\"");
+    QCOMPARE(r.at(2), QString("ok"));
+    cmdReply(live, "Release");
+    QVERIFY(live.computeValues().isEmpty());
+    r = cmdReply(live, "Memory 1");
+    QCOMPARE(r.at(2), QString("ok"));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 2)), uchar(255));
+    cmdReply(live, "Release");
+    QCOMPARE(cmdReply(live, "Memory Verde").at(2), QString("ok"));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 2)), uchar(255));
+}
+
+void WebAccessLive_Test::commandLineCuesMacrosVariables()
+{
+    Fixture *a = buildPar(0);
+    WebAccessLive live(m_doc);
+
+    // no theatre list yet
+    QCOMPARE(cmdReply(live, "Go").at(2), QString("error"));
+    QString cid = live.handleCommand(QStringList() << "cuenew" << "Peça").split('|').at(2);
+    live.handleCommand(QStringList() << "cuego" << cid);
+
+    // Store Cue records the stage into the active list
+    cmdReply(live, "Fixture 1 At 70");
+    QStringList r = cmdReply(live, "Store Cue 1 \"Abre\" Fade 1");
+    QCOMPARE(r.at(2), QString("ok"));
+    cmdReply(live, "Fixture 1 At 20; Store Cue 2");
+    QVector<TheatreCueEngine::Cue> cues = live.loadCues(cid.toUInt());
+    QCOMPARE(cues.count(), 2);
+    QCOMPARE(cues.at(0).label, QString("Abre"));
+    QCOMPARE(cues.at(0).fadeInMs, 1000);
+    QCOMPARE(cues.at(0).values.value(Key(a->id(), 0)), uchar(179));
+    QCOMPARE(cues.at(1).values.value(Key(a->id(), 0)), uchar(51));
+    QCOMPARE(cmdReply(live, "Goto Cue 2").at(2), QString("ok"));
+    QCOMPARE(cmdReply(live, "Goto Cue 9").at(2), QString("error"));
+
+    // variables
+    QCOMPARE(cmdReply(live, "Set $nivel = 40").at(2), QString("ok"));
+    cmdReply(live, "Fixture 1 At $nivel");
+    QCOMPARE(live.computeValues().value(Key(a->id(), 0)), uchar(102));
+    QCOMPARE(cmdReply(live, "Fixture 1 At $nada").at(2), QString("error"));
+
+    // macros are kept in the project, with several commands
+    r = cmdReply(live, "Macro 1 = Fixture 1 At Full; Fade 0");
+    QCOMPARE(r.at(2), QString("ok"));
+    QVERIFY(m_doc->extraData("live.macros").contains("Fixture 1 At Full"));
+    cmdReply(live, "Fixture 1 At 0");
+    r = cmdReply(live, "Macro 1");
+    QCOMPARE(r.at(2), QString("ok"));
+    QCOMPARE(live.computeValues().value(Key(a->id(), 0)), uchar(255));
+    QCOMPARE(cmdReply(live, "Macro Delete 1").at(2), QString("ok"));
+    QCOMPARE(cmdReply(live, "Macro 1").at(2), QString("error"));
+}
+
+void WebAccessLive_Test::commandLineErrorsAndSuggestions()
+{
+    Fixture *a = buildPar(0);
+    a->setName("Frente");
+    WebAccessLive live(m_doc);
+
+    QStringList r = cmdReply(live, "At 50");
+    QCOMPARE(r.at(2), QString("error"));              // nothing selected
+    QCOMPARE(cmdReply(live, "Fixture 9 At 50").at(2), QString("error"));
+    QCOMPARE(cmdReply(live, "Fixture 1 At 150").at(2), QString("error"));
+    QCOMPARE(cmdReply(live, "Fixture 1 Color Laranjada").at(2), QString("error"));
+    QCOMPARE(cmdReply(live, "Banana").at(2), QString("error"));
+    QCOMPARE(cmdReply(live, "Fixture \"Frente").at(2), QString("error"));
+    QVERIFY(live.computeValues().isEmpty());   // nothing half applied
+
+    // suggestions: keywords, fixtures after Fixture, colours after Color
+    QString s = live.handleCommand(QStringList() << "cmdsuggest" << "Fix");
+    QVERIFY(s.startsWith("LIVE|cmdsuggest|Fixture|"));
+    s = live.handleCommand(QStringList() << "cmdsuggest" << "Fixture ");
+    QVERIFY(s.contains("|1|1 Frente"));
+    s = live.handleCommand(QStringList() << "cmdsuggest" << "Fixture 1 Color az");
+    QVERIFY(s.contains("|azul|"));
+    QVERIFY(live.handleCommand(QStringList() << "cmdhelp").startsWith("LIVE|cmdhelp|Fixture"));
+}
+
 QTEST_MAIN(WebAccessLive_Test)

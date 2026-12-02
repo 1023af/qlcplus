@@ -60,6 +60,10 @@ private slots:
     void diagnosticsAndMonitor();
     void fixtureLevelAndColor();
     void fixtureEffectsAndFades();
+    void commandLineSelectionAndLevels();
+    void commandLineColorEffectPark();
+    void commandLineCuesMacrosVariables();
+    void commandLineErrorsAndSuggestions();
 
 private:
     Fixture *buildLed(quint32 address);

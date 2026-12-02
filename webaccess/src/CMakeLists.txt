@@ -38,6 +38,7 @@ set(WEBACCESS_SOURCES
     webaccessupload.cpp webaccessupload.h
     webaccesssecurity.cpp webaccesssecurity.h
     webaccesslive.cpp webaccesslive.h
+    livecommandline.cpp livecommandline.h
     theatrecueengine.cpp theatrecueengine.h
     webaccesslive.qrc
     ${QM_FILES}

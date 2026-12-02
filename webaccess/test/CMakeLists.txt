@@ -36,6 +36,7 @@ target_link_libraries(webaccesssecurity_test PRIVATE
 
 add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
     ../src/webaccesslive.cpp
+    ../src/livecommandline.cpp
     ../src/theatrecueengine.cpp
     webaccesslive_test.cpp webaccesslive_test.h
 )

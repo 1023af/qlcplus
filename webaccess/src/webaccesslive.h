@@ -46,8 +46,12 @@ class Doc;
  *   QLC+LIVE|<command>|<args...>
  * and handleCommand() returns the reply to send back (may be empty).
  */
+class LiveCommandLine;
+
 class WebAccessLive final : public DMXSource
 {
+    friend class LiveCommandLine;
+
 public:
     explicit WebAccessLive(Doc *doc);
     ~WebAccessLive() override;
@@ -223,6 +227,7 @@ public:
 private:
     QMap<quint32, QPair<int, int> > m_effects;   ///< fixture -> effect, speed
     QMap<quint32, FxLook> m_fades;              ///< transitions in progress
+    QSharedPointer<LiveCommandLine> m_cmdline;  ///< console style command line
     int m_fxFadeMs = 0;                          ///< transition time of the Lights tab
     QElapsedTimer m_fxClock;
     QSet<quint32> m_highlight;
