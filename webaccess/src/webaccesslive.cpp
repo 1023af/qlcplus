@@ -382,6 +382,33 @@ void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint
     }
 }
 
+QMap<QPair<quint32, quint32>, uchar> WebAccessLive::stageValues() const
+{
+    QMap<QPair<quint32, quint32>, uchar> values;
+    InputOutputMap *io = m_doc->inputOutputMap();
+    QList<Universe *> universes = io->claimUniverses();
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        const quint32 u = fxi->universe();
+        if (u >= quint32(universes.count()))
+            continue;
+        const QByteArray dmx = universes.at(int(u))->preGMValues();
+        for (quint32 i = 0; i < fxi->channels(); i++)
+        {
+            const quint32 address = fxi->address() + i;
+            if (address < quint32(dmx.size()))
+                values[qMakePair(fxi->id(), i)] = uchar(dmx.at(int(address)));
+        }
+    }
+    io->releaseUniverses(false);
+
+    // what Live sets now wins: the universes may still be one tick behind
+    const QMap<QPair<quint32, quint32>, uchar> programmer = computeValues();
+    for (auto it = programmer.cbegin(); it != programmer.cend(); ++it)
+        values[it.key()] = it.value();
+    return values;
+}
+
 QString WebAccessLive::looksMessage() const
 {
     // LIVE|looks|id|rrggbb or -|level 0-255 or -1|capabilities (C colour, D dimmer, P pan/tilt)
@@ -1248,7 +1275,12 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         // store|<name>: the current static look becomes a new Scene.
         // Running movements/dimmer effects are frozen at this instant;
         // the software strobe cannot be stored (it has no DMX value)
-        QMap<QPair<quint32, quint32>, uchar> values = computeValues();
+        QMap<QPair<quint32, quint32>, uchar> values = stageValues();
+        bool lit = false;
+        for (uchar v : std::as_const(values))
+            lit = lit || v > 0;
+        if (!lit)
+            values.clear();
         if (m_dynamic)
         {
             QMap<QPair<quint32, quint32>, uchar> dyn;
@@ -1498,7 +1530,9 @@ int WebAccessLive::recordCue(quint32 fid, const QString &number, const QString &
 
     // tracking: only what differs from the state the previous cue leaves
     TheatreCueEngine::Values before = sheet.trackedState(index - 1);
-    TheatreCueEngine::Values programmer = computeValues();
+    // the cue is what the audience sees now, whoever set it (scenes, VC,
+    // Simple Desk, Live): with tracking only the differences are kept
+    TheatreCueEngine::Values programmer = stageValues();
     TheatreCueEngine::Values changes;
     for (auto it = programmer.cbegin(); it != programmer.cend(); ++it)
     {

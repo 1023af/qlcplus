@@ -178,6 +178,9 @@ private:
     QElapsedTimer m_cueClock;
     QString fixturesMessage() const;
     QString looksMessage() const;
+    /** What is on stage now: every patched fixture channel as it leaves the
+     *  universes (show, Virtual Console, Simple Desk, Live), before the grand master */
+    QMap<QPair<quint32, quint32>, uchar> stageValues() const;
     void applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint32, quint32>, uchar> &values) const;
     QString fixtureChannelsMessage(quint32 fxi) const;
     QString chaserStep(quint32 fid, bool forward);

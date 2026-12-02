@@ -339,7 +339,7 @@ details.help li { margin: 4px 0; }
         <button class="btn" id="stopAll" style="flex:1">STOP ALL</button>
       </div>
       <button class="btn" id="store" style="width:100%;border-color:var(--accent);color:var(--accent)">STORE → CENA</button>
-      <div class="hint" id="storeInfo">Grava o look atual (cores, posições, blinder…) como cena nova.</div>
+      <div class="hint" id="storeInfo">Grava o que está em palco agora (todas as luzes) como uma cena nova.</div>
     </div>
   </div>
 
@@ -392,7 +392,7 @@ details.help li { margin: 4px 0; }
     <summary>Como usar o modo Teatro</summary>
     <ol>
       <li>Cria uma <b>peça</b> (+ NOVA).</li>
-      <li>Monta o look (nas Luzes, DJ ou Testes) e em baixo carrega em <b>GRAVAR CUE</b>. Repete para cada momento.</li>
+      <li>Acende as luzes como queres (no QLC+, nas Luzes, no DJ…) e em baixo carrega em <b>GRAVAR CUE</b>: fica gravado o que está em palco. Repete para cada momento.</li>
       <li>No espetáculo, carrega em <b>GO</b> (ou na barra de espaço) para passar à cue seguinte. <b>BACK</b> volta atrás.</li>
       <li>"In" e "Out" são os segundos da transição. "Follow" faz a cue seguinte entrar sozinha.</li>
     </ol>
@@ -473,7 +473,7 @@ details.help li { margin: 4px 0; }
       <button class="btn red" id="fDelete" style="flex:1;display:none">APAGAR</button>
       <button class="btn" id="fCancel" style="flex:1;display:none">CANCELAR</button>
     </div>
-    <div class="hint" id="cueFormHint">Grava o que está no Live (cores, posições, blinder, faders dos Testes). Com tracking: só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.</div>
+    <div class="hint" id="cueFormHint">Grava o que está em palco agora: cenas e chasers a correr, Virtual Console, Simple Desk e o Live. Com tracking só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.</div>
   </div>
 </section>
 
@@ -1000,7 +1000,7 @@ details.help li { margin: 4px 0; }
     for (const id of ["fNum", "fLabel", "fFollow", "fNotes", "fDelay"]) $(id).value = "";
     $("cueFormTitle").textContent = "Gravar cue"; $("fSave").textContent = "GRAVAR CUE";
     $("fDelete").style.display = "none"; $("fCancel").style.display = "none";
-    $("cueFormHint").textContent = "Grava o que está no Live (cores, posições, blinder, faders dos Testes). Com tracking: só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.";
+    $("cueFormHint").textContent = "Grava o que está em palco agora: cenas e chasers a correr, Virtual Console, Simple Desk e o Live. Com tracking só fica guardado o que muda em relação à cue anterior. Follow vazio = espera pelo GO.";
     renderCues();
   }
   const clean = (v) => v.replace(/[|\t]/g, "/");

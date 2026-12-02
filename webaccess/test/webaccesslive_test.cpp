@@ -646,6 +646,7 @@ void WebAccessLive_Test::storeScene()
     Fixture *mh = buildMover(m_doc, 10);
     WebAccessLive live(m_doc);
 
+    // a dark stage has nothing to store
     QCOMPARE(live.handleCommand(QStringList() << "store" << "Nada"), QString("LIVE|stored|0|0"));
 
     live.handleCommand(QStringList() << "color" << "00ff00");
@@ -777,6 +778,8 @@ void WebAccessLive_Test::theatreExtras()
 {
     Fixture *a = buildPar(0);
     Fixture *b = buildLed(5);
+    a->setName("Par A");
+    b->setName("Led B");
     WebAccessLive live(m_doc);
     auto cmd = [&live](const QStringList &c) { return live.handleCommand(c); };
     QString cid = cmd({"cuenew", "Dança"}).split('|').at(2);
@@ -791,9 +794,25 @@ void WebAccessLive_Test::theatreExtras()
     // blind preview of cue 2: A tracked at 200, own change
     QStringList info = cmd({"cueinfo", cid, "1"}).split('|');
     QCOMPARE(info.at(1), QString("cueinfo"));
-    QCOMPARE(info.count(), 4 + 4);
-    QCOMPARE(info.at(6), QString("200"));
-    QCOMPARE(info.at(7), QString("1"));
+    // the cue holds the whole stage: A plus every channel of B (at 0)
+    QCOMPARE((info.count() - 4) % 4, 0);
+    QCOMPARE((info.count() - 4) / 4, int(a->channels() + b->channels()));
+    bool foundA = false;
+    for (int i = 4; i + 3 < info.count(); i += 4)
+    {
+        if (info.at(i) == a->name())
+        {
+            QCOMPARE(info.at(i + 2), QString("200"));
+            QCOMPARE(info.at(i + 3), QString("1"));   // own change of cue 2
+            foundA = true;
+        }
+        else
+        {
+            QCOMPARE(info.at(i + 2), QString("0"));
+            QCOMPARE(info.at(i + 3), QString("0"));   // tracked from cue 1
+        }
+    }
+    QVERIFY(foundA);
     QVERIFY(cmd({"cueinfo", cid, "9"}).isEmpty());
 
     // GOTO by number, unknown number reports an error
