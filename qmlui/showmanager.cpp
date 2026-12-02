@@ -22,7 +22,13 @@
 #include <QVector>
 #include <algorithm>
 
+#include <QThread>
+#include <memory>
+
 #include "waveformimageprovider.h"
+#include "musicanalysis.h"
+#include "audioplugincache.h"
+#include "audio.h"
 #include "showmanager.h"
 #include "sequence.h"
 #include "tardis.h"
@@ -135,6 +141,10 @@ void ShowManager::setCurrentShowID(int currentShowID)
     setTimeScale(timeDivision() == Show::Time ? 5.0 : 1.0);
 
     emit tracksChanged();
+    m_loopEnabled = false;
+    emit loopChanged();
+    emit beatGridChanged();
+    emit markersChanged();
     setPlaybackState(m_currentShow != nullptr ? m_currentShow->isRunning() : false,
                      m_currentShow != nullptr ? m_currentShow->isPaused() : false);
 }
@@ -241,6 +251,13 @@ QVariantList ShowManager::getSnapEdges(quint32 excludeFuncId,
             edges.append(startX);
             edges.append(endX);
         }
+    }
+
+    // the beats of the music (QLC+ Ultimate)
+    if (m_beatSnap && hasBeatGrid() && timeDivision() == Show::Time && viewportLeft >= 0 && viewportRight > viewportLeft)
+    {
+        for (const QVariant &v : gridLines(viewportLeft, viewportRight))
+            edges.append(v.toMap().value("x"));
     }
 
     return edges;
@@ -614,7 +631,9 @@ void ShowManager::addItems(QQuickItem *parent, int trackIdx, int startTime, QVar
         }
 
         showFunc->setStartTime(itemStartTime);
-        showFunc->setColor(ShowFunction::defaultColor(func->type()));
+        // the colour of the light it makes (QLC+ Ultimate), else the default
+        const QColor lightColor = functionColor(m_doc, func);
+        showFunc->setColor(lightColor.isValid() ? lightColor : ShowFunction::defaultColor(func->type()));
 
         // when pasting, inherit the customized properties of the source item
         if (sourceFunc != nullptr)
@@ -1727,6 +1746,382 @@ void ShowManager::slotTimeChanged(quint32 msec_time)
 {
     m_currentTime = (int)msec_time;
     emit currentTimeChanged(m_currentTime);
+
+    // loop: back to the start of the part when its end is reached
+    if (m_loopEnabled && !m_looping && m_currentShow != nullptr && m_isPlaying && !m_isPaused &&
+        m_loopEnd > m_loopStart && m_currentTime >= m_loopEnd)
+    {
+        m_looping = true;
+        m_currentShow->stop(FunctionParent::master());
+        m_currentShow->stopAndWait();
+        m_currentTime = m_loopStart;
+        m_currentShow->start(m_doc->masterTimer(), FunctionParent::master(), quint32(m_loopStart));
+        setPlaybackState(true, false);
+        emit currentTimeChanged(m_currentTime);
+        m_looping = false;
+    }
+}
+
+/*********************************************************************
+ * Beat grid, markers and loop (QLC+ Ultimate)
+ *********************************************************************/
+
+double ShowManager::gridBpm() const
+{
+    return m_currentShow ? m_currentShow->beatGridBpm() : 0;
+}
+
+int ShowManager::gridOffset() const
+{
+    return m_currentShow ? int(m_currentShow->beatGridOffset()) : 0;
+}
+
+bool ShowManager::hasBeatGrid() const
+{
+    return m_currentShow != nullptr && m_currentShow->hasBeatGrid();
+}
+
+void ShowManager::setBeatSnap(bool on)
+{
+    if (m_beatSnap == on)
+        return;
+    m_beatSnap = on;
+    emit beatGridChanged();
+}
+
+double ShowManager::timeToX(double ms) const
+{
+    return ms * m_tickSize / (m_timeScale * 1000.0);
+}
+
+QColor ShowManager::functionColor(const Doc *doc, Function *func)
+{
+    // the RGB the function puts on the fixtures, brightest first
+    QList<SceneValue> values;
+    if (Scene *scene = qobject_cast<Scene *>(func))
+        values = scene->values();
+    else if (Chaser *chaser = qobject_cast<Chaser *>(func))
+    {
+        if (chaser->stepsCount() > 0)
+        {
+            values = chaser->stepAt(0)->values;
+            if (values.isEmpty())
+                if (Scene *first = qobject_cast<Scene *>(doc->function(chaser->stepAt(0)->fid)))
+                    values = first->values();
+        }
+    }
+    if (values.isEmpty())
+        return QColor();
+
+    double r = 0, g = 0, b = 0;
+    int n = 0;
+    QMap<quint32, QVector<int>> perFixture;   // fixture -> r, g, b, w
+    for (const SceneValue &sv : values)
+    {
+        Fixture *fxi = doc->fixture(sv.fxi);
+        const QLCChannel *ch = fxi ? fxi->channel(sv.channel) : nullptr;
+        if (ch == nullptr || ch->group() != QLCChannel::Intensity)
+            continue;
+        QVector<int> &c = perFixture[sv.fxi];
+        if (c.isEmpty())
+            c = QVector<int>(4, -1);
+        switch (ch->colour())
+        {
+            case QLCChannel::Red:   c[0] = sv.value; break;
+            case QLCChannel::Green: c[1] = sv.value; break;
+            case QLCChannel::Blue:  c[2] = sv.value; break;
+            case QLCChannel::White: c[3] = sv.value; break;
+            default: break;
+        }
+    }
+    for (const QVector<int> &c : std::as_const(perFixture))
+    {
+        if (c[0] < 0 && c[1] < 0 && c[2] < 0 && c[3] < 0)
+            continue;
+        const int w = qMax(0, c[3]);
+        r += qMin(255, qMax(0, c[0]) + w);
+        g += qMin(255, qMax(0, c[1]) + w);
+        b += qMin(255, qMax(0, c[2]) + w);
+        n++;
+    }
+    if (n == 0)
+        return QColor();
+    QColor c(int(r / n), int(g / n), int(b / n));
+    if (c.value() < 40)
+        return QColor();   // black: the default colour is more readable
+    // full brightness, a bit darker so the item text stays readable
+    return QColor::fromHsvF(c.hsvHueF() < 0 ? 0 : c.hsvHueF(), c.hsvSaturationF(), 0.75);
+}
+
+void ShowManager::analyzeMusic()
+{
+    if (m_currentShow == nullptr || m_analysing)
+        return;
+
+    Audio *audio = nullptr;
+    quint32 audioStart = 0;
+    for (Track *track : m_currentShow->tracks())
+    {
+        for (ShowFunction *sf : track->showFunctions())
+        {
+            Audio *a = qobject_cast<Audio *>(m_doc->function(sf->functionID()));
+            if (a != nullptr && (audio == nullptr || sf->startTime() < audioStart))
+            {
+                audio = a;
+                audioStart = sf->startTime();
+            }
+        }
+    }
+    if (audio == nullptr || audio->getSourceFileName().isEmpty())
+    {
+        m_analysisStatus = QString::fromUtf8("Põe primeiro a música (um Audio) numa faixa do Show.");
+        emit analysisChanged();
+        return;
+    }
+
+    m_analysing = true;
+    m_analysisStatus = QString::fromUtf8("A ouvir a música…");
+    emit analysisChanged();
+
+    const QString path = audio->getSourceFileName();
+    AudioPluginCache *cache = m_doc->audioPluginCache();
+    // decoded and analysed in its own thread: the UI keeps running
+    auto result = std::make_shared<MusicAnalysis::Result>();
+    QThread *thread = QThread::create([cache, path, result]() { *result = MusicAnalysis::analyzeFile(cache, path); });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    connect(thread, &QThread::finished, this, [this, result, audioStart]()
+    {
+        const MusicAnalysis::Result r = *result;
+        m_analysing = false;
+        if (!r.ok || m_currentShow == nullptr)
+        {
+            m_analysisStatus = r.error.isEmpty() ? QString::fromUtf8("Não consegui analisar a música.") : r.error;
+            emit analysisChanged();
+            return;
+        }
+
+        m_currentShow->setBeatGrid(r.bpm, audioStart + quint32(qRound(r.firstBeatMs)));
+
+        // a marker at the start of every part of the song
+        static const QMap<QString, QString> colors = {
+            { "intro", "#6aa0ff" }, { "verse", "#9aa4b0" }, { "build", "#ffb020" }, { "chorus", "#ff4fb0" },
+            { "drop", "#ff3030" }, { "break", "#30c0c0" }, { "outro", "#8080ff" } };
+        m_currentShow->clearMarkers();
+        QMap<QString, int> count;
+        for (const MusicAnalysis::Section &sec : r.sections)
+        {
+            const int n = ++count[sec.kind];
+            const QString name = MusicAnalysis::kindLabel(sec.kind) + (n > 1 ? QString(" %1").arg(n) : QString());
+            m_currentShow->addMarker(audioStart + quint32(qMax(0.0, sec.startMs)), name, QColor(colors.value(sec.kind, "#c0c0c0")));
+        }
+        m_doc->setModified();
+
+        m_analysisStatus = QString::fromUtf8("%1 BPM · %2 partes").arg(r.bpm, 0, 'f', 2).arg(r.sections.count());
+        emit analysisChanged();
+        emit beatGridChanged();
+        emit markersChanged();
+    });
+    thread->start(QThread::LowPriority);
+}
+
+void ShowManager::setBeatGrid(double bpm, int offsetMs)
+{
+    if (m_currentShow == nullptr)
+        return;
+    m_currentShow->setBeatGrid(bpm, quint32(qMax(0, offsetMs)));
+    m_doc->setModified();
+    emit beatGridChanged();
+}
+
+void ShowManager::nudgeBeatGrid(int ms)
+{
+    if (!hasBeatGrid())
+        return;
+    const double period = 60000.0 / m_currentShow->beatGridBpm();
+    double offset = double(m_currentShow->beatGridOffset()) + ms;
+    while (offset < 0)
+        offset += period * m_currentShow->beatGridBeatsPerBar();
+    setBeatGrid(m_currentShow->beatGridBpm(), qRound(offset));
+}
+
+void ShowManager::scaleBeatGrid(double factor)
+{
+    if (!hasBeatGrid() || factor <= 0)
+        return;
+    setBeatGrid(m_currentShow->beatGridBpm() * factor, int(m_currentShow->beatGridOffset()));
+}
+
+void ShowManager::clearBeatGrid()
+{
+    if (m_currentShow == nullptr)
+        return;
+    m_currentShow->setBeatGrid(0, 0);
+    m_doc->setModified();
+    emit beatGridChanged();
+}
+
+int ShowManager::snapToBeat(int timeMs) const
+{
+    if (!hasBeatGrid() || !m_beatSnap)
+        return timeMs;
+    return int(m_currentShow->nearestBeat(quint32(qMax(0, timeMs))));
+}
+
+QVariantList ShowManager::gridLines(double fromX, double toX) const
+{
+    QVariantList lines;
+    if (!hasBeatGrid() || m_tickSize <= 0 || toX <= fromX)
+        return lines;
+
+    const double period = 60000.0 / m_currentShow->beatGridBpm();
+    const int perBar = m_currentShow->beatGridBeatsPerBar();
+    const double beatPx = timeToX(period);
+    // too dense: bars only, or every 4th / 16th bar
+    int every = 1;
+    if (beatPx < 6)
+    {
+        every = perBar;
+        while (beatPx * every < 8)
+            every *= 4;
+    }
+    const double offset = m_currentShow->beatGridOffset();
+    const double msPerPx = (m_timeScale * 1000.0) / m_tickSize;
+    qint64 first = qint64(std::floor((fromX * msPerPx - offset) / period));
+    const qint64 last = qint64(std::ceil((toX * msPerPx - offset) / period));
+    if (last - first > 4000)
+        return lines;
+    // start on a multiple of every, counted from bar 1
+    while (((first % every) + every) % every != 0)
+        first++;
+    for (qint64 i = first; i <= last; i += every)
+    {
+        const double t = offset + double(i) * period;
+        if (t < 0)
+            continue;
+        QVariantMap m;
+        m["x"] = timeToX(t);
+        m["bar"] = int(std::floor(double(i) / perBar)) + 1;
+        m["beat"] = int(((i % perBar) + perBar) % perBar);
+        lines.append(m);
+    }
+    return lines;
+}
+
+QVariantList ShowManager::markers() const
+{
+    QVariantList list;
+    if (m_currentShow == nullptr)
+        return list;
+    const QList<Show::Marker> ms = m_currentShow->markers();
+    for (int i = 0; i < ms.count(); i++)
+    {
+        QVariantMap m;
+        m["index"] = i;
+        m["time"] = ms.at(i).time;
+        m["name"] = ms.at(i).name;
+        m["color"] = ms.at(i).color.isValid() ? ms.at(i).color : QColor("#ffcc33");
+        list.append(m);
+    }
+    return list;
+}
+
+void ShowManager::addMarker(int timeMs, const QString &name)
+{
+    if (m_currentShow == nullptr)
+        return;
+    const QString n = name.trimmed().isEmpty()
+                      ? QString::fromUtf8("Marcador %1").arg(m_currentShow->markers().count() + 1) : name.trimmed();
+    m_currentShow->addMarker(quint32(qMax(0, timeMs)), n.left(40), QColor("#ffcc33"));
+    m_doc->setModified();
+    emit markersChanged();
+}
+
+void ShowManager::renameMarker(int index, const QString &name)
+{
+    if (m_currentShow == nullptr || name.trimmed().isEmpty())
+        return;
+    m_currentShow->setMarkerName(index, name.trimmed().left(40));
+    m_doc->setModified();
+    emit markersChanged();
+}
+
+void ShowManager::moveMarker(int index, int timeMs)
+{
+    if (m_currentShow == nullptr)
+        return;
+    m_currentShow->setMarkerTime(index, quint32(qMax(0, timeMs)));
+    m_doc->setModified();
+    emit markersChanged();
+}
+
+void ShowManager::removeMarker(int index)
+{
+    if (m_currentShow == nullptr)
+        return;
+    m_currentShow->removeMarker(index);
+    m_doc->setModified();
+    emit markersChanged();
+}
+
+void ShowManager::jumpToMarker(int direction)
+{
+    if (m_currentShow == nullptr)
+        return;
+    const QList<Show::Marker> ms = m_currentShow->markers();
+    int target = direction < 0 ? 0 : -1;
+    for (const Show::Marker &m : ms)
+    {
+        if (direction > 0 && int(m.time) > m_currentTime + 10)
+        {
+            target = int(m.time);
+            break;
+        }
+        // going back: a little slack so a double press goes one further
+        if (direction < 0 && int(m.time) < m_currentTime - 300)
+            target = int(m.time);
+    }
+    if (target < 0)
+        return;
+    setCurrentTime(target);
+}
+
+void ShowManager::setLoopEnabled(bool on)
+{
+    if (on && m_currentShow != nullptr)
+    {
+        // the part around the cursor: between the markers before and after it
+        int start = 0;
+        int end = showDuration();
+        for (const Show::Marker &m : m_currentShow->markers())
+        {
+            if (int(m.time) <= m_currentTime)
+                start = int(m.time);
+            else
+            {
+                end = int(m.time);
+                break;
+            }
+        }
+        // no markers but a beat grid: 8 bars from the bar of the cursor
+        if (m_currentShow->markers().isEmpty() && hasBeatGrid())
+        {
+            const double bar = 4 * 60000.0 / m_currentShow->beatGridBpm();
+            const double off = m_currentShow->beatGridOffset();
+            start = int(qMax(0.0, off + std::floor((m_currentTime - off) / bar) * bar));
+            end = int(start + 8 * bar);
+        }
+        if (end <= start)
+            on = false;
+        m_loopStart = start;
+        m_loopEnd = end;
+    }
+    if (m_loopEnabled == on)
+    {
+        emit loopChanged();
+        return;
+    }
+    m_loopEnabled = on;
+    emit loopChanged();
 }
 
 void ShowManager::slotShowFinished()

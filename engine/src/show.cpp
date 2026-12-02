@@ -32,6 +32,13 @@
 #define KXMLQLCShowTimeDivision QStringLiteral("TimeDivision")
 #define KXMLQLCShowTimeType     QStringLiteral("Type")
 #define KXMLQLCShowTimeBPM      QStringLiteral("BPM")
+#define KXMLQLCShowBeatGrid     QStringLiteral("BeatGrid")
+#define KXMLQLCShowGridOffset   QStringLiteral("Offset")
+#define KXMLQLCShowGridBeats    QStringLiteral("BeatsPerBar")
+#define KXMLQLCShowMarker       QStringLiteral("Marker")
+#define KXMLQLCShowMarkerTime   QStringLiteral("Time")
+#define KXMLQLCShowMarkerName   QStringLiteral("Name")
+#define KXMLQLCShowMarkerColor  QStringLiteral("Color")
 
 /*****************************************************************************
  * Initialization
@@ -108,6 +115,10 @@ bool Show::copyFrom(const Function* function)
 
     m_timeDivisionType = show->m_timeDivisionType;
     m_timeDivisionBPM = show->m_timeDivisionBPM;
+    m_gridBpm = show->m_gridBpm;
+    m_gridOffset = show->m_gridOffset;
+    m_gridBeatsPerBar = show->m_gridBeatsPerBar;
+    m_markers = show->m_markers;
     m_latestTrackId = show->m_latestTrackId;
     m_latestShowFunctionID = show->m_latestShowFunctionID;
 
@@ -356,6 +367,66 @@ ShowFunction *Show::showFunction(quint32 id) const
     return NULL;
 }
 
+/*********************************************************************
+ * Beat grid and markers
+ *********************************************************************/
+
+void Show::setBeatGrid(double bpm, quint32 firstBeatMs, int beatsPerBar)
+{
+    m_gridBpm = (bpm > 0 && bpm < 1000) ? bpm : 0.0;
+    m_gridOffset = firstBeatMs;
+    m_gridBeatsPerBar = qBound(1, beatsPerBar, 16);
+}
+
+double Show::beatTime(qint64 index) const
+{
+    if (m_gridBpm <= 0)
+        return 0;
+    return double(m_gridOffset) + double(index) * 60000.0 / m_gridBpm;
+}
+
+quint32 Show::nearestBeat(quint32 timeMs) const
+{
+    if (m_gridBpm <= 0)
+        return timeMs;
+    const double period = 60000.0 / m_gridBpm;
+    const qint64 index = qRound64((double(timeMs) - double(m_gridOffset)) / period);
+    return quint32(qMax(0.0, beatTime(index)));
+}
+
+int Show::addMarker(quint32 time, const QString &name, const QColor &color)
+{
+    Marker m;
+    m.time = time;
+    m.name = name;
+    m.color = color;
+    int i = 0;
+    while (i < m_markers.count() && m_markers.at(i).time <= time)
+        i++;
+    m_markers.insert(i, m);
+    return i;
+}
+
+void Show::setMarkerName(int index, const QString &name)
+{
+    if (index >= 0 && index < m_markers.count())
+        m_markers[index].name = name;
+}
+
+void Show::setMarkerTime(int index, quint32 time)
+{
+    if (index < 0 || index >= m_markers.count())
+        return;
+    Marker m = m_markers.takeAt(index);
+    addMarker(time, m.name, m.color);
+}
+
+void Show::removeMarker(int index)
+{
+    if (index >= 0 && index < m_markers.count())
+        m_markers.removeAt(index);
+}
+
 /*****************************************************************************
  * Load & Save
  *****************************************************************************/
@@ -374,6 +445,25 @@ bool Show::saveXML(QXmlStreamWriter *doc) const
     doc->writeAttribute(KXMLQLCShowTimeType, tempoToString(m_timeDivisionType));
     doc->writeAttribute(KXMLQLCShowTimeBPM, QString::number(m_timeDivisionBPM));
     doc->writeEndElement();
+
+    if (hasBeatGrid())
+    {
+        doc->writeStartElement(KXMLQLCShowBeatGrid);
+        doc->writeAttribute(KXMLQLCShowTimeBPM, QString::number(m_gridBpm, 'f', 3));
+        doc->writeAttribute(KXMLQLCShowGridOffset, QString::number(m_gridOffset));
+        doc->writeAttribute(KXMLQLCShowGridBeats, QString::number(m_gridBeatsPerBar));
+        doc->writeEndElement();
+    }
+
+    for (const Marker &m : m_markers)
+    {
+        doc->writeStartElement(KXMLQLCShowMarker);
+        doc->writeAttribute(KXMLQLCShowMarkerTime, QString::number(m.time));
+        doc->writeAttribute(KXMLQLCShowMarkerName, m.name);
+        if (m.color.isValid())
+            doc->writeAttribute(KXMLQLCShowMarkerColor, m.color.name());
+        doc->writeEndElement();
+    }
 
     foreach (Track *track, m_tracks)
         track->saveXML(doc);
@@ -406,6 +496,22 @@ bool Show::loadXML(QXmlStreamReader &root)
             QString type = root.attributes().value(KXMLQLCShowTimeType).toString();
             int bpm = root.attributes().value(KXMLQLCShowTimeBPM).toString().toInt();
             setTimeDivision(stringToTempo(type), bpm);
+            root.skipCurrentElement();
+        }
+        else if (root.name() == KXMLQLCShowBeatGrid)
+        {
+            const QXmlStreamAttributes attrs = root.attributes();
+            setBeatGrid(attrs.value(KXMLQLCShowTimeBPM).toString().toDouble(),
+                        attrs.value(KXMLQLCShowGridOffset).toString().toUInt(),
+                        attrs.hasAttribute(KXMLQLCShowGridBeats) ? attrs.value(KXMLQLCShowGridBeats).toString().toInt() : 4);
+            root.skipCurrentElement();
+        }
+        else if (root.name() == KXMLQLCShowMarker)
+        {
+            const QXmlStreamAttributes attrs = root.attributes();
+            addMarker(attrs.value(KXMLQLCShowMarkerTime).toString().toUInt(),
+                      attrs.value(KXMLQLCShowMarkerName).toString(),
+                      QColor(attrs.value(KXMLQLCShowMarkerColor).toString()));
             root.skipCurrentElement();
         }
         else if (root.name() == KXMLQLCTrack)

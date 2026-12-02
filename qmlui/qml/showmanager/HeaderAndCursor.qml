@@ -165,6 +165,8 @@ Rectangle
             var subDividers = timeDivision === Show.Time
                     ? Math.min(5, Math.round(timeScale))
                     : showManager.beatsDivision
+            if (!context)
+                return
             context.globalAlpha = 1.0
             context.lineWidth = 1
 

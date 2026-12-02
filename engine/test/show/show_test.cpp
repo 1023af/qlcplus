@@ -403,5 +403,67 @@ void Show_Test::save()
     QVERIFY(xmlReader.attributes().value("isMute").toString() == "1");
 }
 
+void Show_Test::beatGridAndMarkers()
+{
+    Show s(m_doc);
+    s.setID(77);
+    s.setName("Grid");
+    QVERIFY(!s.hasBeatGrid());
+    QCOMPARE(s.nearestBeat(1234), quint32(1234));
+
+    // 120 BPM: a beat every 500 ms, the first one at 230 ms
+    s.setBeatGrid(120.0, 230);
+    QVERIFY(s.hasBeatGrid());
+    QCOMPARE(s.beatTime(0), 230.0);
+    QCOMPARE(s.beatTime(4), 2230.0);
+    QCOMPARE(s.nearestBeat(1000), quint32(1230));
+    QCOMPARE(s.nearestBeat(900), quint32(730));
+    QCOMPARE(s.nearestBeat(10), quint32(230));      // nearer than the one at -270 ms
+    s.setBeatGrid(-5, 0);
+    QVERIFY(!s.hasBeatGrid());
+    s.setBeatGrid(126.47, 702, 4);
+
+    // markers stay sorted by time
+    s.addMarker(9000, "Refrão", QColor("#ff4fb0"));
+    s.addMarker(1000, "Intro");
+    s.addMarker(5000, "Verso");
+    QCOMPARE(s.markers().count(), 3);
+    QCOMPARE(s.markers().at(0).name, QString("Intro"));
+    QCOMPARE(s.markers().at(2).name, QString::fromUtf8("Refrão"));
+    s.setMarkerTime(0, 6000);   // Intro moves after Verso
+    QCOMPARE(s.markers().at(0).name, QString("Verso"));
+    QCOMPARE(s.markers().at(1).name, QString("Intro"));
+    s.setMarkerName(1, "Ponte");
+    s.removeMarker(5);          // out of range: nothing
+    QCOMPARE(s.markers().count(), 3);
+
+    // saved with the project and loaded back
+    QBuffer buffer;
+    buffer.open(QIODevice::WriteOnly | QIODevice::Text);
+    QXmlStreamWriter xmlWriter(&buffer);
+    QVERIFY(s.saveXML(&xmlWriter));
+    xmlWriter.setDevice(NULL);
+    buffer.close();
+
+    buffer.open(QIODevice::ReadOnly | QIODevice::Text);
+    QXmlStreamReader xmlReader(&buffer);
+    xmlReader.readNextStartElement();
+    Show s2(m_doc);
+    QVERIFY(s2.loadXML(xmlReader));
+    QVERIFY(s2.hasBeatGrid());
+    QCOMPARE(s2.beatGridBpm(), 126.47);
+    QCOMPARE(s2.beatGridOffset(), quint32(702));
+    QCOMPARE(s2.beatGridBeatsPerBar(), 4);
+    QCOMPARE(s2.markers().count(), 3);
+    QCOMPARE(s2.markers().at(1).name, QString("Ponte"));
+    QCOMPARE(s2.markers().at(1).time, quint32(6000));
+    QCOMPARE(s2.markers().at(2).color, QColor("#ff4fb0"));
+
+    // copies keep them
+    Show s3(m_doc);
+    QVERIFY(s3.copyFrom(&s2));
+    QCOMPARE(s3.beatGridBpm(), 126.47);
+    QCOMPARE(s3.markers().count(), 3);
+}
 
 QTEST_APPLESS_MAIN(Show_Test)

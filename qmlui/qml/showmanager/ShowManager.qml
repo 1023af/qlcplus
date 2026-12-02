@@ -345,11 +345,64 @@ Rectangle
                 enabled: showManager.isEditing
                 onClicked: showManager.stopShow()
             }
+            IconButton
+            {
+                id: loopBtn
+                width: parent.height - 6
+                height: width
+                faSource: FontAwesome.fa_repeat
+                faColor: UISettings.fgMain
+                checkable: true
+                checked: showManager.loopEnabled
+                tooltip: "Repetir a parte onde está o cursor, entre dois marcadores (L)"
+                enabled: showManager.isEditing
+                onToggled: showManager.loopEnabled = checked
+            }
 
             // filler
             Rectangle
             {
                 Layout.fillWidth: true
+            }
+
+            // QLC+ Ultimate: the beat grid of the music
+            GenericButton
+            {
+                id: rhythmBtn
+                width: UISettings.bigItemHeight * 1.5
+                height: parent.height - 6
+                label: showManager.analysing ? "A ouvir…" :
+                       (showManager.hasBeatGrid ? showManager.gridBpm.toFixed(2) + " BPM" : "♪ Ritmo")
+                enabled: showManager.isEditing && !showManager.analysing
+                onClicked:
+                {
+                    if (showManager.hasBeatGrid)
+                        gridPopup.open()
+                    else
+                        showManager.analyzeMusic()
+                }
+            }
+            IconButton
+            {
+                width: parent.height - 6
+                height: width
+                visible: showManager.hasBeatGrid
+                faSource: FontAwesome.fa_magnet
+                faColor: UISettings.fgMain
+                checkable: true
+                checked: showManager.beatSnap
+                tooltip: "Encaixar nas batidas da música"
+                onToggled: showManager.beatSnap = checked
+            }
+            IconButton
+            {
+                width: parent.height - 6
+                height: width
+                faSource: FontAwesome.fa_flag
+                faColor: "#ffcc33"
+                tooltip: "Novo marcador no cursor (M)"
+                enabled: showManager.isEditing
+                onClicked: showManager.addMarker(showManager.currentTime, "")
             }
 
             RobotoText
@@ -436,6 +489,193 @@ Rectangle
             }
         }
     } // top bar
+
+    /* ---------------- QLC+ Ultimate: rhythm, markers, shortcuts ---------------- */
+
+    // bar numbers of the beat grid visible in the header
+    property var headerGrid: (showManager.hasBeatGrid && showManager.timeDivision === Show.Time && timelineHeader.width > 0 &&
+                              showManager.tickSize > 0 && showManager.timeScale > 0 && showManager.gridBpm > 0 && showManager.gridOffset >= 0)
+                             ? showManager.gridLines(Math.max(0, xViewOffset - 40), xViewOffset + timelineHeader.width + 40) : []
+
+    function timeX(ms) { return TimeUtils.timeToSize(ms, showManager.timeScale, showManager.tickSize) }
+    function editingText()
+    {
+        var f = showMgrContainer.Window.activeFocusItem
+        return f && (f.hasOwnProperty("cursorPosition") || f.hasOwnProperty("selectByMouse"))
+    }
+
+    CustomPopupDialog
+    {
+        id: gridPopup
+        title: "Ritmo da música"
+        standardButtons: Dialog.Close
+
+        contentItem:
+            ColumnLayout
+            {
+                spacing: 8
+                RobotoText
+                {
+                    Layout.fillWidth: true
+                    wrapText: true
+                    Layout.preferredHeight: UISettings.iconSizeDefault * 1.6
+                    label: (showManager.analysisStatus !== "" ? showManager.analysisStatus + "\n" : "") +
+                           "As linhas laranja são os compassos. Se a grelha estiver um pouco ao lado das batidas, empurra-a."
+                }
+                RowLayout
+                {
+                    RobotoText { label: "Empurrar" }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "◀ 10 ms"; onClicked: showManager.nudgeBeatGrid(-10) }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "10 ms ▶"; onClicked: showManager.nudgeBeatGrid(10) }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "◀ batida"; onClicked: showManager.nudgeBeatGrid(-Math.round(60000 / showManager.gridBpm)) }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "batida ▶"; onClicked: showManager.nudgeBeatGrid(Math.round(60000 / showManager.gridBpm)) }
+                }
+                RowLayout
+                {
+                    RobotoText { label: "Tempo" }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "÷ 2"; onClicked: showManager.scaleBeatGrid(0.5) }
+                    GenericButton { width: UISettings.bigItemHeight; height: UISettings.listItemHeight; label: "× 2"; onClicked: showManager.scaleBeatGrid(2) }
+                }
+                RowLayout
+                {
+                    GenericButton
+                    {
+                        width: UISettings.bigItemHeight * 2
+                        height: UISettings.listItemHeight
+                        label: "Analisar outra vez"
+                        onClicked: { gridPopup.close(); showManager.analyzeMusic() }
+                    }
+                    GenericButton
+                    {
+                        width: UISettings.bigItemHeight * 2
+                        height: UISettings.listItemHeight
+                        label: "Tirar a grelha"
+                        onClicked: { showManager.clearBeatGrid(); gridPopup.close() }
+                    }
+                }
+            }
+    }
+
+    // the analysis could not run: say why (no music in the Show, unknown file...)
+    CustomPopupDialog
+    {
+        id: rhythmInfoPopup
+        title: "Ritmo da música"
+        standardButtons: Dialog.Ok
+        message: showManager.analysisStatus
+    }
+    Connections
+    {
+        target: showManager
+        function onAnalysisChanged()
+        {
+            if (!showManager.analysing && !showManager.hasBeatGrid && showManager.analysisStatus !== "")
+                rhythmInfoPopup.open()
+        }
+    }
+
+    CustomPopupDialog
+    {
+        id: markerPopup
+        title: "Marcador"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int markerIndex: -1
+
+        function openFor(index, name)
+        {
+            markerIndex = index
+            markerName.text = name
+            open()
+            markerName.forceActiveFocus()
+        }
+
+        contentItem:
+            ColumnLayout
+            {
+                CustomTextEdit
+                {
+                    id: markerName
+                    Layout.fillWidth: true
+                    onAccepted: markerPopup.accept()
+                }
+                RowLayout
+                {
+                    GenericButton
+                    {
+                        width: UISettings.bigItemHeight * 2
+                        height: UISettings.listItemHeight
+                        label: "Mover para o cursor"
+                        onClicked: { showManager.moveMarker(markerPopup.markerIndex, showManager.currentTime); markerPopup.close() }
+                    }
+                    GenericButton
+                    {
+                        width: UISettings.bigItemHeight * 1.5
+                        height: UISettings.listItemHeight
+                        label: "Apagar"
+                        onClicked: { showManager.removeMarker(markerPopup.markerIndex); markerPopup.close() }
+                    }
+                }
+            }
+
+        onClicked: (role) => { if (role === Dialog.Ok) showManager.renameMarker(markerIndex, markerName.text); close() }
+        onAccepted: showManager.renameMarker(markerIndex, markerName.text)
+    }
+
+    // keyboard: the usual DAW keys while the Show Manager is on screen
+    Shortcut
+    {
+        sequence: "Space"
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: showManager.playShow()
+    }
+    Shortcut
+    {
+        sequences: [ "Home", "Return" ]
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: showManager.stopShow()
+    }
+    Shortcut
+    {
+        sequence: "M"
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: showManager.addMarker(showManager.currentTime, "")
+    }
+    Shortcut
+    {
+        sequence: "L"
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: showManager.loopEnabled = !showManager.loopEnabled
+    }
+    Shortcut
+    {
+        sequence: "Left"
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: { showManager.jumpToMarker(-1); followCursor() }
+    }
+    Shortcut
+    {
+        sequence: "Right"
+        enabled: showMgrContainer.visible && showManager.isEditing && !editingText()
+        onActivated: { showManager.jumpToMarker(1); followCursor() }
+    }
+    Shortcut
+    {
+        sequences: [ "+", "=" ]
+        enabled: showMgrContainer.visible && !editingText()
+        onActivated: zoomItem.zoomInClicked()
+    }
+    Shortcut
+    {
+        sequence: "-"
+        enabled: showMgrContainer.visible && !editingText()
+        onActivated: zoomItem.zoomOutClicked()
+    }
+    Shortcut
+    {
+        sequences: [ StandardKey.Copy ]
+        enabled: showMgrContainer.visible && !editingText() && showManager.selectedItemsCount > 0
+        onActivated: showManager.copyToClipboard()
+    }
 
     RightPanel
     {
@@ -561,6 +801,83 @@ Rectangle
                 showManager.resetItemsSelection()
             }
         }
+
+        // bar numbers of the music
+        Repeater
+        {
+            model: showMgrContainer.headerGrid
+            delegate:
+                Item
+                {
+                    x: modelData.x
+                    z: 3
+                    width: 1
+                    height: showMgrContainer.headerHeight
+                    visible: modelData.beat === 0
+                    Rectangle { width: 1; height: parent.height * 0.4; y: parent.height - height; color: "#ffb020" }
+                    Text
+                    {
+                        x: 3
+                        y: parent.height * 0.6
+                        text: modelData.bar
+                        color: "#ffb020"
+                        font.family: UISettings.robotoFontName
+                        font.pixelSize: parent.height * 0.32
+                    }
+                }
+        }
+
+        // the loop
+        Rectangle
+        {
+            z: 3
+            visible: showManager.loopEnabled
+            x: timeX(showManager.loopStart)
+            width: Math.max(2, timeX(showManager.loopEnd) - x)
+            height: showMgrContainer.headerHeight * 0.18
+            color: "#2fbf5a"
+        }
+
+        // markers: click = go there, double click = rename / move / delete
+        Repeater
+        {
+            model: showManager.markers
+            delegate:
+                Item
+                {
+                    x: timeX(modelData.time)
+                    z: 4
+                    width: flag.width + 2
+                    height: showMgrContainer.headerHeight
+                    Rectangle { width: 2; height: parent.height; color: modelData.color }
+                    Rectangle
+                    {
+                        id: flag
+                        x: 2
+                        y: 1
+                        height: parent.height * 0.48
+                        width: flagText.implicitWidth + 8
+                        radius: 2
+                        color: modelData.color
+                        Text
+                        {
+                            id: flagText
+                            anchors.centerIn: parent
+                            text: modelData.name
+                            color: "#111"
+                            font.family: UISettings.robotoFontName
+                            font.bold: true
+                            font.pixelSize: parent.height * 0.62
+                        }
+                        MouseArea
+                        {
+                            anchors.fill: parent
+                            onClicked: showManager.currentTime = modelData.time
+                            onDoubleClicked: markerPopup.openFor(modelData.index, modelData.name)
+                        }
+                    }
+                }
+        }
     }
 
     // the main flickable area containing the tracks list and the Show items
@@ -675,7 +992,10 @@ Rectangle
                 anchors.fill: parent
                 onClicked: (mouse) =>
                 {
-                    showManager.currentTime = TimeUtils.posToMs(mouse.x, timeScale, tickSize)
+                    if (showManager.timeDivision === Show.Time)
+                        showManager.currentTime = TimeUtils.posToMs(mouse.x, timeScale, tickSize)
+                    else
+                        showManager.currentTime = TimeUtils.posToBeatMs(mouse.x, tickSize, ioManager.bpmNumber, showManager.beatsDivision)
                     showManager.resetItemsSelection()
                 }
             }
@@ -725,6 +1045,12 @@ Rectangle
 
                 onTickSizeChanged: requestPaint()
                 onBeatsDivisionChanged: requestPaint()
+
+                // the beat grid of the music replaces the time ticks
+                property bool musicGrid: showManager.hasBeatGrid && showManager.timeDivision === Show.Time
+                property real gridKey: showManager.gridBpm + showManager.gridOffset + showManager.timeScale
+                onMusicGridChanged: requestPaint()
+                onGridKeyChanged: requestPaint()
                 onHeightChanged: requestPaint()
                 onVisibleChanged: if (visible) updatePosition()
 
@@ -746,6 +1072,8 @@ Rectangle
                 onPaint:
                 {
                     var subDividers = showManager.beatsDivision
+                    if (!context)
+                        return
 
                     context.globalAlpha = 1.0
                     context.lineWidth = 1
@@ -754,6 +1082,20 @@ Rectangle
 
                     if (tickSize <= 0)
                         return
+
+                    if (musicGrid)
+                    {
+                        var lines = showManager.gridLines(Math.max(0, x), x + width)
+                        for (var l = 0; l < lines.length; l++)
+                        {
+                            context.beginPath()
+                            context.strokeStyle = lines[l].beat === 0 ? "#7a5a20" : "#3a3a3a"
+                            context.moveTo(lines[l].x - x, 0)
+                            context.lineTo(lines[l].x - x, height)
+                            context.stroke()
+                        }
+                        return
+                    }
 
                     var divNum = width / tickSize
                     var absPos = parseInt((x + width) / tickSize) * tickSize
@@ -789,6 +1131,32 @@ Rectangle
                 }
             }
 
+            // markers and loop across the tracks
+            Repeater
+            {
+                model: showManager.markers
+                delegate:
+                    Rectangle
+                    {
+                        x: timeX(modelData.time)
+                        z: 9
+                        width: 1
+                        height: itemsArea.contentHeight
+                        color: modelData.color
+                        opacity: 0.7
+                    }
+            }
+            Rectangle
+            {
+                z: 0
+                visible: showManager.loopEnabled
+                x: timeX(showManager.loopStart)
+                width: Math.max(2, timeX(showManager.loopEnd) - x)
+                height: itemsArea.contentHeight
+                color: "#2fbf5a"
+                opacity: 0.08
+            }
+
             /* Snap-to-item guide line */
             Rectangle
             {
@@ -821,7 +1189,7 @@ Rectangle
                         var trackIdx = (itemsArea.contentY + drag.y) / trackHeight
                         var fTime
                         if (showManager.timeDivision === Show.Time)
-                            fTime = TimeUtils.posToMs(itemsArea.contentX + drag.x, timeScale, tickSize)
+                            fTime = showManager.snapToBeat(TimeUtils.posToMs(itemsArea.contentX + drag.x, timeScale, tickSize))
                         else
                             fTime = TimeUtils.posToBeat(itemsArea.contentX + drag.x, tickSize, showManager.beatsDivision)
                         console.log("Drop on time1: " + fTime)
@@ -895,7 +1263,7 @@ Rectangle
                             var fTime
 
                             if (showManager.timeDivision === Show.Time)
-                                fTime = TimeUtils.posToMs(xViewOffset + drag.x, timeScale, tickSize)
+                                fTime = showManager.snapToBeat(TimeUtils.posToMs(xViewOffset + drag.x, timeScale, tickSize))
                             else
                                 fTime = TimeUtils.posToBeat(xViewOffset + drag.x, tickSize, showManager.beatsDivision)
 

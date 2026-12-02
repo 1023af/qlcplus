@@ -72,6 +72,18 @@ class ShowManager final : public PreviewContext
     Q_PROPERTY(int clipboardItemsCount READ clipboardItemsCount NOTIFY clipboardItemsCountChanged)
     Q_PROPERTY(bool multipleSelection READ multipleSelection WRITE setMultipleSelection NOTIFY multipleSelectionChanged)
 
+    /* QLC+ Ultimate: beat grid from the music, markers, loop */
+    Q_PROPERTY(double gridBpm READ gridBpm NOTIFY beatGridChanged)
+    Q_PROPERTY(int gridOffset READ gridOffset NOTIFY beatGridChanged)
+    Q_PROPERTY(bool hasBeatGrid READ hasBeatGrid NOTIFY beatGridChanged)
+    Q_PROPERTY(bool beatSnap READ beatSnap WRITE setBeatSnap NOTIFY beatGridChanged)
+    Q_PROPERTY(QVariantList markers READ markers NOTIFY markersChanged)
+    Q_PROPERTY(bool analysing READ analysing NOTIFY analysisChanged)
+    Q_PROPERTY(QString analysisStatus READ analysisStatus NOTIFY analysisChanged)
+    Q_PROPERTY(bool loopEnabled READ loopEnabled WRITE setLoopEnabled NOTIFY loopChanged)
+    Q_PROPERTY(int loopStart READ loopStart NOTIFY loopChanged)
+    Q_PROPERTY(int loopEnd READ loopEnd NOTIFY loopChanged)
+
 public:
     explicit ShowManager(QQuickView *view, Doc *doc, QObject *parent = 0);
 
@@ -367,6 +379,66 @@ public:
      *  position. Returns false if no item could be pasted because of
      *  overlapping with the existing items */
     Q_INVOKABLE bool pasteFromClipboard();
+
+    /*********************************************************************
+     * Beat grid, markers and loop (QLC+ Ultimate)
+     *********************************************************************/
+public:
+    double gridBpm() const;
+    int gridOffset() const;
+    bool hasBeatGrid() const;
+    bool beatSnap() const { return m_beatSnap; }
+    void setBeatSnap(bool on);
+
+    /** Analyse the first audio item of the Show (in a background thread):
+     *  sets the beat grid and adds a marker for every part of the song */
+    Q_INVOKABLE void analyzeMusic();
+    bool analysing() const { return m_analysing; }
+    QString analysisStatus() const { return m_analysisStatus; }
+
+    Q_INVOKABLE void setBeatGrid(double bpm, int offsetMs);
+    /** Move the grid by @a ms, or double / halve its tempo (factor 2 or 0.5) */
+    Q_INVOKABLE void nudgeBeatGrid(int ms);
+    Q_INVOKABLE void scaleBeatGrid(double factor);
+    Q_INVOKABLE void clearBeatGrid();
+    /** Time of the grid beat nearest to @a timeMs (itself without a grid) */
+    Q_INVOKABLE int snapToBeat(int timeMs) const;
+    /** Pixel x of the bar lines (bar number, x) between two pixel positions */
+    Q_INVOKABLE QVariantList gridLines(double fromX, double toX) const;
+
+    QVariantList markers() const;
+    Q_INVOKABLE void addMarker(int timeMs, const QString &name);
+    Q_INVOKABLE void renameMarker(int index, const QString &name);
+    Q_INVOKABLE void moveMarker(int index, int timeMs);
+    Q_INVOKABLE void removeMarker(int index);
+    /** Jump the cursor to the previous (-1) / next (+1) marker */
+    Q_INVOKABLE void jumpToMarker(int direction);
+
+    bool loopEnabled() const { return m_loopEnabled; }
+    /** On: loop the part between the markers around the cursor */
+    void setLoopEnabled(bool on);
+    int loopStart() const { return m_loopStart; }
+    int loopEnd() const { return m_loopEnd; }
+
+    /** Pixel x of a time on the timeline (Time division) */
+    double timeToX(double ms) const;
+    /** Colour of a Function as shown on the timeline: the colour of its light */
+    static QColor functionColor(const Doc *doc, Function *func);
+
+signals:
+    void beatGridChanged();
+    void markersChanged();
+    void analysisChanged();
+    void loopChanged();
+
+private:
+    bool m_beatSnap = true;
+    bool m_analysing = false;
+    QString m_analysisStatus;
+    bool m_loopEnabled = false;
+    int m_loopStart = 0;
+    int m_loopEnd = 0;
+    bool m_looping = false;
 
 protected slots:
     void slotTimeChanged(quint32 msec_time);

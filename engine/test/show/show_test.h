@@ -39,6 +39,7 @@ private slots:
     void load();
     void loadSelfReference();
     void save();
+    void beatGridAndMarkers();
 
 private:
     Doc *m_doc;

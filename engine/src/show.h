@@ -21,6 +21,7 @@
 #define SHOW_H
 
 #include <QMutex>
+#include <QColor>
 #include <QList>
 #include <QSet>
 
@@ -92,6 +93,42 @@ public:
 private:
     TimeDivision m_timeDivisionType;
     int m_timeDivisionBPM;
+
+    /*********************************************************************
+     * Beat grid and markers (QLC+ Ultimate)
+     *********************************************************************/
+public:
+    /** The beat grid of the music: exact tempo (not rounded like the
+     *  global BPM) and the time of the first beat. bpm <= 0 = no grid */
+    void setBeatGrid(double bpm, quint32 firstBeatMs, int beatsPerBar = 4);
+    double beatGridBpm() const { return m_gridBpm; }
+    quint32 beatGridOffset() const { return m_gridOffset; }
+    int beatGridBeatsPerBar() const { return m_gridBeatsPerBar; }
+    bool hasBeatGrid() const { return m_gridBpm > 0; }
+    /** Time of beat @a index of the grid (negative indexes allowed) */
+    double beatTime(qint64 index) const;
+    /** The grid beat nearest to @a timeMs */
+    quint32 nearestBeat(quint32 timeMs) const;
+
+    struct Marker
+    {
+        quint32 time = 0;
+        QString name;
+        QColor color;
+    };
+    QList<Marker> markers() const { return m_markers; }
+    /** Markers are kept sorted by time */
+    int addMarker(quint32 time, const QString &name, const QColor &color = QColor());
+    void setMarkerName(int index, const QString &name);
+    void setMarkerTime(int index, quint32 time);
+    void removeMarker(int index);
+    void clearMarkers() { m_markers.clear(); }
+
+private:
+    double m_gridBpm = 0.0;
+    quint32 m_gridOffset = 0;
+    int m_gridBeatsPerBar = 4;
+    QList<Marker> m_markers;
 
     /*********************************************************************
      * Tracks

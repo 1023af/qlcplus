@@ -79,6 +79,7 @@ add_library(${module_name} ${QLC_LIB_TYPE}
     track.cpp track.h
     universe.cpp universe.h
     video.cpp video.h
+    ../audio/src/musicanalysis.cpp ../audio/src/musicanalysis.h
 )
 target_include_directories(${module_name} PUBLIC
     ../../plugins/interfaces
