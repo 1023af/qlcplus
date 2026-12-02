@@ -60,6 +60,8 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Linha de comandos estilo grandMA (aba ⌨️ Comandos).
 - Executores (aba 🎚️): páginas de 10 faders com GO/FLASH, ligados a cenas, chasers, memórias ou peças.
 - Fader "Todas as luzes": acende todas as luzes de uma vez; o Dimmer geral fica como teto.
+- Cores como no QLC+ (macros desligadas, RGB puro), dimmer da página junta-se ao QLC+ e botão DEVOLVER AO QLC.
+- Efeitos novos: ping-pong, alternado, encher, faíscas, rampa, saltar cores, onda de cor.
 - Efeitos ao ritmo (♪ AO RITMO + TAP) e cores rápidas na Caverna.
 - Linha de comandos: `Executor 3 At 50`, `Executor 3 Go`, `Bpm 120`, `Sync On`.
 - Modo Caverna (🦇): ecrã cheio para o espetáculo, ecrã sempre ligado, sair a segurar 1 s.

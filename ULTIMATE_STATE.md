@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
 | CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
 | Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 40/40 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo) |
+| `webaccesslive_test` | 44/44 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -47,6 +47,12 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 - Testes unitários. DMX verificado no browser.
 
 **Fader "Todas as luzes"** (barra de cima, Caverna e linha de comandos `All At 60` / `All 0`, comando `alllevel`): acende todas as luzes a branco ao nível escolhido, por cima do show. A 0 larga e as luzes voltam ao show. O **Dimmer geral** (Grand Master) continua a ser um teto: só reduz o que está aceso. Estado: campo 14 do `LIVE|state|`.
+
+**Cores iguais às do QLC+** (testado no real: só o vermelho batia certo): a cor vai para os LEDs tal como é (como o colour tool do QLC+), o LED branco só para brancos e pastéis, e os canais de macros de cor / programas auto-som / modo ficam em "no function" quando a luz tem RGB (nas beamZ BT270 o canal "Colour" ganhava ao RGB). Paleta rápida = a paleta base do QLC+ (FF0000, FF9900, FFFF00, 00FF00, 00FFFF, 0000FF, 9900FF, FF00FF + branco).
+
+**O telemóvel não esmaga o QLC+**: o nível de dimmer da página junta-se ao do QLC+ (HTP, vale o mais alto); cores, efeitos e transições continuam por cima. Barra amarela "Telemóvel a controlar N luzes" + **↩ DEVOLVER AO QLC** (comando `giveback`: larga luzes, efeitos, executores e luz de sala). `Release`/`Devolver` na linha de comandos faz o mesmo. Estado: campo 16 do `LIVE|state|`.
+
+**Mais efeitos para improvisar**: dimmer (aba DJ) ping-pong, alternado, encher, faíscas, rampa; luzes "Saltar cores" (paleta do QLC+, uma por batida, cada luz uma à frente) e "Onda de cor" (a cor e a oposta a rolar pelas luzes). Todos seguem o ♪ AO RITMO.
 
 **Efeitos ao ritmo** (botão ♪ AO RITMO no painel da luz e na Caverna, comando `fxsync`, `Sync On/Off` e `Bpm 120` na linha de comandos): strobe dá um flash por batida, respirar uma respiração a cada 2 batidas, arco-íris dá a volta em 8 batidas, polícia troca a cada meia batida. O TAP é o mesmo em todo o lado (DJ, painel da luz, Caverna). Estado: campo 15 do `LIVE|state|`.
 

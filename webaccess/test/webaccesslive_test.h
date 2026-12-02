@@ -43,6 +43,7 @@ private slots:
     void listsEscapeSeparators();
     void colorRgbAndAmber();
     void colorRgbw();
+    void colorMacrosOff();
     void colorCmyAndWheel();
     void colorReleaseAndState();
     void softStrobeForParsOnly();
@@ -69,6 +70,9 @@ private slots:
     void allFixturesFader();
     void effectsFollowBpm();
     void commandLineExecutorsAndBpm();
+    void waveEffects();
+    void colorJumpAndWave();
+    void giveBackToQlc();
 
 private:
     Fixture *buildLed(quint32 address);

@@ -59,7 +59,7 @@ public:
     /** Process one command (without the "QLC+LIVE" prefix) */
     QString handleCommand(const QStringList &args);
 
-    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync" */
+    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held" */
     QString stateMessage() const;
 
     /** @reimp */
@@ -78,6 +78,8 @@ public:
 
     /** DMX value that selects the colour wheel slot closest to @a color,
      *  -1 if the channel has no colour slots */
+    /** "No function" value of a colour macro / program channel, -1 = none */
+    static int macroOffValue(const QLCChannel *ch);
     static int wheelValue(const QLCChannel *ch, const QColor &color);
 
     /** Add to @a values the colour mixing / wheel channels of @a fxi
@@ -96,7 +98,8 @@ public:
      * Moving heads and dimmer effects (generated every MasterTimer tick)
      *********************************************************************/
     enum MoveMode { MoveNone, MoveCircle, MoveEight, MoveWave };
-    enum DimFxMode { DimFxNone, DimFxChase, DimFxWave, DimFxRandom, DimFxPulse };
+    enum DimFxMode { DimFxNone, DimFxChase, DimFxWave, DimFxRandom, DimFxPulse,
+                     DimFxBounce, DimFxAlternate, DimFxBuild, DimFxSparkle, DimFxSaw };
 
     /** Pan/tilt (0.0-1.0) of the movement @a mode at @a cycles (1.0 = one
      *  full movement) around @a centerPan/@a centerTilt with @a size 0-1 */
@@ -202,7 +205,7 @@ private:
 
 public:
     /** Per fixture effects of the Lights tab */
-    enum FxEffect { FxNone = 0, FxStrobe, FxBreathe, FxRainbow, FxCandle, FxFire, FxLightning, FxPolice, FxEffectCount };
+    enum FxEffect { FxNone = 0, FxStrobe, FxBreathe, FxRainbow, FxCandle, FxFire, FxLightning, FxPolice, FxColorJump, FxColorWave, FxEffectCount };
     /** A fixture of the Lights tab as the MasterTimer thread animates it */
     struct FxLook
     {
@@ -233,7 +236,8 @@ private:
     /* emergency: every fixture full white, above everything else */
     /* "all fixtures" fader: -1 = not used (the show controls the levels) */
     int m_allLevel = -1;
-    bool m_fxSync = false;  // per fixture effects follow the BPM (TAP)
+    bool m_fxSync = false;
+    int m_heldCount = 0;    // fixtures the phone holds right now  // per fixture effects follow the BPM (TAP)
     bool m_emergency = false;
     uchar m_preEmergencyGm = 255;
     bool m_preEmergencyBlackout = false;

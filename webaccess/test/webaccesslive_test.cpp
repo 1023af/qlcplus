@@ -102,6 +102,12 @@ Fixture *WebAccessLive_Test::buildPar(quint32 address)
     return fxi;
 }
 
+/* field @a index of a "LIVE|state|..." message (0 = LIVE) */
+static QString stateField(const QString &reply, int index)
+{
+    return reply.split('|').value(index);
+}
+
 void WebAccessLive_Test::init()
 {
     m_doc = new Doc(this);
@@ -332,14 +338,53 @@ void WebAccessLive_Test::colorRgbw()
 
     QMap<Key, uchar> v;
     QVERIFY(WebAccessLive::colorValues(fxi, QColor("#ffffff"), v));
-    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(0));
-    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(255));   // pure white LED
+    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(255));   // the RGB as it is, like QLC+
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(255));   // plus the white LED for whites
 
+    // a colour goes to the LEDs as it is: no white mixed in
     v.clear();
-    WebAccessLive::colorValues(fxi, QColor("#ff4040"), v);
-    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(255 - 64));
-    QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(0));
-    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(64));
+    WebAccessLive::colorValues(fxi, QColor("#ff9900"), v);
+    QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(255));
+    QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(0x99));
+    QCOMPARE(v.value(Key(fxi->id(), 2)), uchar(0));
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(0));
+}
+
+void WebAccessLive_Test::colorMacrosOff()
+{
+    // like the beamZ BT270: dimmer, strobe, RGBW, colour macros, auto/sound programs
+    QLCChannel *macro = makeChannel("Colour", QLCChannel::Colour);
+    macro->addCapability(makeCap(0, 9, "No function"));
+    QLCCapability *red = makeCap(10, 29, "Red", QLCCapability::ColorMacro);
+    red->setResource(0, QColor(Qt::red));
+    macro->addCapability(red);
+    QLCCapability *amber = makeCap(70, 89, "Amber", QLCCapability::ColorMacro);
+    amber->setResource(0, QColor("#ffaa00"));
+    macro->addCapability(amber);
+    QLCChannel *programs = makeChannel("Colour Macro", QLCChannel::Effect);
+    programs->addCapability(makeCap(0, 9, "No function"));
+    programs->addCapability(makeCap(10, 69, "Auto Colour blending"));
+
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Dimming", QLCChannel::Intensity)
+          << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue)
+          << makeChannel("White", QLCChannel::Intensity, QLCChannel::White)
+          << macro << programs;
+    Fixture *fxi = buildCustom(m_doc, 0, chans);
+
+    QMap<Key, uchar> v;
+    QVERIFY(WebAccessLive::colorValues(fxi, QColor("#ff9900"), v));
+    QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(255));
+    QCOMPARE(v.value(Key(fxi->id(), 2)), uchar(0x99));
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(0));
+    QCOMPARE(v.value(Key(fxi->id(), 4)), uchar(0));
+    QVERIFY(v.contains(Key(fxi->id(), 5)));
+    QCOMPARE(v.value(Key(fxi->id(), 5)), uchar(0));    // macro off, not "Amber"
+    QVERIFY(v.contains(Key(fxi->id(), 6)));
+    QCOMPARE(v.value(Key(fxi->id(), 6)), uchar(0));    // no auto program
+    QVERIFY(!v.contains(Key(fxi->id(), 0)));           // dimmer left to the level
 }
 
 void WebAccessLive_Test::colorCmyAndWheel()
@@ -370,7 +415,7 @@ void WebAccessLive_Test::colorCmyAndWheel()
     QCOMPARE(v.value(Key(fxi->id(), 0)), uchar(0));     // no cyan
     QCOMPARE(v.value(Key(fxi->id(), 1)), uchar(255));   // full magenta
     QCOMPARE(v.value(Key(fxi->id(), 2)), uchar(255));   // full yellow
-    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(14));
+    QCOMPARE(v.value(Key(fxi->id(), 3)), uchar(4));     // wheel on white: CMY makes the colour
 
     // a dimmer only fixture cannot show a colour
     Fixture *par = buildPar(100);
@@ -1243,7 +1288,8 @@ void WebAccessLive_Test::emergencyLight()
 
     QString reply = live.handleCommand(QStringList() << "emergency" << "1");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|1|-1|0"));     // emergency on, "all" fader unused
+    QCOMPARE(stateField(reply, 13), QString("1"));   // emergency on
+    QCOMPARE(stateField(reply, 14), QString("-1"));  // "all" fader unused
     QVERIFY(!io->blackout());
     QCOMPARE(int(io->grandMasterValue()), 255);
     QMap<Key, uchar> v = live.computeValues();
@@ -1255,7 +1301,7 @@ void WebAccessLive_Test::emergencyLight()
 
     // off: previous grand master and blackout come back, the show too
     reply = live.handleCommand(QStringList() << "emergency" << "0");
-    QVERIFY(reply.endsWith("|0|-1|0"));
+    QCOMPARE(stateField(reply, 13), QString("0"));
     QCOMPARE(int(io->grandMasterValue()), 40);
     QVERIFY(io->blackout());
     QCOMPARE(live.computeValues().value(Key(led->id(), 1)), uchar(255));
@@ -1330,7 +1376,7 @@ void WebAccessLive_Test::allFixturesFader()
     // from nothing lit: every fixture lights up, white where no colour
     QString reply = live.handleCommand(QStringList() << "alllevel" << "153");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|153|0"));
+    QCOMPARE(stateField(reply, 14), QString("153"));
     QMap<Key, uchar> v = live.computeValues();
     QCOMPARE(v.value(Key(led->id(), 0)), uchar(153));
     QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
@@ -1345,7 +1391,7 @@ void WebAccessLive_Test::allFixturesFader()
 
     // 0: back to the show, the colour stays chosen
     reply = live.handleCommand(QStringList() << "alllevel" << "0");
-    QVERIFY(reply.endsWith("|-1|0"));
+    QCOMPARE(stateField(reply, 14), QString("-1"));
     v = live.computeValues();
     QVERIFY(!v.contains(Key(par->id(), 0)));
 
@@ -1386,9 +1432,9 @@ void WebAccessLive_Test::effectsFollowBpm()
     WebAccessLive live(m_doc);
     QString reply = live.handleCommand(QStringList() << "fxsync" << "1");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|-1|1"));
+    QCOMPARE(stateField(reply, 15), QString("1"));
     reply = live.handleCommand(QStringList() << "fxsync" << "0");
-    QVERIFY(reply.endsWith("|-1|0"));
+    QCOMPARE(stateField(reply, 15), QString("0"));
 }
 
 void WebAccessLive_Test::commandLineExecutorsAndBpm()
@@ -1434,9 +1480,108 @@ void WebAccessLive_Test::commandLineExecutorsAndBpm()
     QVERIFY(reply.startsWith("LIVE|cmd|ok|"));
     QCOMPARE(m_doc->inputOutputMap()->bpmNumber(), 128);
     QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Sync On").startsWith("LIVE|cmd|ok|"));
-    QVERIFY(live.handleCommand(QStringList() << "state").endsWith("|1"));
+    QCOMPARE(stateField(live.handleCommand(QStringList() << "state"), 15), QString("1"));
     QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Sync Off").startsWith("LIVE|cmd|ok|"));
-    QVERIFY(live.handleCommand(QStringList() << "state").endsWith("|0"));
+    QCOMPARE(stateField(live.handleCommand(QStringList() << "state"), 15), QString("0"));
+}
+
+void WebAccessLive_Test::waveEffects()
+{
+    using L = WebAccessLive;
+    // ping-pong over 3 fixtures: 0, 1, 2, 1, 0...
+    QList<int> order;
+    for (int beat = 0; beat < 5; beat++)
+        for (int i = 0; i < 3; i++)
+            if (L::dimFxLevel(L::DimFxBounce, beat + 0.5, i, 3) > 0.5)
+                order << i;
+    QCOMPARE(order, QList<int>({ 0, 1, 2, 1, 0 }));
+
+    // alternate: odd and even swap every beat
+    QCOMPARE(L::dimFxLevel(L::DimFxAlternate, 0.5, 0, 3), 1.0);
+    QCOMPARE(L::dimFxLevel(L::DimFxAlternate, 0.5, 1, 3), 0.0);
+    QCOMPARE(L::dimFxLevel(L::DimFxAlternate, 1.5, 1, 3), 1.0);
+
+    // build: none, one, two, three, then none again
+    for (int beat = 0; beat < 4; beat++)
+    {
+        int lit = 0;
+        for (int i = 0; i < 3; i++)
+            lit += L::dimFxLevel(L::DimFxBuild, beat + 0.5, i, 3) > 0.5 ? 1 : 0;
+        QCOMPARE(lit, beat);
+    }
+    QCOMPARE(L::dimFxLevel(L::DimFxBuild, 4.5, 0, 3), 0.0);
+
+    // saw: a ramp, each fixture behind the previous one
+    QVERIFY(L::dimFxLevel(L::DimFxSaw, 1.0, 0, 3) > L::dimFxLevel(L::DimFxSaw, 0.5, 0, 3));
+
+    // sparkle: only full or off, the same for the same moment
+    const double sp = L::dimFxLevel(L::DimFxSparkle, 3.05, 1, 3);
+    QVERIFY(sp == 0.0 || sp == 1.0);
+    QCOMPARE(L::dimFxLevel(L::DimFxSparkle, 3.05, 1, 3), sp);
+
+    // the commands know the new names
+    WebAccessLive live(m_doc);
+    QString reply = live.handleCommand(QStringList() << "dimfx" << "bounce" << "128" << "1");
+    QCOMPARE(stateField(reply, 11), QString("bounce"));
+    reply = live.handleCommand(QStringList() << "dimfx" << "sparkle");
+    QCOMPARE(stateField(reply, 11), QString("sparkle"));
+    live.handleCommand(QStringList() << "dimfx" << "none");
+}
+
+void WebAccessLive_Test::colorJumpAndWave()
+{
+    Fixture *led = buildLed(0);   // dimmer, R, G, B, amber, shutter
+    QMap<Key, uchar> v;
+    WebAccessLive::FxLook look;
+    look.level = 255;
+    look.effect = WebAccessLive::FxColorJump;
+    look.beatHz = 1.0;              // one colour per beat
+
+    // beat 0: red, beat 1: orange of the QLC+ palette
+    WebAccessLive::fxLookValues(led, look, 0.5, v);
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(0));
+    v.clear();
+    WebAccessLive::fxLookValues(led, look, 1.5, v);
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(0x99));
+    // the next fixture is one colour ahead
+    look.index = 1;
+    v.clear();
+    WebAccessLive::fxLookValues(led, look, 0.5, v);
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(0x99));
+
+    // colour wave: between the colour and its opposite
+    look.effect = WebAccessLive::FxColorWave;
+    look.index = 0;
+    look.color = QColor(255, 0, 0);
+    v.clear();
+    WebAccessLive::fxLookValues(led, look, 0.5, v);   // sin peak: the opposite colour
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(0));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(255));
+
+    // the command line knows them
+    WebAccessLive live(m_doc);
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << QString("Fixture %1 Effect Saltar").arg(led->id() + 1))
+            .startsWith("LIVE|cmd|ok|"));
+}
+
+void WebAccessLive_Test::giveBackToQlc()
+{
+    Fixture *led = buildLed(0);
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "color" << "ff0000");
+    QString reply = live.handleCommand(QStringList() << "state");
+    QCOMPARE(stateField(reply, 16), QString("1"));
+    live.handleCommand(QStringList() << "emergency" << "1");
+    reply = live.handleCommand(QStringList() << "giveback");
+    QCOMPARE(stateField(reply, 13), QString("0"));   // house light off
+    QCOMPARE(stateField(reply, 16), QString("0"));   // nothing held
+    QVERIFY(live.computeValues().isEmpty());
+
+    // the command line "Release" gives everything back too
+    live.handleCommand(QStringList() << "alllevel" << "100");
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Devolver").startsWith("LIVE|cmd|ok|"));
+    QCOMPARE(stateField(live.handleCommand(QStringList() << "state"), 16), QString("0"));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

@@ -109,6 +109,13 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
 #masterBar input[type=range] { flex: 1; height: 40px; min-width: 0; }
 #masterBar .mgrp { display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; }
 #allLevel { accent-color: var(--warn); }
+#masterBar { flex-wrap: wrap; row-gap: 6px; }
+#heldBar { display: none; flex: 1 1 100%; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px;
+  background: #2a1f05; border: 1px solid var(--warn); color: #ffd98a; }
+#heldBar.show { display: flex; }
+#heldBar span { flex: 1; min-width: 0; font-size: 14px; }
+#heldBar small { display: block; color: #c9b48a; font-size: 11px; }
+#heldBar .btn { background: var(--warn); border-color: var(--warn); color: #1a1000; font-weight: 900; white-space: nowrap; }
 #masterBar .pct { min-width: 52px; text-align: right; font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; }
 #masterBar .btn { padding: 10px 14px; min-width: 0; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--red); }
@@ -335,6 +342,10 @@ body.emergency #emergBanner { display: block; }
   .cv-fx .btn { min-height: 80px; font-size: 18px; }
   html, body { overflow-x: clip; }
   #masterBar { flex-wrap: wrap; row-gap: 6px; }
+  #heldBar { padding: 4px 8px; gap: 8px; }
+  #heldBar small { display: none; }
+  #heldBar span { font-size: 13px; }
+  #heldBar .btn { padding: 8px 10px; font-size: 13px; }
   #masterBar .mgrp { flex: 1 1 100%; gap: 8px; }
   #masterBar .lbl { display: block; font-size: 12px; min-width: 64px; line-height: 1.1; }
   #masterBar input[type=range] { height: 34px; }
@@ -389,6 +400,10 @@ body.emergency #emergBanner { display: block; }
   <button class="btn red" id="hdrBlackout">BLACKOUT</button>
   <button class="btn emerg" id="emergBtn" title="Luz de sala: todas as luzes a branco 100%">🚨 SALA</button>
   <button class="btn" id="caveBtn" title="Modo Caverna: ecrã cheio para o espetáculo">🦇 CAVERNA</button>
+  <div id="heldBar">
+    <span>📱 <b id="heldTxt">O telemóvel está a controlar luzes</b><small>O QLC+ não consegue mudar a cor/efeito delas enquanto não as devolveres</small></span>
+    <button class="btn" id="giveBack">↩ DEVOLVER AO QLC</button>
+  </div>
 </div>
 <div id="emergBanner">🚨 LUZ DE SALA LIGADA: todas as luzes a 100% · toca aqui para desligar</div>
 
@@ -403,6 +418,7 @@ body.emergency #emergBanner { display: block; }
       <li><b>Localizar</b> acende a luz a branco para saberes qual é. <b>Largar</b> devolve a luz ao show.</li>
       <li><b>Todas as luzes</b> (lá em cima) acende todas de uma vez a esse nível. A zero, as luzes voltam ao show.</li>
       <li>O <b>Dimmer geral</b> é um teto: baixa tudo o que está aceso (não acende o que está apagado).</li>
+      <li>O telemóvel <b>junta-se</b> ao QLC+: na intensidade vale a mais alta, por isso as cenas do QLC+ continuam a funcionar. Cores e efeitos que escolheres aqui mandam nessas luzes até carregares em <b>↩ DEVOLVER AO QLC</b> (a barra amarela diz quantas luzes o telemóvel está a controlar).</li>
       <li><b>Efeitos</b> (vela, fogo, relâmpago, arco-íris…) correm na luz escolhida. <b>Memórias</b> guardam o look de todas as luzes para o chamares com um toque.</li>
     </ol>
   </details>
@@ -459,7 +475,7 @@ body.emergency #emergBanner { display: block; }
         <button class="btn tapbtn" id="ltTap">TAP</button>
         <span class="bpmval"><b id="ltBpm">--</b> BPM</span>
       </div>
-      <div class="hint" style="margin-top:4px">Com <b>AO RITMO</b> ligado, strobe, respirar, arco-íris e polícia seguem a música em vez da velocidade. Bate no <b>TAP</b> 4 vezes ao ritmo.</div>
+      <div class="hint" style="margin-top:4px">Com <b>AO RITMO</b> ligado, strobe, respirar, arco-íris, polícia, saltar cores e onda de cor seguem a música em vez da velocidade. Bate no <b>TAP</b> 4 vezes ao ritmo.</div>
       <div class="row" style="margin:12px 0 0">
         <button class="btn" id="ltLocate" style="flex:1">LOCALIZAR</button>
         <button class="btn" id="ltRelease" style="flex:1">LARGAR</button>
@@ -605,7 +621,7 @@ body.emergency #emergBanner { display: block; }
       <button class="btn on" id="dimBpm" style="width:100%;margin-top:8px">SINCRONIZAR AO BPM: SIM</button>
       <div class="fader"><label><span>Velocidade (sem BPM)</span><span id="dimSpeedVal">50%</span></label>
         <input type="range" id="dimSpeed" min="0" max="255" value="128"></div>
-      <div class="hint">Chase / onda / aleatório / pulso por cima do show. Strobe e blinder têm prioridade. Usa o TAP para acertar o BPM.</div>
+      <div class="hint">Efeitos de intensidade nas luzes (ping-pong, alternado, encher, faíscas, rampa...) por cima do show. Strobe e blinder têm prioridade. Usa o TAP para acertar o BPM.</div>
     </div>
   </div>
 
@@ -916,15 +932,16 @@ body.emergency #emergBanner { display: block; }
   const state = { blackout: 0, gm: 255, bpm: 0, strobe: 0, speed: 128, blinder: 0, color: "off", pos: "off", move: "none", dimfx: "none" };
   const POSITIONS = [["Centro","centro"],["Cima","cima"],["Baixo","baixo"],["Esquerda","esquerda"],["Direita","direita"],["Leque","leque"],["Largar","off"]];
   const MOVES = [["Parado","none"],["Círculo","circle"],["Oito","eight"],["Onda","wave"]];
-  const DIMFX = [["Off","none"],["Chase","chase"],["Onda","wave"],["Aleatório","random"],["Pulso","pulse"]];
+  const DIMFX = [["Off","none"],["Chase","chase"],["Onda","wave"],["Aleatório","random"],["Pulso","pulse"],
+    ["Ping-pong","bounce"],["Alternado","alternate"],["Encher","build"],["Faíscas","sparkle"],["Rampa","saw"]];
   let moveSpread = true, dimBpm = true;
   let pendingList = null;
   let groups = [];                 // {id, name, fixtures: [ids]}
   const selGroups = new Set();     // group ids picked
   const selFixtures = new Set();   // single fixtures picked
-  const COLORS = [["Vermelho","ff0000"],["Laranja","ff6000"],["Âmbar","ffa000"],["Amarelo","ffff00"],
-    ["Verde","00ff00"],["Ciano","00ffff"],["Azul","0000ff"],["Roxo","8000ff"],["Magenta","ff00ff"],
-    ["Rosa","ff4080"],["Branco quente","ffc080"],["Branco","ffffff"]];
+  // the QLC+ colour tool palette: the same colours QLC+ sends
+  const COLORS = [["Vermelho","ff0000"],["Laranja","ff9900"],["Amarelo","ffff00"],["Verde","00ff00"],
+    ["Ciano","00ffff"],["Azul","0000ff"],["Roxo","9900ff"],["Magenta","ff00ff"],["Branco","ffffff"]];
   let functions = [];          // {id,type,name,running}
   let typeFilter = "Todas";
   let flashMode = false;
@@ -953,6 +970,12 @@ body.emergency #emergBanner { display: block; }
     };
     ws.onmessage = (ev) => handle(String(ev.data));
   }
+  // the "phone holds N lights" bar comes with the state: ask for it after a change
+  let heldTimer = 0;
+  function refreshHeldSoon() {
+    clearTimeout(heldTimer);
+    heldTimer = setTimeout(() => live("state"), 200);
+  }
   function setStatus(text, cls) { $("statusText").textContent = text; $("status").className = "status " + cls; }
 
   function handle(msg) {
@@ -965,6 +988,7 @@ body.emergency #emergBanner { display: block; }
         state.emergency = +(p[13] || 0);
         state.all = p[14] === undefined ? -1 : +p[14];
         state.sync = +p[15] || 0;
+        state.held = +p[16] || 0;
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -1021,6 +1045,7 @@ body.emergency #emergBanner { display: block; }
       } else if (p[1] === "channels") {
         renderChannels(p);
       } else if (p[1] === "looks") {
+        refreshHeldSoon();
         looks = {};
         fxFade = +p[2] || 0;
         for (let i = 3; i + 5 < p.length; i += 6)
@@ -1036,6 +1061,7 @@ body.emergency #emergBanner { display: block; }
         try { const o = JSON.parse(p.slice(2).join("|")); if (o && Array.isArray(o.pages) && o.pages.length) execLayout = o; } catch (e) {}
         normalizeExec(); renderExecutors();
       } else if (p[1] === "exstate") {
+        refreshHeldSoon();
         exState = {};
         for (let i = 2; i + 3 < p.length; i += 4) exState[p[i]] = { level: +p[i + 1], flash: p[i + 2] === "1", running: p[i + 3] === "1" };
         renderExecutorState();
@@ -1055,6 +1081,9 @@ body.emergency #emergBanner { display: block; }
   function renderState() {
     for (const id of ["bpm", "ltBpm", "cvBpm"]) $(id).textContent = state.bpm > 0 ? state.bpm : "--";
     for (const id of ["ltSync", "cvSync"]) $(id).classList.toggle("on", !!state.sync);
+    $("heldBar").classList.toggle("show", state.held > 0);
+    $("heldTxt").textContent = state.held === 1 ? "Telemóvel a controlar 1 luz"
+                                                : "Telemóvel a controlar " + state.held + " luzes";
     for (const id of ["blackout", "blackout2", "hdrBlackout"]) $(id).classList.toggle("on", !!state.blackout);
     $("strobeLatch").classList.toggle("on", !!state.strobe);
     $("blinderHold").classList.toggle("on", !!state.blinder);
@@ -1199,6 +1228,9 @@ body.emergency #emergBanner { display: block; }
     btn.classList.add("on"); setTimeout(() => btn.classList.remove("on"), 90);
   }
   for (const id of ["tap", "ltTap", "cvTap"]) $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); tapNow($(id)); });
+  $("giveBack").addEventListener("click", () => {
+    live("giveback"); live("exstate"); live("looks");
+  });
   for (const id of ["ltSync", "cvSync"]) $(id).addEventListener("click", () => {
     state.sync = state.sync ? 0 : 1; renderState(); live("fxsync", state.sync);
   });
@@ -1657,7 +1689,8 @@ body.emergency #emergBanner { display: block; }
   paintSat();
 
   const EFFECTS = [["⭕", "Nenhum"], ["⚡", "Strobe"], ["🌬️", "Respirar"], ["🌈", "Arco-íris"],
-                   ["🕯️", "Vela"], ["🔥", "Fogo"], ["🌩️", "Relâmpago"], ["🚨", "Polícia"]];
+                   ["🕯️", "Vela"], ["🔥", "Fogo"], ["🌩️", "Relâmpago"], ["🚨", "Polícia"],
+                   ["🎨", "Saltar cores"], ["🌊", "Onda de cor"]];
   EFFECTS.forEach(([e, name], i) => {
     const b = document.createElement("button"); b.className = "btn"; b.dataset.fx = i;
     b.innerHTML = '<span class="e"></span>'; b.querySelector(".e").textContent = e; b.append(name);

@@ -53,7 +53,7 @@ const QList<QPair<QString, QStringList>> &keywordTable()
         { "CLEAR",     { "clear", "limpar", "c!" } },
         { "CLEARALL",  { "clearall", "limpartudo" } },
         { "OFF",       { "off", "desligar" } },
-        { "RELEASE",   { "release", "largar" } },
+        { "RELEASE",   { "release", "largar", "devolver" } },
         { "BLACKOUT",  { "blackout", "bo" } },
         { "GO",        { "go", "go+" } },
         { "BACK",      { "go-", "back", "voltar" } },
@@ -103,13 +103,13 @@ const QList<QPair<QStringList, QColor>> &colorTable()
 {
     static const QList<QPair<QStringList, QColor>> table = {
         { { "red", "vermelho", "vermelha" },           QColor(255, 0, 0) },
-        { { "orange", "laranja" },                      QColor(255, 96, 0) },
+        { { "orange", "laranja" },                      QColor(255, 153, 0) },    // QLC+ palette
         { { "amber", "ambar" },                         QColor(255, 160, 0) },
         { { "yellow", "amarelo", "amarela" },           QColor(255, 255, 0) },
         { { "green", "verde" },                         QColor(0, 255, 0) },
         { { "cyan", "ciano" },                          QColor(0, 255, 255) },
         { { "blue", "azul" },                           QColor(0, 0, 255) },
-        { { "purple", "roxo", "roxa", "violeta" },      QColor(128, 0, 255) },
+        { { "purple", "roxo", "roxa", "violeta" },      QColor(153, 0, 255) },
         { { "magenta" },                                QColor(255, 0, 255) },
         { { "pink", "rosa" },                           QColor(255, 64, 128) },
         { { "white", "branco", "branca" },              QColor(255, 255, 255) },
@@ -130,6 +130,8 @@ const QList<QPair<QStringList, int>> &effectTable()
         { { "fire", "fogo" },                           WebAccessLive::FxFire },
         { { "lightning", "relampago", "trovoada" },     WebAccessLive::FxLightning },
         { { "police", "policia" },                      WebAccessLive::FxPolice },
+        { { "colorjump", "saltar", "cores" },            WebAccessLive::FxColorJump },
+        { { "colorwave", "ondacor", "onda" },            WebAccessLive::FxColorWave },
     };
     return table;
 }
@@ -690,7 +692,7 @@ LiveCommandLine::Result LiveCommandLine::executeOne(const QList<Token> &t, int d
         for (const auto &key : std::as_const(m_parked))
             m_live->handleCommand({ "channel", QString::number(key.first), QString::number(key.second), "-1" });
         m_parked.clear();
-        m_live->handleCommand({ "release" });
+        m_live->handleCommand({ "giveback" });
         r.message = QObject::tr("Live largado: as luzes voltam ao show");
         return r;
     }

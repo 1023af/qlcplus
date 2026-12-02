@@ -263,20 +263,54 @@ int WebAccessLive::wheelValue(const QLCChannel *ch, const QColor &color)
     return best;
 }
 
+int WebAccessLive::macroOffValue(const QLCChannel *ch)
+{
+    // colour macros, auto/sound programs and mode channels win over the RGB
+    // LEDs on most LED pars: with RGB we put them on "no function"
+    if (ch == nullptr || ch->capabilities().isEmpty())
+        return -1;
+    const QLCChannel::Group group = ch->group();
+    if (group != QLCChannel::Colour && group != QLCChannel::Effect && group != QLCChannel::Maintenance)
+        return -1;
+    const QLCCapability *first = ch->capabilities().first();
+    if (first->min() != 0 || first->preset() == QLCCapability::ColorMacro ||
+        first->preset() == QLCCapability::ColorDoubleMacro)
+        return -1;
+    static const QStringList off = { "no function", "nothing", "no effect", "off", "none", "manual",
+                                     "dimmer", "rgb", "open", "blackout", "sem fun", "nenhum", "desligad" };
+    const QString name = first->name().toLower();
+    for (const QString &word : off)
+        if (name.contains(word))
+            return 0;
+    return -1;
+}
+
 bool WebAccessLive::colorValues(const Fixture *fxi, const QColor &color,
                                 QMap<QPair<quint32, quint32>, uchar> &values)
 {
-    int r = color.red(), g = color.green(), b = color.blue();
+    // The colour goes to the LEDs as it is, like the QLC+ colour tool: no
+    // white mixed into colours (it washes them out), the white LED only for
+    // whites and pastels
+    const int r = color.red(), g = color.green(), b = color.blue();
+    const bool whitish = color.hsvSaturationF() < 0.25;
+    const int w = whitish ? qMin(r, qMin(g, b)) : 0;
 
-    bool hasWhite = false;
+    bool hasMix = false;
     for (quint32 i = 0; i < fxi->channels(); i++)
     {
         const QLCChannel *ch = fxi->channel(i);
-        if (ch && ch->group() == QLCChannel::Intensity && ch->colour() == QLCChannel::White)
-            hasWhite = true;
+        if (ch == nullptr || ch->group() != QLCChannel::Intensity)
+            continue;
+        switch (ch->colour())
+        {
+            case QLCChannel::Red: case QLCChannel::Green: case QLCChannel::Blue:
+            case QLCChannel::Cyan: case QLCChannel::Magenta: case QLCChannel::Yellow:
+                hasMix = true;
+            break;
+            default:
+            break;
+        }
     }
-    // RGBW: the common part of R, G and B goes to the white LED
-    int w = hasWhite ? qMin(r, qMin(g, b)) : 0;
 
     bool handled = false;
     for (quint32 i = 0; i < fxi->channels(); i++)
@@ -290,9 +324,9 @@ bool WebAccessLive::colorValues(const Fixture *fxi, const QColor &color,
         {
             switch (ch->colour())
             {
-                case QLCChannel::Red:     value = r - w; break;
-                case QLCChannel::Green:   value = g - w; break;
-                case QLCChannel::Blue:    value = b - w; break;
+                case QLCChannel::Red:     value = r; break;
+                case QLCChannel::Green:   value = g; break;
+                case QLCChannel::Blue:    value = b; break;
                 case QLCChannel::White:   value = w; break;
                 case QLCChannel::Cyan:    value = 255 - r; break;
                 case QLCChannel::Magenta: value = 255 - g; break;
@@ -300,6 +334,13 @@ bool WebAccessLive::colorValues(const Fixture *fxi, const QColor &color,
                 case QLCChannel::NoColour: break;   // dimmer: left to the show
                 default:                  value = 0; break; // amber, UV, lime...
             }
+        }
+        else if (hasMix)
+        {
+            // macros off; a real colour wheel (CMY moving heads) on its white slot
+            value = macroOffValue(ch);
+            if (value < 0 && ch->group() == QLCChannel::Colour)
+                value = wheelValue(ch, QColor(Qt::white));
         }
         else
         {
@@ -488,6 +529,27 @@ void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double 
             color = QColor(Qt::white);
             hasColor = true;
             level = flash ? level : 0;
+        }
+        break;
+        case FxColorJump:
+        {
+            // every beat (or step) the next colour of the QLC+ palette, each
+            // fixture one colour ahead of the previous one
+            static const QRgb palette[] = { 0xFF0000, 0xFF9900, 0xFFFF00, 0x00FF00,
+                                            0x00FFFF, 0x0000FF, 0x9900FF, 0xFF00FF };
+            const qint64 k = qint64(std::floor(seconds * (look.beatHz > 0 ? look.beatHz : hz * 0.5))) + look.index;
+            color = QColor(palette[k % 8]);
+            hasColor = true;
+        }
+        break;
+        case FxColorWave:
+        {
+            // two colours that roll across the fixtures as a wave
+            const QColor a = color.isValid() ? color : QColor(0, 0, 255);
+            const QColor b = QColor::fromHsvF(std::fmod(a.hsvHueF() + 0.5, 1.0), 1.0, 1.0);
+            const double x = 0.5 + 0.5 * std::sin(2.0 * M_PI * (seconds * hz * 0.5 - phase));
+            color = mixColor(a, b, x);
+            hasColor = true;
         }
         break;
         case FxPolice:
@@ -819,6 +881,38 @@ double WebAccessLive::dimFxLevel(int mode, double beats, int index, int count)
         }
         case DimFxPulse:
             return (1.0 - frac) * (1.0 - frac);   // hit on the beat, then decay
+        case DimFxBounce:
+        {
+            // ping-pong: 1, 2, 3, 2, 1, 2...
+            if (count == 1)
+                return 1.0 - frac * 0.7;
+            const qint64 period = 2 * (count - 1);
+            const qint64 step = qint64(std::floor(beats)) % period;
+            return (step < count ? step : period - step) == index ? 1.0 : 0.0;
+        }
+        case DimFxAlternate:
+            // odd and even fixtures swap on every beat
+            return ((qint64(std::floor(beats)) + index) % 2) == 0 ? 1.0 : 0.0;
+        case DimFxBuild:
+        {
+            // fill up one fixture per beat, then all off for a beat
+            const qint64 step = qint64(std::floor(beats)) % (count + 1);
+            return index < step ? 1.0 : 0.0;
+        }
+        case DimFxSparkle:
+        {
+            // short random flashes, four chances per beat
+            const double quarter = beats * 4.0;
+            const double qf = quarter - std::floor(quarter);
+            const quint32 h = qHash(qint64(std::floor(quarter)) * 31 + index * 977);
+            return ((h % 3) == 0 && qf < 0.35) ? 1.0 : 0.0;
+        }
+        case DimFxSaw:
+        {
+            // a ramp that runs across the fixtures: rises, then cuts
+            double x = beats / 2.0 - double(index) / double(count);
+            return x - std::floor(x);
+        }
         default:
             return 1.0;
     }
@@ -1029,6 +1123,22 @@ void WebAccessLive::rebuild()
 
     bool dynamic = dynamicActive() && !m_emergency;
 
+    // how many fixtures the phone holds (shown with "give back to QLC+")
+    QSet<quint32> held;
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        held.insert(it.key().first);
+    for (auto it = dyn.looks.cbegin(); it != dyn.looks.cend(); ++it)
+        held.insert(it.key());
+    if (dynamic || !softKeys.isEmpty())
+    {
+        if (m_dimFxMode != DimFxNone && !m_dimTargets.isEmpty())
+            held.unite(m_dimTargets);
+        else if (m_dimFxMode != DimFxNone || m_strobe || m_blinder || m_moveMode != MoveNone)
+            for (const Fixture *f : m_doc->fixtures())
+                held.insert(f->id());
+    }
+    m_heldCount = int(held.count());
+
     QMutexLocker locker(&m_mutex);
     m_values = values;
     m_workLightActive = m_workLight;
@@ -1144,7 +1254,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         m_cueEngine.isActive() == false)
         return;
 
-    auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value)
+    auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value, bool merge = false)
     {
         Fixture *fixture = m_doc->fixture(fxiId);
         if (fixture == nullptr)
@@ -1166,11 +1276,16 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
             m_faders[universeIndex] = fader;
         }
 
-        // Override: the live value wins even on HTP channels (colour LEDs,
-        // dimmers), so a colour or a strobe "off" really shows
-        fader->updateChannel(m_doc, universe, fixture->id(), channelIndex, [value](FadeChannel &fc)
+        // Override: the live value wins even on HTP channels (colour LEDs),
+        // so a colour or a strobe "off" really shows. A plain dimmer level is
+        // merged instead (the highest wins): the phone adds light, it never
+        // takes the lights away from QLC+
+        fader->updateChannel(m_doc, universe, fixture->id(), channelIndex, [value, merge](FadeChannel &fc)
         {
-            fc.addFlag(FadeChannel::Override);
+            if (merge)
+                fc.removeFlag(FadeChannel::Override);
+            else
+                fc.addFlag(FadeChannel::Override);
             fc.setCurrent(value);
             fc.setTarget(value);
         });
@@ -1195,7 +1310,10 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         while (vit.hasNext())
         {
             vit.next();
-            write(vit.key().first, vit.key().second, vit.value());
+            const Fixture *fxi = m_doc->fixture(vit.key().first);
+            const QLCChannel *ch = fxi ? fxi->channel(vit.key().second) : nullptr;
+            write(vit.key().first, vit.key().second, vit.value(),
+                  !m_emergency && ch != nullptr && isDimmer(ch));
         }
     }
 
@@ -1256,12 +1374,13 @@ QString WebAccessLive::stateMessage() const
 {
     InputOutputMap *io = m_doc->inputOutputMap();
     static const char *moves[] = { "none", "circle", "eight", "wave" };
-    static const char *dimfx[] = { "none", "chase", "wave", "random", "pulse" };
+    static const char *dimfx[] = { "none", "chase", "wave", "random", "pulse",
+                                   "bounce", "alternate", "build", "sparkle", "saw" };
     QStringList sel;
     for (quint32 id : m_selection)
         sel << QString::number(id);
     std::sort(sel.begin(), sel.end());
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
@@ -1275,7 +1394,8 @@ QString WebAccessLive::stateMessage() const
             .arg(sel.isEmpty() ? QString("all") : sel.join(','))
             .arg(m_emergency ? 1 : 0)
             .arg(m_allLevel)
-            .arg(m_fxSync ? 1 : 0);
+            .arg(m_fxSync ? 1 : 0)
+            .arg(m_heldCount);
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -1628,7 +1748,9 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         // dimfx|none/chase/wave/random/pulse|speed 0-255|bpm sync 0/1
         static const QMap<QString, int> modes = {
             { "none", DimFxNone }, { "chase", DimFxChase }, { "wave", DimFxWave },
-            { "random", DimFxRandom }, { "pulse", DimFxPulse } };
+            { "random", DimFxRandom }, { "pulse", DimFxPulse }, { "bounce", DimFxBounce },
+            { "alternate", DimFxAlternate }, { "build", DimFxBuild }, { "sparkle", DimFxSparkle },
+            { "saw", DimFxSaw } };
         int mode = modes.value(arg(1), DimFxNone);
         if (mode != DimFxNone && m_dimFxMode == DimFxNone)
             m_dimTargets = m_selection;
@@ -1645,6 +1767,16 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setTestChannel(arg(1).toUInt(), arg(2).toUInt(), arg(3).toInt());
     else if (cmd == "release")
         releaseAll();
+    else if (cmd == "giveback")
+    {
+        // everything the phone holds goes back to QLC+: lights, effects,
+        // executors and the house light
+        if (m_emergency)
+            handleCommand({ "emergency", "0" });
+        handleCommand({ "exrelease" });
+        releaseAll();
+        return stateMessage();
+    }
     else if (cmd == "functions")
         return functionsMessage();
     else if (cmd == "toggle")
