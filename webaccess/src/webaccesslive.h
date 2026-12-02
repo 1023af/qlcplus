@@ -24,6 +24,7 @@
 #include <QPointF>
 #include <QStringList>
 #include <QMutex>
+#include <QJsonArray>
 #include <QMap>
 #include <QSet>
 
@@ -61,6 +62,13 @@ public:
     /** Process one command (without the "QLC+LIVE" prefix) */
     QString handleCommand(const QStringList &args);
 
+    /** "Script to lights" scenes ({title, color, alt, level, effect, speed,
+     *  fade, reason}) as real QLC+ functions in the folder "Guião/@a title":
+     *  a Scene per still look, a looping Sequence per effect and a cue list
+     *  Chaser (manual GO, one step per scene). An earlier run with the same
+     *  title is replaced. Returns the cue list id, invalid if nothing made */
+    quint32 createDesignFunctions(const QJsonArray &scenes, const QString &title, int *created = nullptr);
+
     /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held" */
     QString stateMessage() const;
 
@@ -78,10 +86,10 @@ public:
     /** DMX value that opens a shutter channel, -1 if unknown */
     static int shutterOpenValue(const QLCChannel *ch);
 
-    /** DMX value that selects the colour wheel slot closest to @a color,
-     *  -1 if the channel has no colour slots */
     /** "No function" value of a colour macro / program channel, -1 = none */
     static int macroOffValue(const QLCChannel *ch);
+    /** DMX value that selects the colour wheel slot closest to @a color,
+     *  -1 if the channel has no colour slots */
     static int wheelValue(const QLCChannel *ch, const QColor &color);
 
     /** Add to @a values the colour mixing / wheel channels of @a fxi
@@ -160,6 +168,12 @@ private:
 public:
     /** Cues of chaser @a fid, read from its steps (empty if not a chaser) */
     QVector<TheatreCueEngine::Cue> loadCues(quint32 fid) const;
+    /** Per cue of @a fid: the function it plays when it is not a still look
+     *  (a looping Sequence, an EFX...), invalid for Scene cues */
+    QVector<quint32> cueFunctions(quint32 fid) const;
+    /** Start the function of the current cue, stop the one of the cue left */
+    void syncCueFunction();
+    bool currentCueIsFunction() const;   // m_mutex held
 
     /** Tracking record: store the current Live programmer as cue @a number
      *  of chaser @a fid. Only channels that differ from the tracked state
@@ -179,6 +193,8 @@ private:
     void reloadCues();
 
     quint32 m_cueChaser;
+    QVector<quint32> m_cueFunctions;            //! guarded by m_mutex
+    quint32 m_cueFunctionRunning = 0xFFFFFFFF;  //! main thread only
     TheatreCueEngine m_cueEngine;      //! guarded by m_mutex
     QSet<QPair<quint32, quint32> > m_lastCueKeys;
     qint64 m_lastGoMs = -100000;   //! double GO protection

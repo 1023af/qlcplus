@@ -18,6 +18,7 @@
 #include <QMutexLocker>
 #include <QDebug>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <cmath>
@@ -38,6 +39,7 @@
 #include "fixturegroup.h"
 #include "fixture.h"
 #include "chaser.h"
+#include "sequence.h"
 #include "scene.h"
 #include "doc.h"
 #include "scriptlighting.h"
@@ -183,7 +185,10 @@ int WebAccessLive::strobeValue(const QLCChannel *ch, uchar speed)
                 const QString name = cap->name();
                 if (name.contains("strobe", Qt::CaseInsensitive) &&
                     !name.contains("open", Qt::CaseInsensitive) &&
-                    !name.contains("close", Qt::CaseInsensitive))
+                    !name.contains("close", Qt::CaseInsensitive) &&
+                    !name.startsWith("no ", Qt::CaseInsensitive) &&
+                    !name.contains("off", Qt::CaseInsensitive) &&
+                    !name.contains("sem ", Qt::CaseInsensitive))
                 {
                     if (name.contains("random", Qt::CaseInsensitive))
                     {
@@ -566,6 +571,242 @@ void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double 
     }
 
     applyLook(fxi, color, hasColor, qRound(level), values);
+}
+
+namespace
+{
+using DesignValues = QMap<QPair<quint32, quint32>, uchar>;
+
+/* one frame of a design look on every fixture: every other fixture gets the
+   second colour, effects run as on the page (no BPM: QLC+ functions keep
+   their own time) */
+DesignValues designFrame(const QList<Fixture *> &fixtures, const QJsonObject &sc, double seconds)
+{
+    DesignValues values;
+    const QColor color("#" + sc.value("color").toString());
+    const QColor alt("#" + sc.value("alt").toString());
+    for (int k = 0; k < fixtures.count(); k++)
+    {
+        WebAccessLive::FxLook look;
+        look.color = (k % 2 && alt.isValid()) ? alt : color;
+        look.level = qBound(0, sc.value("level").toInt(255), 255);
+        look.effect = qBound(0, sc.value("effect").toInt(), int(WebAccessLive::FxEffectCount) - 1);
+        look.speed = qBound(0, sc.value("speed").toInt(128), 255);
+        look.index = k;
+        look.count = int(fixtures.count());
+        WebAccessLive::fxLookValues(fixtures.at(k), look, seconds, values);
+    }
+    return values;
+}
+}
+
+quint32 WebAccessLive::createDesignFunctions(const QJsonArray &scenes, const QString &title, int *created)
+{
+    if (created)
+        *created = 0;
+
+    QList<Fixture *> fixtures = m_doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    if (fixtures.isEmpty() || scenes.isEmpty())
+        return Function::invalidId();
+
+    QString name = title.simplified();
+    name.replace('/', '-');
+    if (name.isEmpty())
+        name = QObject::tr("Peça");
+    const QString folder = QString::fromUtf8("Guião/") + name;
+
+    // a new run replaces the functions of the previous one
+    QList<quint32> old;
+    for (const Function *f : m_doc->functions())
+        if (f->path(true) == folder)
+            old << f->id();
+    for (quint32 id : std::as_const(old))
+        m_doc->deleteFunction(id);
+
+    int count = 0;
+    auto add = [this, &folder, &count](Function *f, const QString &fname) -> bool
+    {
+        f->setName(fname);
+        if (!m_doc->addFunction(f))
+        {
+            delete f;
+            return false;
+        }
+        f->setPath(folder);
+        count++;
+        return true;
+    };
+    auto fillScene = [&fixtures](Scene *scene, const DesignValues &values)
+    {
+        for (const Fixture *fxi : std::as_const(fixtures))
+            scene->addFixture(fxi->id());
+        for (auto it = values.cbegin(); it != values.cend(); ++it)
+            scene->setValue(it.key().first, it.key().second, it.value());
+    };
+
+    Chaser *cues = new Chaser(m_doc);
+    cues->setRunOrder(Function::SingleShot);
+    cues->setFadeInMode(Chaser::PerStep);
+    cues->setFadeOutMode(Chaser::Common);
+    cues->setDurationMode(Chaser::PerStep);
+
+    for (int i = 0; i < scenes.count(); i++)
+    {
+        const QJsonObject sc = scenes.at(i).toObject();
+        // "3 · Clímax" already carries its number
+        const QString sceneTitle = sc.value("title").toString().simplified().left(40);
+        static const QRegularExpression numbered("^\\d+\\s*[·.:-]");
+        const QString sceneName = numbered.match(sceneTitle).hasMatch()
+                                  ? sceneTitle : QString("%1 %2").arg(i + 1).arg(sceneTitle);
+        const int effect = sc.value("effect").toInt();
+        const double s = double(qBound(0, sc.value("speed").toInt(128), 255)) / 255.0;
+        const double hz = 0.2 + s * 3.8;
+        quint32 stepFunction = Function::invalidId();
+
+        // strobe on fixtures with a strobe channel: a still Scene that sets it
+        bool hardwareStrobe = effect == FxStrobe;
+        DesignValues strobeValues;
+        if (hardwareStrobe)
+        {
+            QJsonObject still = sc;
+            still["effect"] = int(FxNone);
+            strobeValues = designFrame(fixtures, still, 0.0);
+            for (const Fixture *fxi : std::as_const(fixtures))
+            {
+                bool found = false;
+                for (quint32 c = 0; c < fxi->channels(); c++)
+                {
+                    const int v = strobeValue(fxi->channel(c), uchar(qBound(0, sc.value("speed").toInt(128), 255)));
+                    if (v >= 0)
+                    {
+                        strobeValues[qMakePair(fxi->id(), c)] = uchar(v);
+                        found = true;
+                    }
+                }
+                hardwareStrobe = hardwareStrobe && found;
+            }
+        }
+
+        if (effect == FxNone || hardwareStrobe)
+        {
+            Scene *scene = new Scene(m_doc);
+            fillScene(scene, hardwareStrobe ? strobeValues : designFrame(fixtures, sc, 0.0));
+            if (add(scene, sceneName))
+                stepFunction = scene->id();
+        }
+        else
+        {
+            // the effect as a looping Sequence: smooth effects as a few
+            // cross-faded steps, hard ones sampled finely with equal frames merged
+            const bool smooth = effect == FxBreathe || effect == FxRainbow || effect == FxColorWave ||
+                                effect == FxCandle || effect == FxFire;
+            double period = 2.0 / hz;
+            switch (effect)
+            {
+                case FxRainbow:   period = 1.0 / (hz * 0.15); break;
+                case FxCandle:
+                case FxFire:      period = 4.0; break;
+                case FxPolice:    period = 1.0 / hz; break;
+                case FxColorJump: period = 8.0 * 2.0 / hz; break;
+                case FxStrobe:    period = 1.0 / (2.0 + s * 18.0); break;
+                case FxLightning: period = 3.0 * (7.0 - s * 5.0); break;
+                default: break;
+            }
+
+            QList<QPair<DesignValues, uint>> frames;   // values, ms
+            if (smooth)
+            {
+                const int n = effect == FxCandle || effect == FxFire ? 16 : 12;
+                const uint ms = uint(qMax(40.0, period * 1000.0 / n));
+                for (int k = 0; k < n; k++)
+                    frames << qMakePair(designFrame(fixtures, sc, period * k / n), ms);
+            }
+            else
+            {
+                const double dt = effect == FxStrobe ? period / 10.0 : 0.04;
+                const int n = qBound(2, int(std::ceil(period / dt)), 400);
+                for (int k = 0; k < n; k++)
+                {
+                    const DesignValues v = designFrame(fixtures, sc, period * k / n);
+                    const uint ms = uint(qMax(20.0, period * 1000.0 / n));
+                    if (!frames.isEmpty() && frames.last().first == v)
+                        frames.last().second += ms;
+                    else
+                        frames << qMakePair(v, ms);
+                }
+                if (frames.count() > 1 && frames.first().first == frames.last().first)
+                {
+                    frames.first().second += frames.last().second;
+                    frames.removeLast();
+                }
+            }
+
+            // every step lists the same channels, as QLC+ sequences want
+            QSet<QPair<quint32, quint32>> keys;
+            for (const auto &f : std::as_const(frames))
+                for (auto it = f.first.cbegin(); it != f.first.cend(); ++it)
+                    keys.insert(it.key());
+            QList<QPair<quint32, quint32>> sortedKeys = keys.values();
+            std::sort(sortedKeys.begin(), sortedKeys.end());
+
+            Scene *base = new Scene(m_doc);
+            DesignValues zero;
+            for (const auto &key : std::as_const(sortedKeys))
+                zero[key] = 0;
+            fillScene(base, zero);
+            if (!add(base, sceneName + QObject::tr(" (base)")))
+                continue;
+
+            Sequence *seq = new Sequence(m_doc);
+            seq->setBoundSceneID(base->id());
+            seq->setRunOrder(Function::Loop);
+            seq->setFadeInMode(Chaser::PerStep);
+            seq->setFadeOutMode(Chaser::PerStep);
+            seq->setDurationMode(Chaser::PerStep);
+            for (const auto &f : std::as_const(frames))
+            {
+                ChaserStep step(base->id());
+                step.fadeIn = smooth ? f.second : 0;
+                step.hold = smooth ? 0 : f.second;
+                step.duration = f.second;
+                step.fadeOut = 0;
+                for (const auto &key : std::as_const(sortedKeys))
+                    step.values << SceneValue(key.first, key.second, f.first.value(key, 0));
+                seq->addStep(step);
+            }
+            if (add(seq, sceneName + QObject::tr(" (efeito)")))
+                stepFunction = seq->id();
+        }
+
+        if (stepFunction == Function::invalidId())
+            continue;
+        ChaserStep cue(stepFunction);
+        cue.fadeIn = uint(qBound(0, sc.value("fade").toInt(2000), 60000));
+        cue.hold = Function::infiniteSpeed();
+        cue.duration = Function::infiniteSpeed();
+        cue.fadeOut = 0;
+        TheatreCueEngine::Cue info;
+        info.number = QString::number(cues->stepsCount() + 1);
+        info.label = sc.value("title").toString().simplified().left(40);
+        info.notes = sc.value("reason").toString().simplified().left(120);
+        info.label.replace('|', '/');
+        info.notes.replace('|', '/');
+        cue.note = TheatreCueEngine::packNote(info);
+        cues->addStep(cue);
+    }
+
+    if (cues->stepsCount() == 0 || !add(cues, QString::fromUtf8("🎬 ") + name))
+    {
+        if (cues->id() == Function::invalidId())
+            delete cues;
+        if (created)
+            *created = count;
+        return Function::invalidId();
+    }
+    if (created)
+        *created = count;
+    return cues->id();
 }
 
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::stageValues() const
@@ -1319,8 +1560,17 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         }
     }
 
-    // theatre cues sit under the Live overrides
-    if (m_cueEngine.isActive())
+    // theatre cues sit under the Live overrides; a cue that plays a function
+    // (a looping Sequence...) leaves the channels to that function
+    if (m_cueEngine.isActive() && currentCueIsFunction())
+    {
+        if (!m_lastCueKeys.isEmpty())
+        {
+            m_lastCueKeys.clear();
+            m_dirty = true;
+        }
+    }
+    else if (m_cueEngine.isActive())
     {
         TheatreCueEngine::Values cues = m_cueEngine.tick(m_cueClock.elapsed());
         QSet<QPair<quint32, quint32> > keys;
@@ -1793,6 +2043,16 @@ QString WebAccessLive::handleCommand(const QStringList &args)
                                                           ScriptLighting::isPrompt(text) ? "prompt" : "script");
         return "LIVE|design|" + QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
     }
+    else if (cmd == "designcreate")
+    {
+        // designcreate: the scenes of the Guião tab become QLC+ functions
+        const QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+        int created = 0;
+        const quint32 id = createDesignFunctions(saved.value("design").toArray(), saved.value("title").toString(), &created);
+        if (id == Function::invalidId())
+            return QString("LIVE|designcreated|error|%1").arg(QObject::tr("Não há cenas para criar (ou não há luzes no projeto)"));
+        return QString("LIVE|designcreated|%1|%2").arg(id).arg(created);
+    }
     else if (cmd == "designget")
     {
         const QJsonObject result = m_designJob ? m_designJob->result() : QJsonObject();
@@ -2112,11 +2372,58 @@ QVector<TheatreCueEngine::Cue> WebAccessLive::loadCues(quint32 fid) const
     return cues;
 }
 
+QVector<quint32> WebAccessLive::cueFunctions(quint32 fid) const
+{
+    QVector<quint32> list;
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    if (chaser == nullptr)
+        return list;
+    for (const ChaserStep &step : chaser->steps())
+    {
+        Function *f = m_doc->function(step.fid);
+        const bool still = !step.values.isEmpty() || f == nullptr || qobject_cast<Scene*>(f) != nullptr;
+        list.append(still ? Function::invalidId() : step.fid);
+    }
+    return list;
+}
+
+bool WebAccessLive::currentCueIsFunction() const
+{
+    const int index = m_cueEngine.currentIndex();
+    return index >= 0 && index < m_cueFunctions.count() && m_cueFunctions.at(index) != Function::invalidId();
+}
+
+void WebAccessLive::syncCueFunction()
+{
+    quint32 wanted = Function::invalidId();
+    int fadeIn = 0;
+    {
+        QMutexLocker locker(&m_mutex);
+        const int index = m_cueEngine.currentIndex();
+        if (index >= 0 && index < m_cueFunctions.count())
+            wanted = m_cueFunctions.at(index);
+        const QVector<TheatreCueEngine::Cue> cues = m_cueEngine.cues();
+        if (index >= 0 && index < cues.count())
+            fadeIn = cues.at(index).fadeInMs;
+    }
+    if (wanted == m_cueFunctionRunning)
+        return;
+
+    if (Function *old = m_doc->function(m_cueFunctionRunning))
+        if (old->isRunning())
+            old->stop(FunctionParent::master());
+    m_cueFunctionRunning = wanted;
+    if (Function *f = m_doc->function(wanted))
+        f->start(m_doc->masterTimer(), FunctionParent::master(), 0, uint(qMax(0, fadeIn)));
+}
+
 void WebAccessLive::reloadCues()
 {
     QVector<TheatreCueEngine::Cue> cues = loadCues(m_cueChaser);
+    QVector<quint32> functions = cueFunctions(m_cueChaser);
     QMutexLocker locker(&m_mutex);
     m_cueEngine.setCues(cues);
+    m_cueFunctions = functions;
 }
 
 int WebAccessLive::cueIndex() const
@@ -2281,9 +2588,12 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
         return cueStateMessage();
     else if (cmd == "cuerelease")
     {
-        QMutexLocker locker(&m_mutex);
-        m_cueEngine.release();
-        m_dirty = true;   // rebuilds the fader: released channels go back to the show
+        {
+            QMutexLocker locker(&m_mutex);
+            m_cueEngine.release();
+            m_dirty = true;   // rebuilds the fader: released channels go back to the show
+        }
+        syncCueFunction();
     }
     else if (cmd == "cuerecord")
     {
@@ -2382,9 +2692,14 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
         {
             m_cueChaser = fid;
             QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
-            QMutexLocker locker(&m_mutex);
-            m_cueEngine.release();
-            m_cueEngine.setCues(cues);
+            QVector<quint32> functions = cueFunctions(fid);
+            {
+                QMutexLocker locker(&m_mutex);
+                m_cueEngine.release();
+                m_cueEngine.setCues(cues);
+                m_cueFunctions = functions;
+            }
+            syncCueFunction();
         }
 
         QMutexLocker locker(&m_mutex);
@@ -2410,6 +2725,7 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
         else if (cmd != "cueselect")
             return QString();
         locker.unlock();
+        syncCueFunction();
     }
 
     return cueStateMessage();

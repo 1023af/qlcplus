@@ -22,6 +22,9 @@
 
 #include "webaccesslive_test.h"
 #include "webaccesslive.h"
+#include "sequence.h"
+#include "chaser.h"
+#include "scene.h"
 #include "scriptlighting.h"
 #include "inputoutputmap.h"
 #include "qlcfixturemode.h"
@@ -1688,6 +1691,114 @@ void WebAccessLive_Test::claudeScriptDesign()
 
     QVERIFY(ScriptLighting::parseClaudeResponse(R"({"error":{"message":"bad key"}})", &error).isEmpty());
     QCOMPARE(error, QString("bad key"));
+}
+
+void WebAccessLive_Test::designToQlcFunctions()
+{
+    // two BT270-like pars: dimmer, strobe, RGBW, colour macros
+    auto makePar = [this](quint32 address)
+    {
+        QLCChannel *strobe = makeChannel("Strobe", QLCChannel::Shutter);
+        strobe->addCapability(makeCap(0, 9, "No strobe"));
+        strobe->addCapability(makeCap(10, 255, "Strobe slow to fast"));
+        QLCChannel *macro = makeChannel("Colour", QLCChannel::Colour);
+        macro->addCapability(makeCap(0, 9, "No function"));
+        QList<QLCChannel*> chans;
+        chans << makeChannel("Dimming", QLCChannel::Intensity) << strobe
+              << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+              << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+              << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue)
+              << makeChannel("White", QLCChannel::Intensity, QLCChannel::White) << macro;
+        return buildCustom(m_doc, address, chans);
+    };
+    Fixture *a = makePar(0);
+    Fixture *b = makePar(10);
+
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Noite","color":"0000ff","alt":"00ffff","level":200,"effect":0,"speed":128,"fade":3000,"reason":"calma"},
+        {"title":"Respira","color":"ff0000","alt":"ff0000","level":255,"effect":2,"speed":128,"fade":1000},
+        {"title":"Policia","color":"ff0000","alt":"0000ff","level":255,"effect":7,"speed":128,"fade":0},
+        {"title":"Strobe","color":"ffffff","alt":"ffffff","level":255,"effect":1,"speed":200,"fade":0}
+    ])").array();
+
+    WebAccessLive live(m_doc);
+    int created = 0;
+    const quint32 id = live.createDesignFunctions(scenes, "A Peça", &created);
+    QVERIFY(id != Function::invalidId());
+    Chaser *cues = qobject_cast<Chaser *>(m_doc->function(id));
+    QVERIFY(cues != nullptr);
+    QCOMPARE(cues->name(), QString::fromUtf8("🎬 A Peça"));
+    QCOMPARE(cues->path(true), QString::fromUtf8("Guião/A Peça"));
+    QCOMPARE(cues->stepsCount(), 4);
+    QCOMPARE(cues->runOrder(), Function::SingleShot);
+    QCOMPARE(cues->stepAt(0)->fadeIn, uint(3000));
+    QCOMPARE(cues->stepAt(0)->hold, Function::infiniteSpeed());
+    QVERIFY(cues->stepAt(0)->note.startsWith("1|Noite|calma"));
+
+    // 1: a still Scene, every other par the second colour, macros off
+    Scene *noite = qobject_cast<Scene *>(m_doc->function(cues->stepAt(0)->fid));
+    QVERIFY(noite != nullptr);
+    QCOMPARE(noite->name(), QString("1 Noite"));
+    QCOMPARE(noite->value(a->id(), 0), uchar(200));
+    QCOMPARE(noite->value(a->id(), 4), uchar(255));   // blue
+    QCOMPARE(noite->value(b->id(), 3), uchar(255));   // cyan: green + blue
+    QCOMPARE(noite->value(b->id(), 4), uchar(255));
+    QCOMPARE(noite->value(a->id(), 6), uchar(0));     // colour macro off
+
+    // 2: breathe as a looping Sequence with cross-faded steps
+    Sequence *breathe = qobject_cast<Sequence *>(m_doc->function(cues->stepAt(1)->fid));
+    QVERIFY(breathe != nullptr);
+    QCOMPARE(breathe->runOrder(), Function::Loop);
+    QCOMPARE(breathe->stepsCount(), 12);
+    QVERIFY(breathe->stepAt(0)->fadeIn > 0);
+    QVERIFY(m_doc->function(breathe->boundSceneID()) != nullptr);
+    QCOMPARE(breathe->stepAt(0)->values.count(), breathe->stepAt(5)->values.count());
+    uchar lo = 255, hi = 0;
+    for (int k = 0; k < breathe->stepsCount(); k++)
+        for (const SceneValue &v : breathe->stepAt(k)->values)
+            if (v.fxi == a->id() && v.channel == 0)
+            {
+                lo = qMin(lo, v.value);
+                hi = qMax(hi, v.value);
+            }
+    QVERIFY(hi > 200 && lo < 60);
+
+    // 3: police: hard steps, red and blue swapping
+    Sequence *police = qobject_cast<Sequence *>(m_doc->function(cues->stepAt(2)->fid));
+    QVERIFY(police != nullptr);
+    QCOMPARE(police->stepsCount(), 2);
+    QCOMPARE(police->stepAt(0)->fadeIn, uint(0));
+    QVERIFY(police->stepAt(0)->hold > 0);
+
+    // 4: strobe on pars with a strobe channel: a Scene with the channel set
+    Scene *strobe = qobject_cast<Scene *>(m_doc->function(cues->stepAt(3)->fid));
+    QVERIFY(strobe != nullptr);
+    QVERIFY(strobe->value(a->id(), 1) >= 10);
+
+    // a second run replaces the first one
+    const int before = int(m_doc->functions().count());
+    const quint32 id2 = live.createDesignFunctions(scenes, "A Peça", &created);
+    QVERIFY(id2 != Function::invalidId());
+    QCOMPARE(int(m_doc->functions().count()), before);
+    int named = 0;
+    for (const Function *f : m_doc->functions())
+        if (f->name() == QString::fromUtf8("🎬 A Peça"))
+            named++;
+    QCOMPARE(named, 1);
+    Q_UNUSED(id2)
+
+    // titles that already carry their number keep it once
+    const QJsonArray numbered = QJsonDocument::fromJson(QString::fromUtf8(
+        R"([{"title":"3 · Clímax","color":"ff0000","alt":"ff0000","level":255,"effect":0,"speed":128,"fade":0}])").toUtf8()).array();
+    const quint32 nid = live.createDesignFunctions(numbered, "Num");
+    QCOMPARE(m_doc->function(qobject_cast<Chaser *>(m_doc->function(nid))->stepAt(0)->fid)->name(),
+             QString::fromUtf8("3 · Clímax"));
+
+    // the page command reads the scenes saved with the script
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(QJsonObject{
+        { "title", "Outra" }, { "text", "" }, { "design", scenes } }).toJson(QJsonDocument::Compact)));
+    const QString reply = live.handleCommand(QStringList() << "designcreate");
+    QVERIFY2(reply.startsWith("LIVE|designcreated|") && !reply.contains("error"), qPrintable(reply));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

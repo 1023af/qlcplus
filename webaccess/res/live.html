@@ -791,6 +791,7 @@ body.emergency #emergBanner { display: block; }
       <li>Carrega em <b>EDITAR TEXTO</b> e cola o guião (ou carrega um ficheiro .txt).</li>
       <li>Toca numa linha para pôr um apontamento: que cue entra ali, que zona acende, notas.</li>
       <li>Com <b>SEGUIR CUES</b> ligado, a linha da cue atual fica a verde e a próxima a amarelo.</li>
+      <li><b>🎛️ CRIAR NO QLC+</b> transforma as cenas em funções a sério do QLC+ (uma Scene por cena; os efeitos viram Sequences em loop) e numa cue list 🎬 com um passo por cena. Ficam na pasta Guião/&lt;peça&gt;: editas no QLC+, usas na Virtual Console e gravam com o projeto.</li>
       <li><b>✨ Guião → Luzes</b>: cria um look por cena a partir do guião (lê as palavras de cada cena: noite, fogo, festa, tempestade, amor…) ou de um prompt curto. <b>🤖 COM IA</b> pede à Claude (precisa da chave no Assistente de Cenas). No espetáculo usa <b>PRÓXIMA CENA</b> aqui ou na Caverna; <b>GUARDAR COMO MEMÓRIAS</b> deixa-as na aba Luzes.</li>
     </ol>
   </details>
@@ -819,6 +820,7 @@ body.emergency #emergBanner { display: block; }
       <button class="btn go" id="sdNext" style="flex:1.4">PRÓXIMA CENA ▶</button>
     </div>
     <div class="row" id="sdActions" style="display:none;margin:8px 0 0">
+      <button class="btn" id="sdQlc" style="flex:2;border-color:var(--accent);color:var(--accent)">🎛️ CRIAR NO QLC+</button>
       <button class="btn" id="sdSave" style="flex:2">💾 GUARDAR COMO MEMÓRIAS</button>
       <button class="btn red" id="sdClear" style="flex:1">LIMPAR</button>
     </div>
@@ -1076,6 +1078,13 @@ body.emergency #emergBanner { display: block; }
         if (p[2] === cueList()) renderBlind(p);
       } else if (p[1] === "cuelist") {
         pendingList = p[2]; live("functions");
+      } else if (p[1] === "designcreated") {
+        if (p[2] === "error") { $("sdStatus").textContent = "⚠️ " + (p[3] || "Não foi possível criar"); }
+        else {
+          $("sdStatus").textContent = "🎛️ Criado no QLC+: " + p[3] + " funções na pasta Guião/" + (script.title || "Peça") +
+            " e a cue list 🎬. Edita-as no QLC+ (Funções) e usa-as na Virtual Console; GO na aba Teatro ou na Caverna.";
+          pendingList = p[2]; live("functions");
+        }
       } else if (p[1] === "cueerror") {
         $("cueFormHint").textContent = "Não foi possível gravar: escolhe uma peça e um número.";
       } else if (p[1] === "stored") {
@@ -1383,7 +1392,8 @@ body.emergency #emergBanner { display: block; }
 
   function renderCueSelect() {
     const sel = $("cueSelect"); const prev = sel.value; sel.innerHTML = "";
-    for (const f of functions.filter((x) => x.type === "Chaser" || x.type === "Sequence")) {
+    // the looping effects made by Guião -> Luzes are steps, not plays
+    for (const f of functions.filter((x) => x.type === "Chaser" || (x.type === "Sequence" && !/ \(efeito\)$/.test(x.name)))) {
       const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o);
     }
     if (!sel.options.length) { const o = document.createElement("option"); o.value = ""; o.textContent = "Sem peças: carrega em + NOVA"; sel.appendChild(o); }
@@ -1915,6 +1925,20 @@ body.emergency #emergBanner { display: block; }
     });
     saveMemories(); renderMemories();
     $("sdStatus").textContent = "Guardadas " + script.design.length + " memórias (🎬). Estão na aba Luzes e na Caverna.";
+  });
+  $("sdQlc").addEventListener("click", () => {
+    if (!script.design.length) return;
+    if (!script.title.trim()) {
+      const t = window.prompt("Nome da peça (é o nome da pasta e da cue list no QLC+):", ($("sdPrompt").value || "Peça").slice(0, 30));
+      if (!t) return;
+      script.title = t.replace(/[|/]/g, "-").slice(0, 40); $("scTitle").value = script.title;
+    }
+    if (!window.confirm("Criar " + script.design.length + " cenas como funções do QLC+ na pasta \"Guião/" + script.title +
+                        "\"?\nSe já criaste esta peça antes, as funções dessa pasta são substituídas.")) return;
+    clearTimeout(scriptSaveTimer);
+    live("scriptset", JSON.stringify(script));
+    $("sdStatus").textContent = "A criar no QLC+…";
+    live("designcreate");
   });
   $("sdClear").addEventListener("click", () => {
     script.design = []; sdIndex = -1; script.notes = script.notes.filter((n) => n.scene === undefined);

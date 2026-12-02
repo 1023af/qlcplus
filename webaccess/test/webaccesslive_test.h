@@ -76,6 +76,7 @@ private slots:
     void scriptToLights();
     void promptToLights();
     void claudeScriptDesign();
+    void designToQlcFunctions();
 
 private:
     Fixture *buildLed(quint32 address);
