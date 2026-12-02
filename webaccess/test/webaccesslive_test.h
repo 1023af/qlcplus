@@ -59,6 +59,7 @@ private slots:
     void stageAndScript();
     void diagnosticsAndMonitor();
     void fixtureLevelAndColor();
+    void fixtureEffectsAndFades();
 
 private:
     Fixture *buildLed(quint32 address);

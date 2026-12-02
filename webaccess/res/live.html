@@ -152,6 +152,28 @@ details.help li { margin: 4px 0; }
 .closeX { position: absolute; right: 10px; top: 8px; display: none; }
 .grab { display: none; width: 44px; height: 5px; border-radius: 3px; background: #3a4452; margin: 0 auto 10px; }
 
+.hue { -webkit-appearance: none; appearance: none; height: 34px; border-radius: 17px; padding: 0 2px;
+  background: linear-gradient(90deg, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00); }
+.sat { -webkit-appearance: none; appearance: none; height: 34px; border-radius: 17px; padding: 0 2px; background: linear-gradient(90deg, #fff, #f00); }
+.kel { -webkit-appearance: none; appearance: none; height: 34px; border-radius: 17px; padding: 0 2px;
+  background: linear-gradient(90deg, #ff9a3c, #ffffff 55%, #bcd6ff); }
+.hue::-webkit-slider-thumb, .sat::-webkit-slider-thumb, .kel::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 30px;
+  border-radius: 50%; background: #fff; border: 3px solid #000; box-shadow: 0 0 0 2px #fff; }
+.hue::-moz-range-thumb, .sat::-moz-range-thumb, .kel::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid #000; }
+.slab { font-size: 12px; color: var(--dim); display: flex; justify-content: space-between; margin: 10px 0 4px; }
+.fxgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.fxgrid .btn { padding: 8px 2px; min-width: 0; font-size: 12px; min-height: 58px; }
+.fxgrid .btn .e { display: block; font-size: 20px; margin-bottom: 2px; }
+.mems { display: flex; gap: 8px; flex-wrap: wrap; }
+.mem { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 14px 12px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: #1d232c; color: var(--text); font-weight: 700; cursor: pointer; font-size: 15px; }
+.mem .dots { display: flex; gap: 2px; }
+.mem .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.mem .del { margin-left: 4px; color: var(--dim); font-weight: 400; padding: 0 4px; }
+.mem.flash { background: #10263a; border-color: var(--accent); }
+.fadechips { display: flex; gap: 4px; align-items: center; }
+.fadechips .chip { padding: 8px 10px; }
+
 /* ---------------- tablets ---------------- */
 @media (max-width: 1000px) {
   .lt-panel { width: 300px; flex-basis: 300px; }
@@ -202,6 +224,7 @@ details.help li { margin: 4px 0; }
   .lt-panel.open { transform: none; }
   .closeX, .grab { display: block; }
   .lt-panel .swatches { grid-template-columns: repeat(4, 1fr); }
+  .fadechips { flex-wrap: wrap; width: 100%; }
   .hide-phone { display: none !important; }
   .row > .btn.big { flex: 1 1 calc(50% - 8px); }
   #fxTable td:last-child { white-space: normal !important; }
@@ -250,12 +273,25 @@ details.help li { margin: 4px 0; }
       <li>Para mexer em várias ao mesmo tempo liga <b>VÁRIAS</b> e toca em cada uma (ou em <b>TODAS</b>).</li>
       <li><b>Localizar</b> acende a luz a branco para saberes qual é. <b>Largar</b> devolve a luz ao show.</li>
       <li>O <b>Dimmer geral</b> lá em cima baixa ou sobe todas as luzes de uma vez.</li>
+      <li><b>Efeitos</b> (vela, fogo, relâmpago, arco-íris…) correm na luz escolhida. <b>Memórias</b> guardam o look de todas as luzes para o chamares com um toque.</li>
     </ol>
   </details>
   <div class="lt-tools">
     <input id="ltSearch" class="inp" placeholder="🔍 Procurar luz…" type="search">
     <button class="btn" id="ltMulti">VÁRIAS: NÃO</button>
     <button class="btn" id="ltAll">TODAS</button>
+  </div>
+  <div class="card" style="margin-bottom:10px">
+    <div class="row" style="margin:0 0 8px;align-items:center">
+      <h2 style="margin:0;flex:1">Memórias</h2>
+      <button class="btn" id="memSave" style="padding:8px 12px;border-color:var(--accent);color:var(--accent)">+ GUARDAR LOOK</button>
+    </div>
+    <div class="mems" id="memList"><span class="hint" style="margin:0">Monta um look nas luzes e carrega em + GUARDAR LOOK. Depois é só tocar para o chamar.</span></div>
+    <div class="row" style="margin:10px 0 0;align-items:center">
+      <span class="hint" style="margin:0">Transição</span>
+      <div class="fadechips" id="fadeChips"></div>
+    </div>
+    <div class="hint">A transição vale para as mudanças de cor, intensidade e memórias aqui nas Luzes.</div>
   </div>
   <div class="chips" id="ltGroups"></div>
   <div class="lt-wrap">
@@ -274,10 +310,20 @@ details.help li { margin: 4px 0; }
       <h2>Cor</h2>
       <div class="hint" id="ltNoColor" style="display:none;margin:0 0 8px">Esta luz não tem cor (só intensidade).</div>
       <div class="swatches" id="ltSwatches"></div>
+      <div class="slab"><span>Tom</span><span id="ltHueVal"></span></div>
+      <input type="range" class="hue" id="ltHue" min="0" max="359" value="0" aria-label="Tom da cor">
+      <div class="slab"><span>Pastel ↔ Forte</span><span id="ltSatVal"></span></div>
+      <input type="range" class="sat" id="ltSat" min="0" max="100" value="100" aria-label="Saturação">
+      <div class="slab"><span>Branco quente ↔ frio</span><span></span></div>
+      <input type="range" class="kel" id="ltKel" min="0" max="100" value="50" aria-label="Branco quente ou frio">
       <div class="row" style="margin:10px 0 0;align-items:center">
         <input type="color" id="ltCustom" value="#ff00aa" style="width:64px;height:48px;border:0;background:none" aria-label="Outra cor">
-        <span class="hint" style="margin:0;flex:1">Outra cor</span>
+        <span class="hint" style="margin:0;flex:1">Outra cor exata</span>
       </div>
+      <h2 style="margin-top:14px">Efeito</h2>
+      <div class="fxgrid" id="ltFx"></div>
+      <div class="slab"><span>Velocidade do efeito</span><span id="ltFxSpeedVal">50%</span></div>
+      <input type="range" id="ltFxSpeed" min="0" max="255" value="128" aria-label="Velocidade do efeito">
       <div class="row" style="margin:12px 0 0">
         <button class="btn" id="ltLocate" style="flex:1">LOCALIZAR</button>
         <button class="btn" id="ltRelease" style="flex:1">LARGAR</button>
@@ -663,7 +709,7 @@ details.help li { margin: 4px 0; }
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
-      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks");
+      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks"); live("memget");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -737,9 +783,13 @@ details.help li { margin: 4px 0; }
         renderChannels(p);
       } else if (p[1] === "looks") {
         looks = {};
-        for (let i = 2; i + 3 < p.length; i += 4)
-          looks[p[i]] = { color: p[i + 1] === "-" ? null : p[i + 1], level: +p[i + 2], caps: p[i + 3] };
-        renderLights();
+        fxFade = +p[2] || 0;
+        for (let i = 3; i + 5 < p.length; i += 6)
+          looks[p[i]] = { color: p[i + 1] === "-" ? null : p[i + 1], level: +p[i + 2], caps: p[i + 3], effect: +p[i + 4], speed: +p[i + 5] };
+        renderLights(); renderFade();
+      } else if (p[1] === "mem" || p[1] === "memload") {
+        try { const o = JSON.parse(p.slice(2).join("|")); memories = Array.isArray(o.list) ? o.list : []; } catch (e) { memories = []; }
+        renderMemories();
       }
     } else if (p[0] === "FUNCTION") {
       const f = functions.find((x) => x.id === p[1]);
@@ -1165,6 +1215,7 @@ details.help li { margin: 4px 0; }
       if (lk.caps.includes("D")) caps.push("dimmer");
       if (lk.caps.includes("C")) caps.push("cor");
       if (lk.caps.includes("P")) caps.push("move");
+      if (lk.effect > 0) caps.unshift(["", "⚡ strobe", "🌬️ respirar", "🌈 arco-íris", "🕯️ vela", "🔥 fogo", "🌩️ relâmpago", "🚨 polícia"][lk.effect] || "efeito");
       b.innerHTML = '<span class="chk">✓</span><div class="nm"></div><div class="ad"></div><span class="sw"></span>' +
                     '<div class="lv"><div></div></div><div class="caps"></div>';
       b.querySelector(".nm").textContent = fx.name;
@@ -1208,6 +1259,7 @@ details.help li { margin: 4px 0; }
     $("ltNoColor").style.display = noColor ? "block" : "none";
     $("ltSwatches").style.opacity = noColor ? ".35" : "1";
     document.querySelectorAll("#ltSwatches .swatch").forEach((b) => b.classList.toggle("active", ids.length === 1 && b.dataset.c === lk.color));
+    renderEffectButtons();
     const loc = ids.every((id) => highlighted.has(id));
     $("ltLocate").classList.toggle("on", loc);
     $("ltLocate").textContent = loc ? "LOCALIZAR: LIGADO" : "LOCALIZAR";
@@ -1271,6 +1323,116 @@ details.help li { margin: 4px 0; }
   $("ltSearch").addEventListener("input", renderLights);
   // other tablets change the looks too: refresh while the tab is open
   setInterval(() => { if ($("tab-lights").classList.contains("active") && !ltDragging) live("looks"); }, 2000);
+
+  /* ---- continuous colour, white temperature, effects ---- */
+  const hexOf = (r, g, b) => [r, g, b].map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, "0")).join("");
+  function hsvHex(h, s, v) {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return hexOf(f(5) * 255, f(3) * 255, f(1) * 255);
+  }
+  function kelvinHex(t) {   // 0 warm .. 0.55 neutral .. 1 cool
+    const warm = [255, 154, 60], white = [255, 255, 255], cool = [188, 214, 255];
+    const [a, b, k] = t < 0.55 ? [warm, white, t / 0.55] : [white, cool, (t - 0.55) / 0.45];
+    return hexOf(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+  }
+  let colorTimer = null, colorPending = null;
+  function sendColorThrottled(hex) {
+    colorPending = hex;
+    for (const id of ltSel) { looks[id] = looks[id] || { color: null, level: -1, caps: "" }; looks[id].color = hex; }
+    if (colorTimer) return;
+    colorTimer = setTimeout(() => {
+      colorTimer = null;
+      if (!ltSel.size) return;
+      live("fxset", ltIds(), "color", colorPending);
+      if ([...ltSel].every((id) => (looks[id] || {}).level < 0)) live("fxset", ltIds(), "level", 255);
+    }, 50);
+  }
+  const hueSatHex = () => hsvHex(+$("ltHue").value, +$("ltSat").value / 100, 1);
+  function paintSat() { $("ltSat").style.background = "linear-gradient(90deg, #fff, #" + hsvHex(+$("ltHue").value, 1, 1) + ")"; }
+  for (const id of ["ltHue", "ltSat"]) {
+    $(id).addEventListener("pointerdown", () => ltDragging = true);
+    $(id).addEventListener("pointerup", () => ltDragging = false);
+    $(id).addEventListener("input", () => { paintSat(); sendColorThrottled(hueSatHex()); });
+  }
+  $("ltKel").addEventListener("pointerdown", () => ltDragging = true);
+  $("ltKel").addEventListener("pointerup", () => ltDragging = false);
+  $("ltKel").addEventListener("input", () => sendColorThrottled(kelvinHex(+$("ltKel").value / 100)));
+  paintSat();
+
+  const EFFECTS = [["⭕", "Nenhum"], ["⚡", "Strobe"], ["🌬️", "Respirar"], ["🌈", "Arco-íris"],
+                   ["🕯️", "Vela"], ["🔥", "Fogo"], ["🌩️", "Relâmpago"], ["🚨", "Polícia"]];
+  EFFECTS.forEach(([e, name], i) => {
+    const b = document.createElement("button"); b.className = "btn"; b.dataset.fx = i;
+    b.innerHTML = '<span class="e"></span>'; b.querySelector(".e").textContent = e; b.append(name);
+    b.onclick = () => {
+      live("fxset", ltIds(), "effect", i, $("ltFxSpeed").value);
+      if (i && [...ltSel].every((id) => (looks[id] || {}).level < 0)) live("fxset", ltIds(), "level", 255);
+    };
+    $("ltFx").appendChild(b);
+  });
+  $("ltFxSpeed").addEventListener("input", () => {
+    $("ltFxSpeedVal").textContent = pct(+$("ltFxSpeed").value);
+    const ids = [...ltSel].filter((id) => (looks[id] || {}).effect > 0);
+    for (const id of ids) live("fxset", id, "effect", looks[id].effect, $("ltFxSpeed").value);
+  });
+  function renderEffectButtons() {
+    const ids = [...ltSel];
+    const fx = ids.length ? (looks[ids[0]] || {}).effect || 0 : -1;
+    document.querySelectorAll("#ltFx .btn").forEach((b) => b.classList.toggle("on", ids.length > 0 && +b.dataset.fx === fx && ids.every((id) => ((looks[id] || {}).effect || 0) === fx)));
+    if (ids.length && !ltDragging && fx > 0) { $("ltFxSpeed").value = (looks[ids[0]] || {}).speed; $("ltFxSpeedVal").textContent = pct(+$("ltFxSpeed").value); }
+  }
+
+  /* ---- transition time ---- */
+  let fxFade = 0;
+  const FADES = [["Imediato", 0], ["0,5 s", 500], ["1 s", 1000], ["2 s", 2000], ["5 s", 5000]];
+  function renderFade() {
+    const box = $("fadeChips"); box.innerHTML = "";
+    for (const [label, ms] of FADES) box.appendChild(chip(label, fxFade === ms, () => { fxFade = ms; live("fxfade", ms); renderFade(); }));
+  }
+  renderFade();
+
+  /* ---- memories ---- */
+  let memories = [];   // {name, fx: {id: [hex|"-", level, effect, speed]}}
+  const saveMemories = () => live("memset", JSON.stringify({ list: memories }).replace(/\|/g, "/"));
+  function renderMemories() {
+    const box = $("memList"); box.innerHTML = "";
+    if (!memories.length) {
+      box.innerHTML = '<span class="hint" style="margin:0">Monta um look nas luzes e carrega em + GUARDAR LOOK. Depois é só tocar para o chamar.</span>';
+      return;
+    }
+    memories.forEach((m, idx) => {
+      const b = document.createElement("div"); b.className = "mem"; b.setAttribute("role", "button");
+      const dots = document.createElement("span"); dots.className = "dots";
+      for (const v of Object.values(m.fx || {}).slice(0, 6)) {
+        const d = document.createElement("i"); d.style.background = v[0] && v[0] !== "-" ? "#" + v[0] : (v[1] > 0 ? "#fff" : "#333");
+        dots.appendChild(d);
+      }
+      const name = document.createElement("span"); name.textContent = m.name;
+      const del = document.createElement("span"); del.className = "del"; del.textContent = "✕"; del.title = "Apagar memória";
+      del.onclick = (e) => { e.stopPropagation(); if (window.confirm("Apagar a memória \"" + m.name + "\"?")) { memories.splice(idx, 1); saveMemories(); renderMemories(); } };
+      b.append(dots, name, del);
+      b.onclick = () => { recallMemory(m); b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 400); };
+      box.appendChild(b);
+    });
+  }
+  function recallMemory(m) {
+    const fx = m.fx || {};
+    for (const f of fixtures) {
+      const v = fx[f.id];
+      if (v) live("fxset", f.id, "look", v[0] === "-" ? "off" : v[0], v[1], v[2] || 0, v[3] || 128);
+      else live("fxset", f.id, "release");
+    }
+  }
+  $("memSave").addEventListener("click", () => {
+    const fx = {};
+    for (const [id, lk] of Object.entries(looks))
+      if (lk.color || lk.level >= 0 || lk.effect > 0) fx[id] = [lk.color || "-", lk.level, lk.effect || 0, lk.speed || 128];
+    if (!Object.keys(fx).length) { window.alert("Ainda não há nada para guardar: escolhe uma luz e dá-lhe cor ou intensidade."); return; }
+    const name = window.prompt("Nome da memória:", "Look " + (memories.length + 1));
+    if (!name) return;
+    memories.push({ name: name.slice(0, 40), fx });
+    saveMemories(); renderMemories();
+  });
 
   /* help boxes: remember the ones closed */
   document.querySelectorAll("details.help").forEach((d, i) => {

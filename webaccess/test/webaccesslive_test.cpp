@@ -969,4 +969,92 @@ void WebAccessLive_Test::fixtureLevelAndColor()
     QVERIFY(live.computeValues().isEmpty());
 }
 
+void WebAccessLive_Test::fixtureEffectsAndFades()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *rgb = buildCustom(m_doc, 0, chans);
+    Fixture *led = buildLed(10);      // dimmer, R, G, B, amber, shutter
+    WebAccessLive live(m_doc);
+    const QString rgbId = QString::number(rgb->id());
+
+    typedef WebAccessLive::FxLook Look;
+    QMap<Key, uchar> v;
+
+    // transition: half way between black and full red
+    Look fade;
+    fade.color = QColor(255, 0, 0);
+    fade.level = 255;
+    fade.fromColor = QColor(255, 0, 0);
+    fade.fromLevel = 0;
+    fade.fadeStart = 0;
+    fade.fadeMs = 1000;
+    WebAccessLive::fxLookValues(rgb, fade, 0.5, v);
+    QVERIFY(qAbs(int(v.value(Key(rgb->id(), 0))) - 128) <= 1);
+    v.clear();
+    WebAccessLive::fxLookValues(rgb, fade, 2.0, v);
+    QCOMPARE(v.value(Key(rgb->id(), 0)), uchar(255));
+
+    // strobe: lit then dark within one period
+    Look strobe;
+    strobe.color = QColor(Qt::white);
+    strobe.level = 255;
+    strobe.effect = WebAccessLive::FxStrobe;
+    strobe.speed = 0;                 // 2 flashes per second
+    v.clear();
+    WebAccessLive::fxLookValues(led, strobe, 0.0, v);
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(255));   // dimmer
+    v.clear();
+    WebAccessLive::fxLookValues(led, strobe, 0.4, v);
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(0));
+
+    // police: red, then blue half a cycle later
+    Look police;
+    police.effect = WebAccessLive::FxPolice;
+    police.speed = 0;                 // 0.2 cycles per second
+    v.clear();
+    WebAccessLive::fxLookValues(rgb, police, 0.0, v);
+    QCOMPARE(v.value(Key(rgb->id(), 0)), uchar(255));
+    QCOMPARE(v.value(Key(rgb->id(), 2)), uchar(0));
+    v.clear();
+    WebAccessLive::fxLookValues(rgb, police, 3.0, v);
+    QCOMPARE(v.value(Key(rgb->id(), 0)), uchar(0));
+    QCOMPARE(v.value(Key(rgb->id(), 2)), uchar(255));
+
+    // rainbow and fire always give some colour, candle stays warm
+    for (int fx : { int(WebAccessLive::FxRainbow), int(WebAccessLive::FxFire), int(WebAccessLive::FxCandle) })
+    {
+        Look l;
+        l.effect = fx;
+        v.clear();
+        WebAccessLive::fxLookValues(rgb, l, 1.3, v);
+        QVERIFY(v.value(Key(rgb->id(), 0)) + v.value(Key(rgb->id(), 1)) + v.value(Key(rgb->id(), 2)) > 0);
+        if (fx == WebAccessLive::FxCandle)
+            QVERIFY(v.value(Key(rgb->id(), 0)) > v.value(Key(rgb->id(), 2)));
+    }
+
+    // commands: effect, look and release, reported by "looks"
+    QString reply = live.handleCommand(QStringList() << "fxset" << rgbId << "effect" << "3" << "200");
+    QVERIFY(reply.startsWith("LIVE|looks|0|"));
+    QVERIFY(reply.contains(QString("|%1|-|-1|C|3|200").arg(rgbId)));
+    QVERIFY(live.dynamicActive());
+
+    live.handleCommand(QStringList() << "fxfade" << "1500");
+    reply = live.handleCommand(QStringList() << "fxset" << rgbId << "look" << "00ff00" << "128" << "0" << "");
+    QVERIFY(reply.startsWith("LIVE|looks|1500|"));
+    QVERIFY(reply.contains(QString("|%1|00ff00|128|C|0|128").arg(rgbId)));
+    QVERIFY(live.dynamicActive());     // the transition is running
+
+    live.handleCommand(QStringList() << "fxset" << rgbId << "release");
+    live.handleCommand(QStringList() << "fxfade" << "0");
+    QVERIFY(!live.dynamicActive());
+
+    // memories are stored in the project and sent to every tablet
+    reply = live.handleCommand(QStringList() << "memset" << "{\"list\":[{\"name\":\"Azul\"}]}");
+    QVERIFY(reply.startsWith("LIVE|mem|"));
+    QVERIFY(live.handleCommand(QStringList() << "memget").contains("Azul"));
+}
+
 QTEST_MAIN(WebAccessLive_Test)

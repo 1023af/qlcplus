@@ -115,6 +115,7 @@ WebAccessLive::WebAccessLive(Doc *doc)
 {
     m_cueChaser = Function::invalidId();
     m_cueClock.start();
+    m_fxClock.start();
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
 }
@@ -335,6 +336,14 @@ void WebAccessLive::applyFullOn(QMap<QPair<quint32, quint32>, uchar> &values, co
 
 void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint32, quint32>, uchar> &values) const
 {
+    const bool hasColor = m_colors.contains(fxi->id());
+    applyLook(fxi, m_colors.value(fxi->id()), hasColor, level, values);
+}
+
+void WebAccessLive::applyLook(const Fixture *fxi, const QColor &color, bool hasColor, int level,
+                              QMap<QPair<quint32, quint32>, uchar> &values)
+{
+    level = qBound(0, level, 255);
     // a fixture with a dimmer: dimmer = level, shutter open so light comes out
     bool hasDimmer = false;
     for (quint32 i = 0; i < fxi->channels(); i++)
@@ -344,7 +353,7 @@ void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint
             continue;
         if (isDimmer(ch))
         {
-            values[qMakePair(fxi->id(), i)] = level;
+            values[qMakePair(fxi->id(), i)] = uchar(level);
             hasDimmer = true;
         }
         else if (level > 0)
@@ -356,21 +365,18 @@ void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint
     }
     if (hasDimmer)
     {
-        // RGB fixtures with a master dimmer still need a colour to show light
-        if (!m_colors.contains(fxi->id()))
-        {
-            QMap<QPair<quint32, quint32>, uchar> white;
-            colorValues(fxi, Qt::white, white);
-            for (auto it = white.cbegin(); it != white.cend(); ++it)
-                if (!values.contains(it.key()))
-                    values[it.key()] = it.value();
-        }
+        QMap<QPair<quint32, quint32>, uchar> colour;
+        colorValues(fxi, hasColor ? color : QColor(Qt::white), colour);
+        for (auto it = colour.cbegin(); it != colour.cend(); ++it)
+            // with no colour set, white only where nothing else set the LEDs
+            if (hasColor || !values.contains(it.key()))
+                values[it.key()] = it.value();
         return;
     }
 
     // no dimmer (plain RGB par): the colour itself is scaled
     QMap<QPair<quint32, quint32>, uchar> colour;
-    colorValues(fxi, m_colors.value(fxi->id(), QColor(Qt::white)), colour);
+    colorValues(fxi, hasColor ? color : QColor(Qt::white), colour);
     for (auto it = colour.cbegin(); it != colour.cend(); ++it)
     {
         const QLCChannel *ch = fxi->channel(it.key().second);
@@ -380,6 +386,117 @@ void WebAccessLive::applyLevel(const Fixture *fxi, uchar level, QMap<QPair<quint
         else
             values[it.key()] = it.value();
     }
+}
+
+namespace
+{
+/* smooth pseudo random value 0..1, the same for the same x and seed */
+double hashNoise(qint64 x, quint32 seed)
+{
+    quint32 h = quint32(x) * 374761393u + seed * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return double(h & 0xffff) / 65535.0;
+}
+double smoothNoise(double x, quint32 seed)
+{
+    const qint64 i = qint64(std::floor(x));
+    const double f = x - double(i);
+    const double t = f * f * (3.0 - 2.0 * f);
+    return hashNoise(i, seed) * (1.0 - t) + hashNoise(i + 1, seed) * t;
+}
+QColor mixColor(const QColor &a, const QColor &b, double t)
+{
+    t = qBound(0.0, t, 1.0);
+    return QColor(qRound(a.red() + (b.red() - a.red()) * t),
+                  qRound(a.green() + (b.green() - a.green()) * t),
+                  qRound(a.blue() + (b.blue() - a.blue()) * t));
+}
+}
+
+void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double seconds,
+                                 QMap<QPair<quint32, quint32>, uchar> &values)
+{
+    QColor color = look.color;
+    bool hasColor = color.isValid();
+    double level = look.level >= 0 ? look.level : 255.0;
+
+    /* transition */
+    if (look.fadeMs > 0)
+    {
+        const double t = qBound(0.0, (seconds * 1000.0 - double(look.fadeStart)) / double(look.fadeMs), 1.0);
+        if (look.fromColor.isValid() && hasColor)
+            color = mixColor(look.fromColor, color, t);
+        else if (look.fromColor.isValid() && !hasColor)
+        {
+            color = mixColor(look.fromColor, QColor(Qt::white), t);
+            hasColor = true;
+        }
+        const double from = look.fromLevel >= 0 ? look.fromLevel : 0.0;
+        if (look.level >= 0 || look.fromLevel >= 0)
+            level = from + (level - from) * t;
+    }
+
+    /* effect on top */
+    const double s = qBound(0, look.speed, 255) / 255.0;
+    const double hz = 0.2 + s * 3.8;                 // 0.2 .. 4 per second
+    const quint32 seed = fxi->id() * 2654435761u;
+    const double phase = look.count > 1 ? double(look.index) / double(look.count) : 0.0;
+    switch (look.effect)
+    {
+        case FxStrobe:
+        {
+            const double f = 2.0 + s * 18.0;          // 2 .. 20 flashes per second
+            if (std::fmod(seconds * f, 1.0) >= 0.3)
+                level = 0;
+        }
+        break;
+        case FxBreathe:
+            level *= 0.08 + 0.92 * (0.5 - 0.5 * std::cos(2.0 * M_PI * (seconds * hz * 0.5 + phase)));
+        break;
+        case FxRainbow:
+            color = QColor::fromHsvF(std::fmod(seconds * hz * 0.15 + phase, 1.0), 1.0, 1.0);
+            hasColor = true;
+        break;
+        case FxCandle:
+            if (!hasColor)
+                color = QColor(255, 120, 30);
+            hasColor = true;
+            level *= 0.55 + 0.45 * smoothNoise(seconds * (4.0 + s * 10.0), seed);
+        break;
+        case FxFire:
+        {
+            const double n = smoothNoise(seconds * (5.0 + s * 12.0), seed);
+            color = mixColor(QColor(255, 20, 0), QColor(255, 140, 0), smoothNoise(seconds * 3.0, seed + 7));
+            hasColor = true;
+            level *= 0.45 + 0.55 * n;
+        }
+        break;
+        case FxLightning:
+        {
+            // dark, then two or three white flashes at random moments
+            const double cycle = 7.0 - s * 5.0;      // 7 s .. 2 s
+            const qint64 k = qint64(std::floor(seconds / cycle));
+            const double at = (seconds - double(k) * cycle) - hashNoise(k, seed) * cycle * 0.6;
+            const bool flash = (at >= 0.0 && at < 0.06) || (at >= 0.12 && at < 0.17) ||
+                               (hashNoise(k, seed + 3) > 0.5 && at >= 0.28 && at < 0.34);
+            color = QColor(Qt::white);
+            hasColor = true;
+            level = flash ? level : 0;
+        }
+        break;
+        case FxPolice:
+        {
+            const bool red = std::fmod(seconds * hz + (look.index % 2) * 0.5, 1.0) < 0.5;
+            color = red ? QColor(255, 0, 0) : QColor(0, 0, 255);
+            hasColor = true;
+        }
+        break;
+        default:
+        break;
+    }
+
+    applyLook(fxi, color, hasColor, qRound(level), values);
 }
 
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::stageValues() const
@@ -411,8 +528,9 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::stageValues() const
 
 QString WebAccessLive::looksMessage() const
 {
-    // LIVE|looks|id|rrggbb or -|level 0-255 or -1|capabilities (C colour, D dimmer, P pan/tilt)
-    QString msg = "LIVE|looks";
+    // LIVE|looks|<fade ms>|id|rrggbb or -|level 0-255 or -1|capabilities (C colour,
+    //   D dimmer, P pan/tilt)|effect|speed ...
+    QString msg = QString("LIVE|looks|%1").arg(m_fxFadeMs);
     for (const Fixture *fxi : m_doc->fixtures())
     {
         QString caps;
@@ -427,11 +545,13 @@ QString WebAccessLive::looksMessage() const
         if (hasPanTilt(fxi))
             caps += 'P';
         const QColor c = m_colors.value(fxi->id());
-        msg += QString("|%1|%2|%3|%4")
+        const QPair<int, int> fx = m_effects.value(fxi->id(), qMakePair(int(FxNone), 128));
+        msg += QString("|%1|%2|%3|%4|%5|%6")
                 .arg(fxi->id())
                 .arg(c.isValid() ? c.name().mid(1) : QString("-"))
                 .arg(m_levels.contains(fxi->id()) ? int(m_levels.value(fxi->id())) : -1)
-                .arg(caps);
+                .arg(caps)
+                .arg(fx.first).arg(fx.second);
     }
     return msg;
 }
@@ -635,7 +755,7 @@ void WebAccessLive::panTiltValues(const Fixture *fxi, const QPointF &point,
 
 bool WebAccessLive::dynamicActive() const
 {
-    return m_moveMode != MoveNone || m_dimFxMode != DimFxNone;
+    return m_moveMode != MoveNone || m_dimFxMode != DimFxNone || !m_effects.isEmpty() || !m_fades.isEmpty();
 }
 
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) const
@@ -706,6 +826,18 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) con
         }
     }
 
+    // Lights tab: effects and transitions, on their own clock
+    if (!m_dyn.looks.isEmpty())
+    {
+        const double fxSeconds = double(m_fxClock.elapsed()) / 1000.0;
+        for (auto it = m_dyn.looks.cbegin(); it != m_dyn.looks.cend(); ++it)
+        {
+            const Fixture *fxi = m_doc->fixture(it.key());
+            if (fxi != nullptr && !m_dyn.dimBlocked.contains(it.key()) && !m_dyn.dimBlockAll)
+                fxLookValues(fxi, it.value(), fxSeconds, values);
+        }
+    }
+
     return values;
 }
 
@@ -750,6 +882,38 @@ void WebAccessLive::rebuild()
     dyn.beatsPerSecond = (m_dimFxBpm && bpm > 0) ? double(bpm) / 60.0
                                                  : 0.5 + double(m_dimFxSpeed) * 7.5 / 255.0;
     dyn.colors = m_colors;
+
+    // transitions that are over are only the static look now
+    const qint64 nowMs = m_fxClock.elapsed();
+    for (auto it = m_fades.begin(); it != m_fades.end(); )
+    {
+        if (nowMs - it.value().fadeStart > it.value().fadeMs)
+            it = m_fades.erase(it);
+        else
+            ++it;
+    }
+    QMap<int, int> perEffect;
+    for (const Fixture *fxi : m_doc->fixtures())
+    {
+        const quint32 id = fxi->id();
+        const bool fx = m_effects.contains(id);
+        if (!fx && !m_fades.contains(id))
+            continue;
+        FxLook look = m_fades.value(id);
+        look.color = m_colors.value(id);
+        look.level = m_levels.contains(id) ? int(m_levels.value(id)) : -1;
+        if (fx)
+        {
+            look.effect = m_effects.value(id).first;
+            look.speed = m_effects.value(id).second;
+            look.index = perEffect.value(look.effect);
+            perEffect[look.effect]++;
+        }
+        dyn.looks.insert(id, look);
+    }
+    for (auto it = dyn.looks.begin(); it != dyn.looks.end(); ++it)
+        it.value().count = qMax(1, perEffect.value(it.value().effect));
+
     bool dynamic = dynamicActive();
 
     QMutexLocker locker(&m_mutex);
@@ -838,6 +1002,8 @@ void WebAccessLive::releaseAll()
     m_blinder = false;
     m_colors.clear();
     m_levels.clear();
+    m_effects.clear();
+    m_fades.clear();
     m_position.clear();
     m_moveMode = MoveNone;
     m_dimFxMode = DimFxNone;
@@ -1227,19 +1393,19 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setColor(arg(1));
     else if (cmd.startsWith("cue"))
         return cueCommand(cmd, args);
-    else if (cmd == "stageget" || cmd == "scriptget")
+    else if (cmd == "stageget" || cmd == "scriptget" || cmd == "memget")
     {
-        // stage plot / script notes, stored in the project as JSON
-        const QString key = cmd == "stageget" ? "stage" : "script";
+        // stage plot / script notes / memories, stored in the project as JSON
+        const QString key = cmd == "stageget" ? "stage" : (cmd == "scriptget" ? "script" : "mem");
         QString json = m_doc->extraData(QString("live.") + key);
         return QString("LIVE|%1load|%2").arg(key, json.isEmpty() ? QString("{}") : json);
     }
-    else if (cmd == "stageset" || cmd == "scriptset")
+    else if (cmd == "stageset" || cmd == "scriptset" || cmd == "memset")
     {
-        const QString key = cmd == "stageset" ? "stage" : "script";
+        const QString key = cmd == "stageset" ? "stage" : (cmd == "scriptset" ? "script" : "mem");
         // the JSON may contain '|': it arrives split, put it back together
         const QString json = args.mid(1).join('|');
-        const int maxSize = key == "stage" ? 512 * 1024 : 4 * 1024 * 1024;
+        const int maxSize = key != "script" ? 512 * 1024 : 4 * 1024 * 1024;
         QJsonParseError error;
         QJsonDocument parsed = QJsonDocument::fromJson(json.toUtf8(), &error);
         if (json.size() > maxSize || error.error != QJsonParseError::NoError || !parsed.isObject())
@@ -1397,6 +1563,12 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return fixturesMessage();
     else if (cmd == "looks")
         return looksMessage();
+    else if (cmd == "fxfade")
+    {
+        // transition time of the Lights tab, in ms (0 = instant)
+        m_fxFadeMs = qBound(0, arg(1).toInt(), 60000);
+        return looksMessage();
+    }
     else if (cmd == "fxset")
     {
         // fxset|<id,id,...>|color|<rrggbb or off>   or   fxset|<ids>|level|<0-255 or -1>
@@ -1413,12 +1585,26 @@ QString WebAccessLive::handleCommand(const QStringList &args)
             for (const Fixture *fxi : m_doc->fixtures())
                 ids.append(fxi->id());
 
+        // a transition starts from what the fixture shows now
+        auto startFade = [this](quint32 id)
+        {
+            if (m_fxFadeMs <= 0)
+                return;
+            FxLook from;
+            from.fromColor = m_colors.value(id);
+            from.fromLevel = m_levels.contains(id) ? int(m_levels.value(id)) : -1;
+            from.fadeStart = m_fxClock.elapsed();
+            from.fadeMs = m_fxFadeMs;
+            m_fades[id] = from;
+        };
+
         if (arg(2) == "color")
         {
             const QString hex = arg(3);
             const QColor color(hex.startsWith('#') ? hex : "#" + hex);
             for (quint32 id : ids)
             {
+                startFade(id);
                 if (color.isValid())
                     m_colors[id] = color;
                 else
@@ -1430,10 +1616,48 @@ QString WebAccessLive::handleCommand(const QStringList &args)
             const int level = arg(3).toInt();
             for (quint32 id : ids)
             {
+                startFade(id);
                 if (level < 0)
                     m_levels.remove(id);
                 else
                     m_levels[id] = uchar(qBound(0, level, 255));
+            }
+        }
+        else if (arg(2) == "look")
+        {
+            // fxset|ids|look|<rrggbb or off>|<level or -1>|<effect>|<speed>: a memory, in one go
+            const QColor color(arg(3).startsWith('#') ? arg(3) : "#" + arg(3));
+            const int level = arg(4).isEmpty() ? -1 : arg(4).toInt();
+            const int effect = qBound(0, arg(5).toInt(), int(FxEffectCount) - 1);
+            const int speed = arg(6).isEmpty() ? 128 : qBound(0, arg(6).toInt(), 255);
+            for (quint32 id : ids)
+            {
+                startFade(id);
+                if (color.isValid())
+                    m_colors[id] = color;
+                else
+                    m_colors.remove(id);
+                if (level < 0)
+                    m_levels.remove(id);
+                else
+                    m_levels[id] = uchar(qBound(0, level, 255));
+                if (effect == FxNone)
+                    m_effects.remove(id);
+                else
+                    m_effects[id] = qMakePair(effect, speed);
+            }
+        }
+        else if (arg(2) == "effect")
+        {
+            // fxset|ids|effect|<0 none, 1 strobe, 2 breathe, 3 rainbow, 4 candle, 5 fire, 6 lightning, 7 police>|<speed>
+            const int effect = qBound(0, arg(3).toInt(), int(FxEffectCount) - 1);
+            const int speed = arg(4).isEmpty() ? 128 : qBound(0, arg(4).toInt(), 255);
+            for (quint32 id : ids)
+            {
+                if (effect == FxNone)
+                    m_effects.remove(id);
+                else
+                    m_effects[id] = qMakePair(effect, speed);
             }
         }
         else if (arg(2) == "release")
@@ -1443,6 +1667,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
                 m_colors.remove(id);
                 m_levels.remove(id);
                 m_highlight.remove(id);
+                m_effects.remove(id);
+                m_fades.remove(id);
             }
         }
         rebuild();

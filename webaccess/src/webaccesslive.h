@@ -195,6 +195,36 @@ private:
      *  selection only, so groups can show different colours */
     QMap<quint32, QColor> m_colors;
     QMap<quint32, uchar> m_levels;   ///< per fixture intensity set from the Lights tab
+
+public:
+    /** Per fixture effects of the Lights tab */
+    enum FxEffect { FxNone = 0, FxStrobe, FxBreathe, FxRainbow, FxCandle, FxFire, FxLightning, FxPolice, FxEffectCount };
+    /** A fixture of the Lights tab as the MasterTimer thread animates it */
+    struct FxLook
+    {
+        QColor color;             ///< invalid = no colour set (white for dimmer-less)
+        int level = -1;           ///< -1 = not set
+        int effect = FxNone;
+        int speed = 128;
+        int index = 0;            ///< position among the fixtures with the same effect
+        int count = 1;
+        QColor fromColor;         ///< transition start
+        int fromLevel = -1;
+        qint64 fadeStart = 0;
+        int fadeMs = 0;
+    };
+    /** Values of one fixture at @a seconds (effects and transitions) */
+    static void fxLookValues(const Fixture *fxi, const FxLook &look, double seconds,
+                             QMap<QPair<quint32, quint32>, uchar> &values);
+    /** Dimmer or scaled colour for @a level, the colour itself if @a hasColor */
+    static void applyLook(const Fixture *fxi, const QColor &color, bool hasColor, int level,
+                          QMap<QPair<quint32, quint32>, uchar> &values);
+
+private:
+    QMap<quint32, QPair<int, int> > m_effects;   ///< fixture -> effect, speed
+    QMap<quint32, FxLook> m_fades;              ///< transitions in progress
+    int m_fxFadeMs = 0;                          ///< transition time of the Lights tab
+    QElapsedTimer m_fxClock;
     QSet<quint32> m_highlight;
 
     /** Fixtures the next effect goes to (empty = all). Each effect keeps
@@ -238,6 +268,7 @@ private:
         QSet<quint32> dimTargets;    //! empty = all
         QSet<quint32> dimBlocked;    //! under strobe/blinder: no dimmer effect
         bool dimBlockAll = false;
+        QMap<quint32, FxLook> looks;   //! Lights tab effects and transitions
     } m_dyn;
     bool m_dynamic;              //! a movement or dimmer effect is running
     QElapsedTimer m_dynamicClock;

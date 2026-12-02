@@ -55,3 +55,5 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Nova aba "Luzes" (a primeira): escolhe uma luz (ou várias / todas / por grupo), intensidade 0-100% com atalhos, 12 cores + cor livre, Localizar, Largar. Comando servidor fxset|ids|color/level/release e looks.
 - Ajuda "Como usar" em cada aba (fecha-se e fica lembrado).
 - Music Reactive (Windows, System sound): o áudio do WASAPI vai em lotes para o ecrã e os temporizadores não congelarem (barras paradas, "No audio arriving", Stop sem efeito).
+- Luzes: tom/saturação contínuos, branco quente↔frio, 8 efeitos por luz (strobe, respirar, arco-íris, vela, fogo, relâmpago, polícia) com velocidade, transições 0–5 s, Memórias (looks guardados no projeto, chamados com um toque, sincronizados entre telemóveis).
+- Cues e STORE gravam o que está em palco (cenas, VC, Simple Desk e Live).
