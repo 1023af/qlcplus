@@ -228,6 +228,27 @@ private:
     QMap<quint32, QPair<int, int> > m_effects;   ///< fixture -> effect, speed
     QMap<quint32, FxLook> m_fades;              ///< transitions in progress
     QSharedPointer<LiveCommandLine> m_cmdline;  ///< console style command line
+
+    /* emergency: every fixture full white, above everything else */
+    bool m_emergency = false;
+    uchar m_preEmergencyGm = 255;
+    bool m_preEmergencyBlackout = false;
+
+    /* executors (playback faders of the Live page). The layout is project
+       data ("live.exec"); this is what runs now, per "page:slot" */
+    struct Executor
+    {
+        QString type;            ///< "function", "memory", "cuelist"
+        quint32 ref = 0;         ///< function id, memory index or cue list id
+        int level = 0;           ///< fader 0..255
+        bool flash = false;
+        int overrideId = -1;     ///< function intensity override
+    };
+    QMap<QString, Executor> m_executors;
+    QString executorStateMessage() const;
+    void setExecutorLevel(const QString &key, Executor &ex, int level);
+    /** memory executors: colour and level per fixture, under the Live programmer */
+    void executorValues(QMap<QPair<quint32, quint32>, uchar> &values) const;
     int m_fxFadeMs = 0;                          ///< transition time of the Lights tab
     QElapsedTimer m_fxClock;
     QSet<quint32> m_highlight;

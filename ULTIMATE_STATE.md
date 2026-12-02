@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
 | CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
 | Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 35/35 (Live, cues, efeitos, memórias, linha de comandos) |
+| `webaccesslive_test` | 37/37 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -39,6 +39,17 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 - Aliases PT/EN (F, G, T, @, Cor, Efeito, Gravar…), `;` para encadear, sugestões por contexto, histórico, realce de sintaxe e teclado tátil.
 - Tudo passa por `WebAccessLive`: é saída DMX real.
 
+**Executores** (aba 🎚️ Executores, comandos `exfader`/`exgo`/`exflash`/`exstate`/`exrelease`, páginas em `live.exec`)
+- 10 por página e várias páginas. Cada executor tem fader, GO e FLASH (a segurar).
+- Uma função (cena, chaser, EFX…) arranca com intensidade por override, como no Virtual Console.
+- Uma memória dá cor e intensidade por fader (HTP entre executores). O programador do Live tem prioridade.
+- Uma peça: o GO passa à cue seguinte.
+- Testes unitários. DMX verificado no browser.
+
+**Modo Caverna** (botão 🦇): ecrã cheio, BLACKOUT, SALA, dimmer grande, GO/BACK com a cue atual e a seguinte, strobe e blinder a segurar, memórias, executores. Mantém o ecrã ligado (Wake Lock). Para sair é preciso segurar 1 s. Espaço = GO.
+
+**Luz de sala / emergência** (🚨): todas as luzes a branco 100%, acima de tudo: blackout desligado, dimmer geral a 100%, efeitos e strobe suspensos. Ao desligar volta tudo como estava. Também por comando: `Emergency` / `Sala`. Testado.
+
 **Programa**
 - Music Reactive QLC+ 4/5 (`engine/audio/src/audioreactive*`, `musicreactive*`, `ui/src/musicreactivewindow.*`, `qmlui/livetools.*`)
 - Scene Assistant 4/5 (`engine/src/sceneassistant.*`, `ui/src/sceneassistantdialog.*`, `qmlui/livetools.*`)
@@ -60,8 +71,8 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 ## Roadmap por prioridades
 
 1. **Confirmar o Music Reactive no PC real** com o build novo: ler a linha Diagnostic, corrigir a causa que ela mostrar.
-2. **Executores** (missão §4): páginas de executores na web e no QLC+ 5, com fader, GO, Flash, Temp, Swop e Release por executor, ligados a Functions e às listas de cues existentes. Masters de grupo e de velocidade. Várias sequências ao mesmo tempo. Reutilizar `TheatreCueEngine`, sem motor novo.
-3. **Modo Caverna** (§10): ecrã cheio só com o essencial (blackout, GM, GO, strobe, blinder, grupos rápidos, executores) para tablet e telemóvel, construído sobre o `/live`.
+2. **Executores, 2.ª parte**: Swop/Temp, masters de grupo e velocidade, executores na linha de comandos (`Executor 3 At 50`) e no QLC+ 5 nativo, MIDI e OSC para os faders.
+3. **Caverna, 2.ª parte**: grupos rápidos com cor, BPM/TAP, escolher a peça dentro do modo.
 4. **Teatro** (§6): imprimir a folha de cues, importar o guião de DOCX/PDF, aviso de cue sem tempo ou vazia, modo ensaio, part cues e prioridades.
 5. **Efeitos** (§5): editor com fase, espalhamento, asas, blocos, direção e curvas, sobre os efeitos por luz e o `dimfx` atuais, com gravação e associação a executores.
 6. **Protocolos** (§8): OSC de entrada para a linha de comandos (Companion/TouchOSC), MIDI para executores. Art-Net e sACN já existem no QLC+: validar e documentar.
@@ -70,4 +81,4 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 
 ## Próxima tarefa
 
-Prioridade 1 assim que o utilizador tiver o build novo instalado. Enquanto isso, prioridade 2 (executores).
+Prioridade 1 assim que o utilizador tiver o build novo instalado. Depois: folha de cues para imprimir (prioridade 4) e executores, 2.ª parte.

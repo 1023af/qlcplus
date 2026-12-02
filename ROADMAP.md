@@ -57,3 +57,7 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Music Reactive (Windows, System sound): o áudio do WASAPI vai em lotes para o ecrã e os temporizadores não congelarem (barras paradas, "No audio arriving", Stop sem efeito).
 - Luzes: tom/saturação contínuos, branco quente↔frio, 8 efeitos por luz (strobe, respirar, arco-íris, vela, fogo, relâmpago, polícia) com velocidade, transições 0–5 s, Memórias (looks guardados no projeto, chamados com um toque, sincronizados entre telemóveis).
 - Cues e STORE gravam o que está em palco (cenas, VC, Simple Desk e Live).
+- Linha de comandos estilo grandMA (aba ⌨️ Comandos).
+- Executores (aba 🎚️): páginas de 10 faders com GO/FLASH, ligados a cenas, chasers, memórias ou peças.
+- Modo Caverna (🦇): ecrã cheio para o espetáculo, ecrã sempre ligado, sair a segurar 1 s.
+- Luz de sala (🚨): tudo a branco 100% acima de tudo; volta ao estado anterior ao desligar.

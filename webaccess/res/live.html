@@ -202,6 +202,64 @@ details.help li { margin: 4px 0; }
 .cmdsel { font-size: 13px; color: var(--dim); margin-top: 6px; }
 .cmdsel b { color: var(--text); }
 
+/* ---------------- emergency ---------------- */
+.btn.emerg { border-color: #ff9f1c; color: #ff9f1c; }
+.btn.emerg.on { background: #ff9f1c; color: #000; }
+#emergBanner { display: none; position: fixed; left: 0; right: 0; top: 0; z-index: 200; padding: 14px; text-align: center;
+  font-weight: 900; font-size: 18px; color: #000; background: #ff9f1c; cursor: pointer; animation: emergPulse 1s infinite alternate; }
+@keyframes emergPulse { from { background: #ff9f1c; } to { background: #ffd166; } }
+body.emergency #emergBanner { display: block; }
+
+/* ---------------- executors ---------------- */
+.expages { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.exgrid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; }
+.ex { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 6px; display: flex;
+  flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; }
+.ex.run { border-color: var(--on); box-shadow: 0 0 0 1px var(--on) inset; }
+.ex .exn { font-size: 12px; font-weight: 700; text-align: center; min-height: 32px; background: none; border: 1px dashed transparent;
+  color: var(--text); border-radius: 8px; cursor: pointer; padding: 2px; overflow: hidden; word-break: break-word; }
+.ex .exn.empty { color: var(--dim); border-color: var(--line); }
+.ex .exn small { display: block; font-weight: 500; color: var(--dim); font-size: 10px; }
+.ex .exv { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+#exGrid .vfader, #cvExGrid .vfader { height: 170px !important; }
+.vfader { writing-mode: vertical-lr; direction: rtl; -webkit-appearance: slider-vertical; appearance: slider-vertical;
+  width: 100%; height: 170px; margin: 0 auto; accent-color: var(--accent); }
+.ex .btn { padding: 10px 0; min-width: 0; font-size: 13px; }
+.ex .go { background: #0f3a24; border-color: var(--on); }
+.sheet { position: fixed; inset: 0; z-index: 120; background: #000a; display: none; align-items: flex-end; justify-content: center; }
+.sheet.open { display: flex; }
+.sheet .in { background: var(--panel); border: 1px solid var(--line); border-radius: 18px 18px 0 0; width: min(720px, 100%);
+  max-height: 80vh; overflow-y: auto; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); }
+.sheet .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.sheet .opts .btn { min-width: 0; text-align: left; padding: 10px; font-size: 14px; }
+.sheet .opts .btn small { display: block; color: var(--dim); font-size: 11px; }
+
+/* ---------------- cave mode ---------------- */
+#cave { display: none; position: fixed; inset: 0; z-index: 150; background: #000; color: #fff; overflow-y: auto;
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
+#cave.open { display: block; }
+.cv-top { display: grid; grid-template-columns: 1.3fr 1fr 0.7fr; gap: 10px; }
+.cv-top .btn { min-height: 74px; font-size: 22px; font-weight: 900; min-width: 0; }
+.cv-gm { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.cv-gm input { flex: 1; height: 64px; }
+.cv-gm .pct { font-size: 34px; font-weight: 900; min-width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+.cv-cue { display: grid; grid-template-columns: 1fr 2.2fr; gap: 10px; }
+.cv-cue .btn { min-height: 120px; font-size: 32px; font-weight: 900; min-width: 0; }
+.cv-cue .go { background: #0d4a2a; border-color: var(--on); color: #fff; }
+.cv-info { margin: 8px 2px; font-size: 18px; color: #c9d7e6; min-height: 24px; }
+.cv-info b { color: #fff; }
+.cv-info .nx { color: var(--warn); }
+.cv-fx { display: grid; grid-template-columns: 1fr 1fr 0.8fr; gap: 10px; margin-top: 10px; }
+.cv-fx .btn { min-height: 90px; font-size: 22px; font-weight: 900; min-width: 0; }
+.cv-h { font-size: 13px; letter-spacing: .08em; color: #8a96a8; margin: 16px 2px 6px; font-weight: 700; }
+.cv-mems { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.cv-mems .btn { min-height: 70px; font-size: 18px; min-width: 0; }
+#cave .exgrid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#cave .vfader { height: 130px; }
+.cv-exit { position: relative; overflow: hidden; }
+.cv-exit .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #ffffff30; transition: width 0s; }
+.cv-exit.holding .fill { width: 100%; transition: width 1s linear; }
+
 /* ---------------- tablets ---------------- */
 @media (max-width: 1000px) {
   .lt-panel { width: 300px; flex-basis: 300px; }
@@ -254,6 +312,19 @@ details.help li { margin: 4px 0; }
   .lt-panel .swatches { grid-template-columns: repeat(4, 1fr); }
   .fadechips { flex-wrap: wrap; width: 100%; }
   .hide-phone { display: none !important; }
+  .exgrid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .vfader { height: 140px; }
+  .ex .exn { font-size: 11px; }
+  .cv-top .btn { min-height: 64px; font-size: 18px; }
+  .cv-cue .btn { min-height: 110px; font-size: 28px; }
+  .cv-fx .btn { min-height: 80px; font-size: 18px; }
+  html, body { overflow-x: clip; }
+  #masterBar { flex-wrap: wrap; row-gap: 6px; }
+  #masterBar .lbl { display: none; }
+  #masterBar input[type=range] { flex: 1 1 calc(100% - 64px); min-width: 0; }
+  #masterBar .btn { flex: 1 1 28%; padding: 9px 6px; font-size: 14px; }
+  #exGrid .vfader { height: 150px !important; }
+  #cvExGrid .vfader { height: 130px !important; }
   .keypad { grid-template-columns: repeat(4, 1fr); }
   .cmdbox input { font-size: 18px; }
   .row > .btn.big { flex: 1 1 calc(50% - 8px); }
@@ -277,6 +348,7 @@ details.help li { margin: 4px 0; }
   <nav class="tabs">
     <button class="tab active" data-tab="lights"><span class="ic">💡</span><span>Luzes</span></button>
     <button class="tab" data-tab="cmd"><span class="ic">⌨️</span><span>Comandos</span></button>
+    <button class="tab" data-tab="exec"><span class="ic">🎚️</span><span>Executores</span></button>
     <button class="tab" data-tab="dj"><span class="ic">🎧</span><span>DJ</span></button>
     <button class="tab" data-tab="theatre"><span class="ic">🎭</span><span>Teatro</span></button>
     <button class="tab" data-tab="stage"><span class="ic">🗺️</span><span>Palco</span></button>
@@ -292,7 +364,10 @@ details.help li { margin: 4px 0; }
   <input type="range" id="masterGm" min="0" max="255" value="255" aria-label="Dimmer geral">
   <div class="pct" id="masterGmVal">100%</div>
   <button class="btn red" id="hdrBlackout">BLACKOUT</button>
+  <button class="btn emerg" id="emergBtn" title="Luz de sala: todas as luzes a branco 100%">🚨 SALA</button>
+  <button class="btn" id="caveBtn" title="Modo Caverna: ecrã cheio para o espetáculo">🦇 CAVERNA</button>
 </div>
+<div id="emergBanner">🚨 LUZ DE SALA LIGADA: todas as luzes a 100% · toca aqui para desligar</div>
 
 <main>
 <!-- ============================= LIGHTS ============================ -->
@@ -396,6 +471,23 @@ details.help li { margin: 4px 0; }
       </div>
       <div class="cmdlog" id="cmdLog"><div class="hint" style="padding:8px">Os comandos que correres aparecem aqui. Toca num para o repetir.</div></div>
     </div>
+  </div>
+</section>
+
+<!-- ============================ EXECUTORS ========================== -->
+<section id="tab-exec">
+  <details class="help">
+    <summary>Como usar os executores</summary>
+    <ul>
+      <li>Cada coluna é um <b>executor</b>: toca no nome para lhe dar uma cena, chaser, memória ou peça de teatro.</li>
+      <li>O <b>fader</b> controla a intensidade. <b>GO</b> liga/desliga (numa peça, passa à cue seguinte). <b>FLASH</b> dá 100% enquanto seguras.</li>
+      <li>Usa as <b>páginas</b> para teres mais executores. Fica tudo gravado no projeto.</li>
+    </ul>
+  </details>
+  <div class="expages" id="exPages"></div>
+  <div class="exgrid" id="exGrid"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="btn" id="exRelease">LARGAR EXECUTORES</button>
   </div>
 </section>
 
@@ -738,6 +830,42 @@ details.help li { margin: 4px 0; }
 </section>
 </main>
 
+<div class="sheet" id="exSheet">
+  <div class="in">
+    <div class="row" style="margin:0 0 10px;align-items:center">
+      <h2 style="margin:0;flex:1" id="exSheetTitle">Atribuir executor</h2>
+      <button class="btn" id="exSheetClose" style="padding:6px 12px">✕</button>
+    </div>
+    <div id="exSheetBody"></div>
+  </div>
+</div>
+
+<div id="cave">
+  <div class="cv-top">
+    <button class="btn red" id="cvBlackout">BLACKOUT</button>
+    <button class="btn emerg" id="cvEmerg">🚨 SALA</button>
+    <button class="btn cv-exit" id="cvExit"><span class="fill"></span>SAIR<br><small style="font-size:11px;font-weight:500">segura 1 s</small></button>
+  </div>
+  <div class="cv-gm">
+    <span style="font-weight:800">DIMMER</span>
+    <input type="range" id="cvGm" min="0" max="255" value="255" aria-label="Dimmer geral">
+    <span class="pct" id="cvGmVal">100%</span>
+  </div>
+  <div class="cv-cue">
+    <button class="btn" id="cvBack">BACK</button>
+    <button class="btn go" id="cvGo">GO</button>
+  </div>
+  <div class="cv-info" id="cvInfo">Escolhe uma peça no separador Teatro para usar o GO.</div>
+  <div class="cv-fx">
+    <button class="btn" id="cvStrobe">⚡ STROBE</button>
+    <button class="btn" id="cvBlinder">💡 BLINDER</button>
+    <button class="btn" id="cvRelease">LARGAR</button>
+  </div>
+  <div class="cv-h">MEMÓRIAS</div>
+  <div class="cv-mems" id="cvMems"></div>
+  <div class="cv-h">EXECUTORES</div>
+  <div class="exgrid" id="cvExGrid"></div>
+</div>
 <script>
 "use strict";
 (function () {
@@ -775,7 +903,7 @@ details.help li { margin: 4px 0; }
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
-      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks"); live("memget");
+      live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks"); live("memget"); live("execget"); live("exstate");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -792,6 +920,7 @@ details.help li { margin: 4px 0; }
         state.blackout = +p[2]; state.gm = +p[3]; state.bpm = +p[4];
         state.strobe = +p[5]; state.speed = +p[6]; state.blinder = +p[7]; state.color = p[8] || "off";
         state.pos = p[9] || "off"; state.move = p[10] || "none"; state.dimfx = p[11] || "none";
+        state.emergency = +(p[13] || 0);
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -859,6 +988,13 @@ details.help li { margin: 4px 0; }
         renderSuggestions(p.slice(2));
       } else if (p[1] === "cmdhelp") {
         cmdLogAdd("Help", p.slice(2).join("\n"), true);
+      } else if (p[1] === "exec") {
+        try { const o = JSON.parse(p.slice(2).join("|")); if (o && Array.isArray(o.pages) && o.pages.length) execLayout = o; } catch (e) {}
+        normalizeExec(); renderExecutors();
+      } else if (p[1] === "exstate") {
+        exState = {};
+        for (let i = 2; i + 3 < p.length; i += 4) exState[p[i]] = { level: +p[i + 1], flash: p[i + 2] === "1", running: p[i + 3] === "1" };
+        renderExecutorState();
       } else if (p[1] === "mem" || p[1] === "memload") {
         try { const o = JSON.parse(p.slice(2).join("|")); memories = Array.isArray(o.list) ? o.list : []; } catch (e) { memories = []; }
         renderMemories();
@@ -880,6 +1016,12 @@ details.help li { margin: 4px 0; }
     if (!dragging.gm) { $("gm").value = state.gm; }
     $("gmVal").textContent = Math.round(state.gm / 2.55) + "%";
     if (!dragging.masterGm) { $("masterGm").value = state.gm; }
+    if (!dragging.cvGm) { $("cvGm").value = state.gm; }
+    $("cvGmVal").textContent = Math.round(state.gm / 2.55) + "%";
+    $("cvBlackout").classList.toggle("on", !!state.blackout);
+    for (const id of ["emergBtn", "cvEmerg"]) $(id).classList.toggle("on", !!state.emergency);
+    document.body.classList.toggle("emergency", !!state.emergency);
+    $("cvBlinder").classList.toggle("on", !!state.blinder);
     $("masterGmVal").textContent = Math.round(state.gm / 2.55) + "%";
     $("masterBar").style.background = state.blackout ? "#3a1418" : "";
     if (!dragging.speed) { $("speed").value = state.speed; }
@@ -939,13 +1081,14 @@ details.help li { margin: 4px 0; }
     if (name === "tools") live("diag");
     if (name === "lights") live("looks");
     if (name === "cmd") setTimeout(() => $("cmdInput").focus(), 50);
+    if (name === "exec") { live("functions"); live("exstate"); }
     try { localStorage.setItem("live.tab", name); } catch (e) {}
     window.scrollTo(0, 0);
   }
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 
   /* ------------------------------ DJ ------------------------------ */
-  const dragging = { gm: false, speed: false, masterGm: false };
+  const dragging = { gm: false, speed: false, masterGm: false, cvGm: false };
   function bindFader(id, onInput) {
     const el = $(id);
     el.addEventListener("pointerdown", () => dragging[id] = true);
@@ -1468,6 +1611,7 @@ details.help li { margin: 4px 0; }
   let memories = [];   // {name, fx: {id: [hex|"-", level, effect, speed]}}
   const saveMemories = () => live("memset", JSON.stringify({ list: memories }).replace(/\|/g, "/"));
   function renderMemories() {
+    renderCaveMemories();
     const box = $("memList"); box.innerHTML = "";
     if (!memories.length) {
       box.innerHTML = '<span class="hint" style="margin:0">Monta um look nas luzes e carrega em + GUARDAR LOOK. Depois é só tocar para o chamar.</span>';
@@ -1638,6 +1782,174 @@ details.help li { margin: 4px 0; }
   renderKeypad();
   phoneQuery.addEventListener("change", renderKeypad);
   onCmdInput();
+
+  /* ----------------------------- Emergency ----------------------------- */
+  const toggleEmergency = () => {
+    if (!state.emergency || window.confirm("Desligar a luz de sala e voltar ao show?")) live("emergency", state.emergency ? 0 : 1);
+  };
+  $("emergBtn").addEventListener("click", () => { if (!state.emergency) live("emergency", 1); else toggleEmergency(); });
+  $("emergBanner").addEventListener("click", toggleEmergency);
+
+  /* ----------------------------- Executors ----------------------------- */
+  const EX_SLOTS = 10;
+  let execLayout = { pages: [{ name: "Página 1", slots: [] }] };
+  let execPage = 0, exState = {};
+  try { execPage = +(localStorage.getItem("live.expage") || 0); } catch (e) {}
+  function normalizeExec() {
+    for (const pg of execLayout.pages) { pg.slots = pg.slots || []; while (pg.slots.length < EX_SLOTS) pg.slots.push(null); }
+    if (execPage >= execLayout.pages.length) execPage = 0;
+  }
+  normalizeExec();
+  const saveExec = () => live("execset", JSON.stringify(execLayout).replace(/\|/g, "/"));
+  const exKey = (s) => execPage + ":" + s;
+  const EX_TYPES = { function: "Função", memory: "Memória", cuelist: "Peça" };
+  function exName(slot) {
+    if (!slot) return null;
+    if (slot.type === "memory") { const m = memories[slot.ref]; return m ? m.name : slot.name; }
+    const f = functions.find((x) => x.id === String(slot.ref)); return f ? f.name : slot.name;
+  }
+  const exTimers = {};
+  function sendFader(slotIdx, slot, v) {
+    const key = exKey(slotIdx);
+    exState[key] = Object.assign(exState[key] || {}, { level: v });
+    clearTimeout(exTimers[key]);
+    exTimers[key] = setTimeout(() => live("exfader", key, slot.type, slot.ref, v), 30);
+  }
+  function buildExecutor(slotIdx, compact) {
+    const slot = execLayout.pages[execPage].slots[slotIdx];
+    const key = exKey(slotIdx);
+    const st = exState[key] || { level: 0, running: false };
+    const box = document.createElement("div"); box.className = "ex" + (st.running ? " run" : ""); box.dataset.key = key;
+    const nm = document.createElement("button"); nm.className = "exn" + (slot ? "" : " empty");
+    nm.textContent = slot ? exName(slot) : "+ " + (slotIdx + 1);
+    if (slot) { const sm = document.createElement("small"); sm.textContent = (slotIdx + 1) + " · " + EX_TYPES[slot.type]; nm.appendChild(sm); }
+    nm.onclick = () => openAssign(slotIdx);
+    const val = document.createElement("div"); val.className = "exv"; val.textContent = Math.round(st.level / 2.55) + "%";
+    const f = document.createElement("input"); f.type = "range"; f.className = "vfader"; f.min = 0; f.max = 255; f.value = st.level;
+    f.setAttribute("aria-label", "Executor " + (slotIdx + 1));
+    f.disabled = !slot || slot.type === "cuelist";
+    f.addEventListener("input", () => { val.textContent = Math.round(f.value / 2.55) + "%"; sendFader(slotIdx, slot, +f.value); });
+    const go = document.createElement("button"); go.className = "btn go"; go.textContent = "GO"; go.disabled = !slot;
+    go.onclick = () => live("exgo", key, slot.type, slot.ref);
+    const fl = document.createElement("button"); fl.className = "btn"; fl.textContent = "FLASH";
+    fl.disabled = !slot || slot.type === "cuelist";
+    if (slot && slot.type !== "cuelist") hold(fl, () => live("exflash", key, slot.type, slot.ref, 1), () => live("exflash", key, slot.type, slot.ref, 0));
+    box.append(nm, val, f, go, fl);
+    if (compact) nm.onclick = null;
+    return box;
+  }
+  function renderExecutors() {
+    const pages = $("exPages"); pages.innerHTML = "";
+    execLayout.pages.forEach((pg, i) => pages.appendChild(chip(pg.name, i === execPage, () => {
+      execPage = i; try { localStorage.setItem("live.expage", i); } catch (e) {} renderExecutors(); })));
+    const add = document.createElement("button"); add.className = "chip"; add.textContent = "+ página";
+    add.onclick = () => { execLayout.pages.push({ name: "Página " + (execLayout.pages.length + 1), slots: [] }); normalizeExec();
+                          execPage = execLayout.pages.length - 1; saveExec(); renderExecutors(); };
+    pages.appendChild(add);
+    if (execLayout.pages.length > 1) {
+      const del = document.createElement("button"); del.className = "chip"; del.textContent = "apagar página";
+      del.onclick = () => { if (!window.confirm("Apagar a " + execLayout.pages[execPage].name + "?")) return;
+                            execLayout.pages.splice(execPage, 1); execPage = 0; saveExec(); renderExecutors(); };
+      pages.appendChild(del);
+    }
+    for (const gridId of ["exGrid", "cvExGrid"]) {
+      const g = $(gridId); g.innerHTML = "";
+      for (let i = 0; i < EX_SLOTS; i++) g.appendChild(buildExecutor(i, gridId === "cvExGrid"));
+    }
+  }
+  function renderExecutorState() {
+    document.querySelectorAll(".ex").forEach((box) => {
+      const st = exState[box.dataset.key]; if (!st) { box.classList.remove("run"); return; }
+      box.classList.toggle("run", st.running);
+      const f = box.querySelector(".vfader");
+      if (f && document.activeElement !== f && !f.matches(":active")) { f.value = st.level; box.querySelector(".exv").textContent = Math.round(st.level / 2.55) + "%"; }
+    });
+  }
+  function openAssign(slotIdx) {
+    const body = $("exSheetBody"); body.innerHTML = "";
+    $("exSheetTitle").textContent = "Executor " + (slotIdx + 1);
+    const section = (title, items) => {
+      if (!items.length) return;
+      const h = document.createElement("h2"); h.textContent = title; h.style.marginTop = "10px"; body.appendChild(h);
+      const box = document.createElement("div"); box.className = "opts";
+      for (const [label, sub, slot] of items) {
+        const b = document.createElement("button"); b.className = "btn"; b.textContent = label;
+        const sm = document.createElement("small"); sm.textContent = sub; b.appendChild(sm);
+        b.onclick = () => {
+          const old = execLayout.pages[execPage].slots[slotIdx];
+          if (old && old.type !== "cuelist") live("exfader", exKey(slotIdx), old.type, old.ref, 0);
+          execLayout.pages[execPage].slots[slotIdx] = slot; saveExec(); renderExecutors(); $("exSheet").classList.remove("open");
+        };
+        box.appendChild(b);
+      }
+      body.appendChild(box);
+    };
+    const isList = (f) => f.type === "Chaser" || f.type === "Sequence";
+    section("Cenas e efeitos", functions.filter((f) => !isList(f)).map((f) => [f.name, f.type, { type: "function", ref: +f.id, name: f.name }]));
+    section("Chasers e peças de teatro", functions.filter(isList).flatMap((f) => [
+      [f.name, "Chaser (fader + GO)", { type: "function", ref: +f.id, name: f.name }],
+      [f.name, "Peça: GO = cue seguinte", { type: "cuelist", ref: +f.id, name: f.name }]]));
+    section("Memórias", memories.map((m, i) => [m.name, "Memória " + (i + 1), { type: "memory", ref: i, name: m.name }]));
+    section("", [["Esvaziar", "tira o que está neste executor", null]]);
+    if (!functions.length && !memories.length) body.insertAdjacentHTML("afterbegin", '<div class="hint">Ainda não há cenas nem memórias. Cria cenas no QLC+ ou memórias na aba Luzes.</div>');
+    $("exSheet").classList.add("open");
+  }
+  $("exSheetClose").addEventListener("click", () => $("exSheet").classList.remove("open"));
+  $("exSheet").addEventListener("click", (e) => { if (e.target === $("exSheet")) $("exSheet").classList.remove("open"); });
+  $("exRelease").addEventListener("click", () => live("exrelease"));
+  renderExecutors();
+
+  /* ----------------------------- Cave mode ----------------------------- */
+  let wakeLock = null;
+  async function openCave() {
+    $("cave").classList.add("open"); renderExecutors(); renderCaveMemories(); renderCaveCue();
+    try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen(); } catch (e) {}
+    try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+    try { localStorage.setItem("live.cave", "1"); } catch (e) {}
+  }
+  function closeCave() {
+    $("cave").classList.remove("open");
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    try { if (wakeLock) wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+    try { localStorage.removeItem("live.cave"); } catch (e) {}
+  }
+  $("caveBtn").addEventListener("click", openCave);
+  // leaving needs a 1 s hold: no accidental exit in the middle of a show
+  let exitTimer = null;
+  $("cvExit").addEventListener("pointerdown", () => { $("cvExit").classList.add("holding"); exitTimer = setTimeout(closeCave, 1000); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"])
+    $("cvExit").addEventListener(ev, () => { $("cvExit").classList.remove("holding"); clearTimeout(exitTimer); });
+  $("cvBlackout").addEventListener("click", () => live("blackout", state.blackout ? 0 : 1));
+  $("cvEmerg").addEventListener("click", () => { if (!state.emergency) live("emergency", 1); else toggleEmergency(); });
+  bindFader("cvGm", (v) => { state.gm = v; $("cvGmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
+  $("cvGo").addEventListener("click", () => { if (cueList()) live("cuego", cueList()); });
+  $("cvBack").addEventListener("click", () => { if (cueList()) live("cueback", cueList()); });
+  hold($("cvStrobe"), () => live("strobe", 1, $("speed").value), () => live("strobe", state.strobe ? 1 : 0, $("speed").value));
+  hold($("cvBlinder"), () => live("blinder", 1), () => live("blinder", 0));
+  $("cvRelease").addEventListener("click", () => live("release"));
+  function renderCaveMemories() {
+    const box = $("cvMems"); if (!box) return; box.innerHTML = "";
+    if (!memories.length) { box.innerHTML = '<div class="hint">Sem memórias: guarda looks na aba Luzes.</div>'; return; }
+    memories.forEach((m) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = m.name;
+      b.onclick = () => recallMemory(m); box.appendChild(b); });
+  }
+  function renderCaveCue() {
+    const info = $("cvInfo"); if (!info) return;
+    if (!cueList()) { info.textContent = "Escolhe uma peça no separador Teatro para usar o GO."; return; }
+    const playing = cueState.list === cueList() ? cueState.index : -1;
+    const cur = playing >= 0 ? cues[playing] : null, next = cues[playing + 1];
+    info.innerHTML = "";
+    const b = document.createElement("b"); b.textContent = cur ? "Cue " + cur.number + " " + (cur.label || "") : "Antes da 1.ª cue";
+    const n = document.createElement("span"); n.className = "nx"; n.textContent = next ? "   ▶ a seguir: " + next.number + " " + (next.label || "") : "   ▶ fim";
+    info.append(b, n);
+  }
+  setInterval(() => { if ($("cave").classList.contains("open")) renderCaveCue(); }, 500);
+  document.addEventListener("keydown", (e) => {
+    if (!$("cave").classList.contains("open") || e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); $("cvGo").click(); }
+  });
+  try { if (localStorage.getItem("live.cave") === "1") setTimeout(openCave, 300); } catch (e) {}
 
   /* help boxes: remember the ones closed */
   document.querySelectorAll("details.help").forEach((d, i) => {

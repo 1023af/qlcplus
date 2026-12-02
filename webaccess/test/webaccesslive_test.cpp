@@ -1228,4 +1228,97 @@ void WebAccessLive_Test::commandLineErrorsAndSuggestions()
     QVERIFY(live.handleCommand(QStringList() << "cmdhelp").startsWith("LIVE|cmdhelp|Fixture"));
 }
 
+void WebAccessLive_Test::emergencyLight()
+{
+    Fixture *led = buildLed(0);
+    Fixture *par = buildPar(10);
+    WebAccessLive live(m_doc);
+    InputOutputMap *io = m_doc->inputOutputMap();
+
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "color" << "ff0000");
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "effect" << "1" << "128");
+    live.handleCommand(QStringList() << "strobe" << "1" << "200");
+    io->setBlackout(true);
+    io->setGrandMasterValue(40);
+
+    QString reply = live.handleCommand(QStringList() << "emergency" << "1");
+    QVERIFY(reply.startsWith("LIVE|state|"));
+    QVERIFY(reply.endsWith("|1"));
+    QVERIFY(!io->blackout());
+    QCOMPARE(int(io->grandMasterValue()), 255);
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(255));   // dimmer
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));   // white: R G B
+    QCOMPARE(v.value(Key(led->id(), 2)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(255));
+    QCOMPARE(v.value(Key(par->id(), 0)), uchar(255));
+
+    // off: previous grand master and blackout come back, the show too
+    reply = live.handleCommand(QStringList() << "emergency" << "0");
+    QVERIFY(reply.endsWith("|0"));
+    QCOMPARE(int(io->grandMasterValue()), 40);
+    QVERIFY(io->blackout());
+    QCOMPARE(live.computeValues().value(Key(led->id(), 1)), uchar(255));
+    QCOMPARE(live.computeValues().value(Key(led->id(), 3)), uchar(0));   // red again
+    io->setBlackout(false);
+    io->setGrandMasterValue(255);
+
+    // and from the command line
+    QCOMPARE(cmdReply(live, "Sala").at(2), QString("ok"));
+    QCOMPARE(live.computeValues().value(Key(par->id(), 0)), uchar(255));
+    QCOMPARE(cmdReply(live, "Emergency Off").at(2), QString("ok"));
+}
+
+void WebAccessLive_Test::executors()
+{
+    Fixture *led = buildLed(0);
+    WebAccessLive live(m_doc);
+
+    // a memory executor: colour from the memory, level from the fader
+    live.handleCommand(QStringList() << "memset"
+                       << QString("{\"list\":[{\"name\":\"Azul\",\"fx\":{\"%1\":[\"0000ff\",255,0,128]}}]}").arg(led->id()));
+    QString reply = live.handleCommand(QStringList() << "exfader" << "0:0" << "memory" << "0" << "128");
+    QVERIFY(reply.startsWith("LIVE|exstate|0:0|128|0|1"));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(128));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(255));
+
+    // flash: full while held
+    live.handleCommand(QStringList() << "exflash" << "0:0" << "memory" << "0" << "1");
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(255));
+    live.handleCommand(QStringList() << "exflash" << "0:0" << "memory" << "0" << "0");
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(128));
+
+    // the Live programmer wins over an executor
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "level" << "10");
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(10));
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "release");
+
+    // GO toggles full / off
+    live.handleCommand(QStringList() << "exgo" << "0:0" << "memory" << "0");
+    QVERIFY(live.computeValues().isEmpty());
+    live.handleCommand(QStringList() << "exgo" << "0:0" << "memory" << "0");
+    QCOMPARE(live.computeValues().value(Key(led->id(), 0)), uchar(255));
+
+    // a function executor starts the function with its intensity
+    Scene *scene = new Scene(m_doc);
+    scene->setValue(led->id(), 1, 255);
+    m_doc->addFunction(scene);
+    reply = live.handleCommand(QStringList() << "exfader" << "0:1" << "function" << QString::number(scene->id()) << "128");
+    QVERIFY(reply.contains("|0:1|128|0|"));
+    QVERIFY(!scene->stopped());
+    live.handleCommand(QStringList() << "exfader" << "0:1" << "function" << QString::number(scene->id()) << "0");
+    QVERIFY(scene->stopped());
+
+    // release everything
+    reply = live.handleCommand(QStringList() << "exrelease");
+    QCOMPARE(reply, QString("LIVE|exstate"));
+    QVERIFY(live.computeValues().isEmpty());
+
+    // pages are project data, shared by every tablet
+    reply = live.handleCommand(QStringList() << "execset" << "{\"pages\":[{\"name\":\"Show\",\"slots\":[]}]}");
+    QVERIFY(reply.startsWith("LIVE|exec|"));
+    QVERIFY(live.handleCommand(QStringList() << "execget").contains("Show"));
+}
+
 QTEST_MAIN(WebAccessLive_Test)

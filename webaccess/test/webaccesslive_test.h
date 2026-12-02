@@ -64,6 +64,8 @@ private slots:
     void commandLineColorEffectPark();
     void commandLineCuesMacrosVariables();
     void commandLineErrorsAndSuggestions();
+    void emergencyLight();
+    void executors();
 
 private:
     Fixture *buildLed(quint32 address);

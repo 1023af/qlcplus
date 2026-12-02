@@ -72,6 +72,7 @@ const QList<QPair<QString, QStringList>> &keywordTable()
         { "ON",        { "on", "ligar" } },
         { "DELETE",    { "delete", "apagar", "del" } },
         { "HELP",      { "help", "ajuda", "?" } },
+        { "EMERGENCY", { "emergency", "emergencia", "sala", "houselight" } },
         { "PLUS",      { "+" } },
         { "MINUS",     { "-" } },
         { "EQUALS",    { "=" } },
@@ -164,6 +165,7 @@ QStringList LiveCommandLine::help()
         "Clear  — limpa a seleção  ·  ClearAll — larga tudo",
         "Off  — larga as luzes selecionadas  ·  Release — larga o Live todo",
         "Blackout  ·  Blackout On  ·  Master 80",
+        "Emergency  ·  Emergency Off  — luz de sala: tudo a branco 100%",
         "Go  ·  Go-  ·  Goto Cue 5",
         "Store Cue 5 \"Abertura\"  ·  Store Scene \"Final\"  ·  Store Memory \"Azul\"",
         "Memory 2  ·  Memory \"Azul\"  — chama uma memória",
@@ -695,6 +697,14 @@ LiveCommandLine::Result LiveCommandLine::executeOne(const QList<Token> &t, int d
                                                         : QObject::tr("Blackout desligado");
         return r;
     }
+    if (first == "EMERGENCY")
+    {
+        const bool off = t.count() > 1 && t.at(1).key == "OFF";
+        m_live->handleCommand({ "emergency", off ? "0" : "1" });
+        r.message = off ? QObject::tr("Luz de sala desligada: de volta ao show")
+                        : QObject::tr("LUZ DE SALA: todas as luzes a 100%");
+        return r;
+    }
     if (first == "MASTER")
     {
         i = 1;
@@ -1161,7 +1171,7 @@ QList<QPair<QString, QString>> LiveCommandLine::suggest(const QString &line) con
     if (before.isEmpty() || before == "SEMI")
         words = { "Fixture", "Group", "At", "Color", "Effect", "Clear", "Off", "Release", "Blackout",
                   "Go", "Go-", "Goto", "Store", "Memory", "Macro", "Master", "Fade", "Park", "Unpark",
-                  "Highlight", "Set", "Help" };
+                  "Highlight", "Set", "Emergency", "Help" };
     else
         words = { "Thru", "At", "Color", "Effect", "Position", "Off", "Park", "Unpark", "Highlight" };
     for (const QString &w : words)

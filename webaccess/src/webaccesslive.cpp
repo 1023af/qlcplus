@@ -558,9 +558,114 @@ QString WebAccessLive::looksMessage() const
     return msg;
 }
 
+void WebAccessLive::executorValues(QMap<QPair<quint32, quint32>, uchar> &values) const
+{
+    // memory executors: highest level wins per fixture (HTP), its colour with it
+    QMap<quint32, QPair<int, QColor>> looks;
+    QJsonArray memories;
+    bool parsed = false;
+    for (auto it = m_executors.cbegin(); it != m_executors.cend(); ++it)
+    {
+        const Executor &ex = it.value();
+        const int master = ex.flash ? 255 : ex.level;
+        if (ex.type != "memory" || master <= 0)
+            continue;
+        if (!parsed)
+        {
+            memories = QJsonDocument::fromJson(m_doc->extraData("live.mem").toUtf8()).object().value("list").toArray();
+            parsed = true;
+        }
+        if (int(ex.ref) >= memories.count())
+            continue;
+        const QJsonObject fx = memories.at(int(ex.ref)).toObject().value("fx").toObject();
+        for (auto f = fx.begin(); f != fx.end(); ++f)
+        {
+            const QJsonArray v = f.value().toArray();
+            const quint32 id = f.key().toUInt();
+            const int memLevel = v.at(1).toInt(-1) < 0 ? 255 : v.at(1).toInt();
+            const int level = memLevel * master / 255;
+            const QColor color(v.at(0).toString() == "-" ? QString() : "#" + v.at(0).toString());
+            if (!looks.contains(id) || level > looks.value(id).first)
+                looks[id] = qMakePair(level, color);
+        }
+    }
+    for (auto it = looks.cbegin(); it != looks.cend(); ++it)
+    {
+        const Fixture *fxi = m_doc->fixture(it.key());
+        if (fxi != nullptr)
+            applyLook(fxi, it.value().second, it.value().second.isValid(), it.value().first, values);
+    }
+}
+
+void WebAccessLive::setExecutorLevel(const QString &key, Executor &ex, int level)
+{
+    Q_UNUSED(key)
+    level = qBound(0, level, 255);
+    ex.level = level;
+    if (ex.type != "function")
+        return;
+    Function *f = m_doc->function(ex.ref);
+    if (f == nullptr)
+        return;
+    // start() is queued to the MasterTimer: stopped() tells what was asked,
+    // isRunning() only what already happened
+    if (level > 0)
+    {
+        if (f->stopped() || ex.overrideId < 0)
+        {
+            if (f->stopped())
+                f->start(m_doc->masterTimer(), FunctionParent::master());
+            ex.overrideId = f->requestAttributeOverride(Function::Intensity, level / 255.0);
+        }
+        else
+            f->adjustAttribute(level / 255.0, ex.overrideId);
+    }
+    else
+    {
+        if (ex.overrideId >= 0)
+            f->releaseAttributeOverride(ex.overrideId);
+        ex.overrideId = -1;
+        if (!f->stopped() && !ex.flash)
+            f->stop(FunctionParent::master());
+    }
+}
+
+QString WebAccessLive::executorStateMessage() const
+{
+    // LIVE|exstate|key|level|flash|running ...
+    QString msg = "LIVE|exstate";
+    for (auto it = m_executors.cbegin(); it != m_executors.cend(); ++it)
+    {
+        const Executor &ex = it.value();
+        bool running = ex.level > 0 || ex.flash;
+        if (ex.type == "function")
+        {
+            const Function *f = m_doc->function(ex.ref);
+            running = f != nullptr && (f->isRunning() || !f->stopped());
+        }
+        else if (ex.type == "cuelist")
+            running = m_cueChaser == ex.ref && m_cueEngine.currentIndex() >= 0;
+        msg += QString("|%1|%2|%3|%4").arg(it.key()).arg(ex.level).arg(ex.flash ? 1 : 0).arg(running ? 1 : 0);
+    }
+    return msg;
+}
+
 QMap<QPair<quint32, quint32>, uchar> WebAccessLive::computeValues() const
 {
-    QMap<QPair<quint32, quint32>, uchar> values = m_testChannels;
+    QMap<QPair<quint32, quint32>, uchar> values;
+
+    // emergency: house light, nothing else counts
+    if (m_emergency)
+    {
+        for (const Fixture *fxi : m_doc->fixtures())
+            applyLook(fxi, QColor(Qt::white), true, 255, values);
+        return values;
+    }
+
+    // executors first: the Live programmer and the tests take over from them
+    executorValues(values);
+    for (auto it = m_testChannels.cbegin(); it != m_testChannels.cend(); ++it)
+        values[it.key()] = it.value();
 
     // static position (a running movement writes pan/tilt by itself)
     if (!m_position.isEmpty() && m_moveMode == MoveNone)
@@ -860,6 +965,8 @@ void WebAccessLive::rebuild()
 {
     QMap<QPair<quint32, quint32>, uchar> values = computeValues();
     QList<QPair<quint32, quint32> > softKeys = computeSoftStrobeKeys();
+    if (m_emergency)
+        softKeys.clear();
 
     DynParams dyn;
     dyn.move = m_moveMode;
@@ -916,7 +1023,7 @@ void WebAccessLive::rebuild()
     for (auto it = dyn.looks.begin(); it != dyn.looks.end(); ++it)
         it.value().count = qMax(1, perEffect.value(it.value().effect));
 
-    bool dynamic = dynamicActive();
+    bool dynamic = dynamicActive() && !m_emergency;
 
     QMutexLocker locker(&m_mutex);
     m_values = values;
@@ -1149,7 +1256,7 @@ QString WebAccessLive::stateMessage() const
     for (quint32 id : m_selection)
         sel << QString::number(id);
     std::sort(sel.begin(), sel.end());
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
@@ -1160,7 +1267,8 @@ QString WebAccessLive::stateMessage() const
             .arg(m_position.isEmpty() ? QString("off") : m_position)
             .arg(QString(moves[m_moveMode]))
             .arg(QString(dimfx[m_dimFxMode]))
-            .arg(sel.isEmpty() ? QString("all") : sel.join(','));
+            .arg(sel.isEmpty() ? QString("all") : sel.join(','))
+            .arg(m_emergency ? 1 : 0);
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -1395,16 +1503,16 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setColor(arg(1));
     else if (cmd.startsWith("cue"))
         return cueCommand(cmd, args);
-    else if (cmd == "stageget" || cmd == "scriptget" || cmd == "memget")
+    else if (cmd == "stageget" || cmd == "scriptget" || cmd == "memget" || cmd == "execget")
     {
-        // stage plot / script notes / memories, stored in the project as JSON
-        const QString key = cmd == "stageget" ? "stage" : (cmd == "scriptget" ? "script" : "mem");
+        // stage plot / script notes / memories / executor pages, stored in the project as JSON
+        const QString key = cmd == "stageget" ? "stage" : (cmd == "scriptget" ? "script" : (cmd == "memget" ? "mem" : "exec"));
         QString json = m_doc->extraData(QString("live.") + key);
         return QString("LIVE|%1load|%2").arg(key, json.isEmpty() ? QString("{}") : json);
     }
-    else if (cmd == "stageset" || cmd == "scriptset" || cmd == "memset")
+    else if (cmd == "stageset" || cmd == "scriptset" || cmd == "memset" || cmd == "execset")
     {
-        const QString key = cmd == "stageset" ? "stage" : (cmd == "scriptset" ? "script" : "mem");
+        const QString key = cmd == "stageset" ? "stage" : (cmd == "scriptset" ? "script" : (cmd == "memset" ? "mem" : "exec"));
         // the JSON may contain '|': it arrives split, put it back together
         const QString json = args.mid(1).join('|');
         const int maxSize = key != "script" ? 512 * 1024 : 4 * 1024 * 1024;
@@ -1575,6 +1683,84 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return m_cmdline->suggestMessage(args.mid(1).join('|'));
     else if (cmd == "cmdhelp")
         return QString("LIVE|cmdhelp|") + LiveCommandLine::help().join('|');
+    else if (cmd == "emergency")
+    {
+        // house light: every fixture full white, blackout off, grand master up
+        InputOutputMap *io = m_doc->inputOutputMap();
+        const bool on = arg(1) != "0";
+        if (on && !m_emergency)
+        {
+            m_preEmergencyGm = io->grandMasterValue();
+            m_preEmergencyBlackout = io->blackout();
+            io->setBlackout(false);
+            io->setGrandMasterValue(255);
+        }
+        else if (!on && m_emergency)
+        {
+            io->setGrandMasterValue(m_preEmergencyGm);
+            io->setBlackout(m_preEmergencyBlackout);
+        }
+        m_emergency = on;
+        rebuild();
+        return stateMessage();
+    }
+    else if (cmd == "exfader" || cmd == "exflash" || cmd == "exgo")
+    {
+        // ex...|page:slot|type|ref|value
+        const QString key = arg(1);
+        const QString type = arg(2);
+        if (key.isEmpty() || (type != "function" && type != "memory" && type != "cuelist"))
+            return QString();
+        Executor &ex = m_executors[key];
+        if (ex.type != type || ex.ref != arg(3).toUInt())
+        {
+            // the slot was assigned something else: let the old one go
+            if (ex.type == "function")
+                setExecutorLevel(key, ex, 0);
+            ex = Executor();
+            ex.type = type;
+            ex.ref = arg(3).toUInt();
+        }
+        if (cmd == "exfader")
+            setExecutorLevel(key, ex, arg(4).toInt());
+        else if (cmd == "exflash")
+        {
+            ex.flash = arg(4) != "0";
+            if (type == "function")
+            {
+                Function *f = m_doc->function(ex.ref);
+                if (f != nullptr)
+                {
+                    if (ex.flash)
+                        f->flash(m_doc->masterTimer(), true, false);
+                    else
+                        f->unFlash(m_doc->masterTimer());
+                }
+            }
+        }
+        else // GO
+        {
+            if (type == "cuelist")
+                handleCommand({ "cuego", QString::number(ex.ref) });
+            else
+                setExecutorLevel(key, ex, ex.level > 0 ? 0 : 255);
+        }
+        rebuild();
+        return executorStateMessage();
+    }
+    else if (cmd == "exstate")
+        return executorStateMessage();
+    else if (cmd == "exrelease")
+    {
+        for (auto it = m_executors.begin(); it != m_executors.end(); ++it)
+        {
+            it.value().flash = false;
+            setExecutorLevel(it.key(), it.value(), 0);
+        }
+        m_executors.clear();
+        rebuild();
+        return executorStateMessage();
+    }
     else if (cmd == "fxfade")
     {
         // transition time of the Lights tab, in ms (0 = instant)

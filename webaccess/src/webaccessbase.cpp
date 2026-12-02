@@ -728,7 +728,8 @@ bool WebAccessBase::handleCommonWebSocketCommand(QHttpConnection *conn, const We
 
         QString reply = m_live->handleCommand(cmdList.mid(1));
         if (reply.startsWith("LIVE|state|") || reply.startsWith("LIVE|stage|") ||
-            reply.startsWith("LIVE|script|") || reply.startsWith("LIVE|mem|"))
+            reply.startsWith("LIVE|script|") || reply.startsWith("LIVE|mem|") ||
+            reply.startsWith("LIVE|exec|") || reply.startsWith("LIVE|exstate|"))
             sendWebSocketMessage(reply);   // keep every open tablet in sync
         else if (!reply.isEmpty())
             conn->webSocketWrite(reply);
