@@ -48,6 +48,8 @@ class Doc;
  */
 class LiveCommandLine;
 
+class ScriptDesignJob;
+
 class WebAccessLive final : public DMXSource
 {
     friend class LiveCommandLine;
@@ -237,7 +239,8 @@ private:
     /* "all fixtures" fader: -1 = not used (the show controls the levels) */
     int m_allLevel = -1;
     bool m_fxSync = false;
-    int m_heldCount = 0;    // fixtures the phone holds right now  // per fixture effects follow the BPM (TAP)
+    int m_heldCount = 0;
+    ScriptDesignJob *m_designJob = nullptr;   // "script to lights" with Claude    // fixtures the phone holds right now  // per fixture effects follow the BPM (TAP)
     bool m_emergency = false;
     uchar m_preEmergencyGm = 255;
     bool m_preEmergencyBlackout = false;

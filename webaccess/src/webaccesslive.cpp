@@ -40,6 +40,7 @@
 #include "chaser.h"
 #include "scene.h"
 #include "doc.h"
+#include "scriptlighting.h"
 
 namespace
 {
@@ -124,6 +125,7 @@ WebAccessLive::WebAccessLive(Doc *doc)
 
 WebAccessLive::~WebAccessLive()
 {
+    delete m_designJob;
     m_doc->masterTimer()->unregisterDMXSource(this);
 
     QList<Universe*> universes = m_doc->inputOutputMap()->claimUniverses();
@@ -1767,6 +1769,35 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setTestChannel(arg(1).toUInt(), arg(2).toUInt(), arg(3).toInt());
     else if (cmd == "release")
         releaseAll();
+    else if (cmd == "scriptdesign")
+    {
+        // scriptdesign|local/ai|text: a look per scene of the script (or of a
+        // short prompt). No text = the script of the Guião tab
+        QString text = args.mid(2).join('/');
+        if (text.trimmed().isEmpty())
+            text = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8())
+                       .object().value("text").toString();
+        if (text.trimmed().isEmpty())
+            return "LIVE|design|" + QString::fromUtf8(QJsonDocument(QJsonObject{
+                { "error", QObject::tr("Escreve um prompt ou cola o guião primeiro") } }).toJson(QJsonDocument::Compact));
+        if (arg(1) == "ai")
+        {
+            if (m_designJob == nullptr)
+                m_designJob = new ScriptDesignJob();
+            QString error;
+            QJsonObject result = m_designJob->start(text, &error) ? m_designJob->result()
+                                                                 : QJsonObject{ { "error", error }, { "source", "ai" } };
+            return "LIVE|design|" + QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+        }
+        const QJsonObject result = ScriptLighting::toJson(ScriptLighting::design(text),
+                                                          ScriptLighting::isPrompt(text) ? "prompt" : "script");
+        return "LIVE|design|" + QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    }
+    else if (cmd == "designget")
+    {
+        const QJsonObject result = m_designJob ? m_designJob->result() : QJsonObject();
+        return "LIVE|design|" + QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    }
     else if (cmd == "giveback")
     {
         // everything the phone holds goes back to QLC+: lights, effects,

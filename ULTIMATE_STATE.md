@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
 | CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
 | Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 44/44 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
+| `webaccesslive_test` | 47/47 (Guião → Luzes, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -47,6 +47,12 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 - Testes unitários. DMX verificado no browser.
 
 **Fader "Todas as luzes"** (barra de cima, Caverna e linha de comandos `All At 60` / `All 0`, comando `alllevel`): acende todas as luzes a branco ao nível escolhido, por cima do show. A 0 larga e as luzes voltam ao show. O **Dimmer geral** (Grand Master) continua a ser um teto: só reduz o que está aceso. Estado: campo 14 do `LIVE|state|`.
+
+**Só QLC+ 5** a partir de agora (pedido do ManoDre): o CI só compila o instalador do QLC+ 5; o QLC+ 4 deixa de receber funções novas.
+
+**✨ Guião → Luzes** (aba Guião + Caverna; `webaccess/src/scriptlighting.*`, comandos `scriptdesign|local/ai|texto` e `designget`): divide o guião em cenas (CENA/ACTO/QUADRO/SCENE/ACT/#, ou parágrafos, máx. 12) e dá a cada cena um look pelo ambiente das palavras (noite, fogo, vela, tempestade, festa, amor, tristeza, dia, natureza, medo, perseguição, magia, tensão, final; PT e EN, sem acentos). Um prompt curto ("terror numa floresta, começa calma e acaba numa festa, 6 cenas") dá um arco: abertura suave, ambientes pela ordem em que são ditos, clímax a fundo, final a apagar. 🤖 COM IA usa a chave da Claude do Assistente de Cenas (`sceneassistant/apikey`) e pede JSON com cenas/linhas. As cenas ficam no `live.script` (campo `design`), com 💡 nas linhas do guião; PRÓXIMA CENA / ◀ CENA na aba e na Caverna; GUARDAR COMO MEMÓRIAS cria memórias 🎬 (com fade). Pares alternam cor principal/segunda cor.
+
+**🎲 Surpresa** na Caverna: um look ao calhas (2 cores da paleta + efeito) para improvisar.
 
 **Cores iguais às do QLC+** (testado no real: só o vermelho batia certo): a cor vai para os LEDs tal como é (como o colour tool do QLC+), o LED branco só para brancos e pastéis, e os canais de macros de cor / programas auto-som / modo ficam em "no function" quando a luz tem RGB (nas beamZ BT270 o canal "Colour" ganhava ao RGB). Paleta rápida = a paleta base do QLC+ (FF0000, FF9900, FFFF00, 00FF00, 00FFFF, 0000FF, 9900FF, FF00FF + branco).
 

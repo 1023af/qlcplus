@@ -37,6 +37,7 @@ target_link_libraries(webaccesssecurity_test PRIVATE
 add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
     ../src/webaccesslive.cpp
     ../src/livecommandline.cpp
+    ../src/scriptlighting.cpp
     ../src/theatrecueengine.cpp
     webaccesslive_test.cpp webaccesslive_test.h
 )
@@ -49,6 +50,7 @@ target_include_directories(webaccesslive_test PRIVATE
 target_link_libraries(webaccesslive_test PRIVATE
     Qt${QT_MAJOR_VERSION}::Core
     Qt${QT_MAJOR_VERSION}::Gui
+    Qt${QT_MAJOR_VERSION}::Network
     Qt${QT_MAJOR_VERSION}::Test
     qlcplusengine
 )

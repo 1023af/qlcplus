@@ -22,6 +22,7 @@
 
 #include "webaccesslive_test.h"
 #include "webaccesslive.h"
+#include "scriptlighting.h"
 #include "inputoutputmap.h"
 #include "qlcfixturemode.h"
 #include "qlcfixturedef.h"
@@ -1582,6 +1583,111 @@ void WebAccessLive_Test::giveBackToQlc()
     live.handleCommand(QStringList() << "alllevel" << "100");
     QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Devolver").startsWith("LIVE|cmd|ok|"));
     QCOMPARE(stateField(live.handleCommand(QStringList() << "state"), 16), QString("0"));
+}
+
+void WebAccessLive_Test::scriptToLights()
+{
+    const QString script = QString::fromUtf8(
+        "O Bosque\n"
+        "\n"
+        "CENA 1 - A floresta\n"
+        "Manhã. Os pássaros cantam entre as árvores do bosque.\n"
+        "\n"
+        "CENA 2 - A tempestade\n"
+        "Trovões. A chuva cai e um relâmpago ilumina o palco.\n"
+        "\n"
+        "CENA 3\n"
+        "Ao jantar, à luz das velas, ela diz-lhe que o ama. Um beijo.\n"
+        "\n"
+        "Cena 4 — Fim\n"
+        "Vénia e aplausos.\n");
+
+    const QList<ScriptLighting::Scene> scenes = ScriptLighting::splitScenes(script);
+    QCOMPARE(scenes.count(), 4);
+    QCOMPARE(scenes.at(0).line, 2);
+    QCOMPARE(scenes.at(1).title, QString("CENA 2 - A tempestade"));
+    QVERIFY(!ScriptLighting::isPrompt(script));
+
+    const QList<ScriptLighting::Look> looks = ScriptLighting::design(script);
+    QCOMPARE(looks.count(), 4);
+    QCOMPARE(looks.at(0).mood, QString("natureza"));
+    QCOMPARE(looks.at(1).mood, QString("tempestade"));
+    QCOMPARE(looks.at(1).effect, int(WebAccessLive::FxLightning));
+    QVERIFY(looks.at(2).mood == "vela" || looks.at(2).mood == "amor");
+    QCOMPARE(looks.at(3).mood, QString("final"));
+    QVERIFY(looks.at(1).reason.contains("relamp"));
+
+    // no headings: paragraphs; plain text with no clue: warm white
+    const QList<ScriptLighting::Scene> paras = ScriptLighting::splitScenes("um\ndois\n\ntres\n\n\nquatro");
+    QCOMPARE(paras.count(), 3);
+    QCOMPARE(ScriptLighting::designScene(paras.at(0)).mood, QString("neutro"));
+
+    // accents and case do not matter
+    QCOMPARE(ScriptLighting::fold(QString::fromUtf8("CORAÇÃO Trovões")), QString("coracao trovoes"));
+}
+
+void WebAccessLive_Test::promptToLights()
+{
+    const QString prompt = QString::fromUtf8("peça de terror numa floresta, começa com medo e acaba numa festa, 6 cenas");
+    QVERIFY(ScriptLighting::isPrompt(prompt));
+    const QList<ScriptLighting::Look> looks = ScriptLighting::design(prompt);
+    QCOMPARE(looks.count(), 6);
+    QVERIFY(looks.first().title.contains("Abertura"));
+    QVERIFY(looks.last().title.contains("Final"));
+    QCOMPARE(looks.first().mood, QString("medo"));      // named first
+    QCOMPARE(looks.at(4).mood, QString("festa"));       // named last
+    QVERIFY(looks.first().fadeMs >= 4000);              // a slow start
+    QCOMPARE(looks.last().effect, int(WebAccessLive::FxNone));
+    bool climax = false;
+    for (const auto &l : looks)
+        if (l.title.contains(QString::fromUtf8("Clímax")))
+        {
+            climax = true;
+            QCOMPARE(l.level, 255);
+        }
+    QVERIFY(climax);
+
+    // JSON for the page
+    const QJsonObject json = ScriptLighting::toJson(looks, "prompt");
+    QCOMPARE(json.value("scenes").toArray().count(), 6);
+    QCOMPARE(json.value("scenes").toArray().at(0).toObject().value("color").toString().length(), 6);
+
+    // a prompt with no number: 5 scenes
+    QCOMPARE(ScriptLighting::design("uma noite calma no mar").count(), 5);
+
+    // the page command
+    WebAccessLive live(m_doc);
+    const QString reply = live.handleCommand(QStringList() << "scriptdesign" << "local" << prompt);
+    QVERIFY(reply.startsWith("LIVE|design|{"));
+    const QJsonObject r = QJsonDocument::fromJson(reply.mid(12).toUtf8()).object();
+    QCOMPARE(r.value("source").toString(), QString("prompt"));
+    QCOMPARE(r.value("scenes").toArray().count(), 6);
+    // nothing to read: an error, not a crash
+    QVERIFY(live.handleCommand(QStringList() << "scriptdesign" << "local").contains("error"));
+}
+
+void WebAccessLive_Test::claudeScriptDesign()
+{
+    const QByteArray request = ScriptLighting::buildClaudeRequest("CENA 1\nnoite", "claude-x");
+    const QJsonObject req = QJsonDocument::fromJson(request).object();
+    QCOMPARE(req.value("model").toString(), QString("claude-x"));
+    QVERIFY(req.value("messages").toArray().at(0).toObject().value("content").toString().startsWith("0| CENA 1"));
+
+    const QByteArray body = R"({"content":[{"type":"text","text":"Aqui está:\n{\"scenes\":[{\"title\":\"Noite\",\"line\":0,\"color\":\"#1020ff\",\"alt\":\"0060c0\",\"level\":40,\"effect\":\"breathe\",\"speed\":20,\"fade\":4,\"reason\":\"calma\"},{\"title\":\"Festa\",\"line\":5,\"color\":\"ff00ff\",\"level\":100,\"effect\":\"colorjump\",\"speed\":80,\"fade\":0.3}]}"}]})";
+    QString error;
+    const QList<ScriptLighting::Look> looks = ScriptLighting::parseClaudeResponse(body, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(looks.count(), 2);
+    QCOMPARE(looks.at(0).color, QColor("#1020ff"));
+    QCOMPARE(looks.at(0).level, 102);
+    QCOMPARE(looks.at(0).effect, int(WebAccessLive::FxBreathe));
+    QCOMPARE(looks.at(0).fadeMs, 4000);
+    QCOMPARE(looks.at(1).effect, int(WebAccessLive::FxColorJump));
+    QCOMPARE(looks.at(1).alt, looks.at(1).color);     // no alt: the same colour
+    QCOMPARE(looks.at(1).fadeMs, 300);
+
+    QVERIFY(ScriptLighting::parseClaudeResponse(R"({"error":{"message":"bad key"}})", &error).isEmpty());
+    QCOMPARE(error, QString("bad key"));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

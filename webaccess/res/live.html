@@ -174,6 +174,22 @@ details.help li { margin: 4px 0; }
 .fxgrid .btn { padding: 8px 2px; min-width: 0; font-size: 12px; min-height: 58px; }
 .fxgrid .btn .e { display: block; font-size: 20px; margin-bottom: 2px; }
 .mems { display: flex; gap: 8px; flex-wrap: wrap; }
+.sdlist { display: grid; gap: 8px; margin-top: 8px; }
+.sd { display: grid; grid-template-columns: 54px 1fr auto; gap: 10px; align-items: center; padding: 8px;
+  border: 1px solid var(--line); border-radius: 12px; background: #121821; }
+.sd.now { border-color: var(--on); box-shadow: 0 0 0 1px var(--on) inset; }
+.sd .sw { width: 54px; height: 54px; border-radius: 10px; border: 1px solid #0006; }
+.sd .tt { font-weight: 800; }
+.sd .why { color: var(--dim); font-size: 12px; margin-top: 2px; }
+.sd .tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.sd .tags span { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: #1d2633; color: #c8d3e0; }
+.sd .acts { display: flex; gap: 6px; }
+.sd .acts .btn { padding: 8px 10px; min-width: 0; }
+.sdnow { display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+#sdBar .go, .cv-sd .go { background: #0d4a2a; border-color: var(--on); color: #fff; font-weight: 900; }
+.cv-sd { display: grid; grid-template-columns: 1fr 2fr 1.4fr; gap: 10px; margin-top: 10px; }
+.cv-sd .btn { min-height: 70px; font-size: 18px; font-weight: 900; min-width: 0; }
+.cv-sd .sdnow { font-size: 15px; }
 .mem { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 14px 12px 12px; border-radius: 12px;
   border: 1px solid var(--line); background: #1d232c; color: var(--text); font-weight: 700; cursor: pointer; font-size: 15px; }
 .mem .dots { display: flex; gap: 2px; }
@@ -775,6 +791,7 @@ body.emergency #emergBanner { display: block; }
       <li>Carrega em <b>EDITAR TEXTO</b> e cola o guião (ou carrega um ficheiro .txt).</li>
       <li>Toca numa linha para pôr um apontamento: que cue entra ali, que zona acende, notas.</li>
       <li>Com <b>SEGUIR CUES</b> ligado, a linha da cue atual fica a verde e a próxima a amarelo.</li>
+      <li><b>✨ Guião → Luzes</b>: cria um look por cena a partir do guião (lê as palavras de cada cena: noite, fogo, festa, tempestade, amor…) ou de um prompt curto. <b>🤖 COM IA</b> pede à Claude (precisa da chave no Assistente de Cenas). No espetáculo usa <b>PRÓXIMA CENA</b> aqui ou na Caverna; <b>GUARDAR COMO MEMÓRIAS</b> deixa-as na aba Luzes.</li>
     </ol>
   </details>
   <div class="row" style="align-items:center">
@@ -786,6 +803,26 @@ body.emergency #emergBanner { display: block; }
     <button class="btn on" id="scFollow">SEGUIR CUES</button>
   </div>
   <textarea id="scText" class="inp" style="display:none;min-height:50vh;font-family:Georgia,serif" placeholder="Cola aqui o guião…"></textarea>
+  <div class="card" id="sdCard">
+    <h2>✨ Guião → Luzes</h2>
+    <div class="hint" style="margin-top:0">Escreve o que queres ou deixa vazio para usar o guião aqui em baixo. Cria um look por cena (cor, intensidade, efeito, fade). Exemplo: <i>peça de terror numa floresta, começa calma e acaba numa festa, 6 cenas</i></div>
+    <textarea id="sdPrompt" class="inp" rows="2" placeholder="Prompt (vazio = usar o guião)"></textarea>
+    <div class="row" style="margin:8px 0 0">
+      <button class="btn" id="sdLocal" style="flex:2;border-color:var(--accent);color:var(--accent)">✨ CRIAR LUZES</button>
+      <button class="btn" id="sdAi" style="flex:1" title="Usa a chave da Claude do Assistente de Cenas do QLC+">🤖 COM IA</button>
+    </div>
+    <div id="sdStatus" class="hint"></div>
+    <div id="sdList" class="sdlist"></div>
+    <div class="row" id="sdBar" style="display:none;margin:8px 0 0">
+      <button class="btn" id="sdPrev" style="flex:1">◀ CENA</button>
+      <div class="sdnow" id="sdNow" style="flex:2"></div>
+      <button class="btn go" id="sdNext" style="flex:1.4">PRÓXIMA CENA ▶</button>
+    </div>
+    <div class="row" id="sdActions" style="display:none;margin:8px 0 0">
+      <button class="btn" id="sdSave" style="flex:2">💾 GUARDAR COMO MEMÓRIAS</button>
+      <button class="btn red" id="sdClear" style="flex:1">LIMPAR</button>
+    </div>
+  </div>
   <div class="card"><div id="scReader" class="script"><div class="empty">Sem guião. Carrega em EDITAR TEXTO e cola o texto, ou carrega um .txt.</div></div></div>
   <div class="hint">Toca numa linha para pôr um apontamento: que cue entra ali, que zona acender, notas. Com SEGUIR CUES a linha da cue atual fica a verde e a da próxima a amarelo.</div>
 </section>
@@ -907,6 +944,11 @@ body.emergency #emergBanner { display: block; }
     <button class="btn go" id="cvGo">GO</button>
   </div>
   <div class="cv-info" id="cvInfo">Escolhe uma peça no separador Teatro para usar o GO.</div>
+  <div class="cv-sd" id="cvSd" style="display:none">
+    <button class="btn" id="cvSdPrev">◀ CENA</button>
+    <div class="sdnow" id="cvSdNow"></div>
+    <button class="btn go" id="cvSdNext">CENA ▶</button>
+  </div>
   <div class="cv-fx">
     <button class="btn" id="cvStrobe">⚡ STROBE</button>
     <button class="btn" id="cvBlinder">💡 BLINDER</button>
@@ -1020,7 +1062,10 @@ body.emergency #emergBanner { display: block; }
       } else if (p[1] === "stage" || p[1] === "stageload") {
         if (!stageDrag) { try { stage = normStage(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderStage(); }
       } else if (p[1] === "script" || p[1] === "scriptload") {
-        if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); }
+        if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); renderDesign(); }
+      } else if (p[1] === "design") {
+        let d = {}; try { d = JSON.parse(p.slice(2).join("|")); } catch (e) {}
+        onDesign(d);
       } else if (p[1] === "stageerror" || p[1] === "scripterror") {
         setStatus("erro a gravar " + (p[1] === "stageerror" ? "o palco" : "o guião"), "bad");
       } else if (p[1] === "diag") {
@@ -1242,6 +1287,19 @@ body.emergency #emergBanner { display: block; }
       b.onclick = () => { live("fxset", "all", "color", hex); if (!(state.all > 0)) live("alllevel", 255); };
       box.appendChild(b);
     }
+    // 🎲 a random look to improvise: two colours of the palette and an effect
+    const dice = document.createElement("button"); dice.className = "show"; dice.textContent = "🎲";
+    dice.title = "Surpresa: um look ao calhas"; dice.style.fontSize = "26px";
+    dice.onclick = () => {
+      const pal = COLORS.filter(([, h]) => h !== "ffffff").map(([, h]) => h);
+      const a = pal[Math.floor(Math.random() * pal.length)];
+      let b = pal[Math.floor(Math.random() * pal.length)];
+      if (b === a) b = pal[(pal.indexOf(a) + 3) % pal.length];
+      const fx = [0, 2, 3, 4, 8, 9][Math.floor(Math.random() * 6)];
+      const speed = 60 + Math.floor(Math.random() * 140);
+      fixtures.slice().sort((x, y) => x.id - y.id).forEach((f, i) => live("fxset", f.id, "look", i % 2 ? b : a, 255, fx, speed));
+    };
+    box.appendChild(dice);
     const back = document.createElement("button"); back.className = "show"; back.textContent = "SHOW";
     back.title = "Larga a cor e devolve as luzes ao show";
     back.onclick = () => { live("fxset", "all", "color", "off"); live("alllevel", 0); };
@@ -1748,11 +1806,13 @@ body.emergency #emergBanner { display: block; }
   }
   function recallMemory(m) {
     const fx = m.fx || {};
+    if (m.fade !== undefined) live("fxfade", m.fade);
     for (const f of fixtures) {
       const v = fx[f.id];
       if (v) live("fxset", f.id, "look", v[0] === "-" ? "off" : v[0], v[1], v[2] || 0, v[3] || 128);
       else live("fxset", f.id, "release");
     }
+    if (m.fade !== undefined) live("fxfade", fxFade);
   }
   $("memSave").addEventListener("click", () => {
     const fx = {};
@@ -1763,6 +1823,102 @@ body.emergency #emergBanner { display: block; }
     if (!name) return;
     memories.push({ name: name.slice(0, 40), fx });
     saveMemories(); renderMemories();
+  });
+
+  /* ------------------------ Script -> lights ------------------------ */
+  const FX_NAMES = ["sem efeito", "strobe", "respirar", "arco-íris", "vela", "fogo", "relâmpago", "polícia", "saltar cores", "onda de cor"];
+  let sdIndex = -1, sdPoll = 0;
+  function sdFixtures() { return fixtures.slice().sort((a, b) => a.id - b.id); }
+  function sceneFx(sc) {
+    const fx = {};
+    sdFixtures().forEach((f, i) => { fx[f.id] = [i % 2 ? sc.alt || sc.color : sc.color, sc.level, sc.effect || 0, sc.speed || 128]; });
+    return fx;
+  }
+  function goScene(i) {
+    const d = script.design;
+    if (!d.length) return;
+    sdIndex = Math.max(0, Math.min(d.length - 1, i));
+    recallMemory({ fx: sceneFx(d[sdIndex]), fade: d[sdIndex].fade });
+    renderDesign();
+  }
+  function onDesign(d) {
+    clearTimeout(sdPoll);
+    if (d.pending) {
+      $("sdStatus").textContent = "🤖 A IA está a ler o guião…";
+      sdPoll = setTimeout(() => live("designget"), 1500);
+      return;
+    }
+    if (d.error) { $("sdStatus").textContent = "⚠️ " + d.error; return; }
+    if (!Array.isArray(d.scenes)) return;
+    script.design = d.scenes; sdIndex = -1;
+    // a 💡 note on the first line of every scene of the script
+    script.notes = script.notes.filter((n) => n.scene === undefined);
+    const ls = lines();
+    d.scenes.forEach((sc, i) => {
+      if (sc.line >= 0 && sc.line < ls.length)
+        script.notes.push({ line: sc.line, anchor: ls[sc.line].trim().slice(0, 40), scene: i, cue: "", zone: "", text: "" });
+    });
+    saveScript(); renderScript();
+    $("sdStatus").textContent = (d.source === "ai" ? "🤖 IA: " : d.source === "prompt" ? "Do prompt: " : "Do guião: ") +
+      d.scenes.length + " cenas. Toca em ▶ para ver cada uma; PRÓXIMA CENA no espetáculo.";
+    renderDesign();
+  }
+  function renderDesign() {
+    const d = script.design, box = $("sdList"); box.innerHTML = "";
+    $("sdBar").style.display = d.length ? "" : "none";
+    $("sdActions").style.display = d.length ? "" : "none";
+    $("cvSd").style.display = d.length ? "" : "none";
+    const now = d[sdIndex] ? (sdIndex + 1) + "/" + d.length + " · " + d[sdIndex].title : "Pronto: " + d.length + " cenas";
+    $("sdNow").textContent = now; $("cvSdNow").textContent = now;
+    d.forEach((sc, i) => {
+      const row = document.createElement("div"); row.className = "sd" + (i === sdIndex ? " now" : "");
+      const sw = document.createElement("div"); sw.className = "sw";
+      sw.style.background = "linear-gradient(135deg, #" + sc.color + " 50%, #" + (sc.alt || sc.color) + " 50%)";
+      sw.style.opacity = 0.35 + 0.65 * (sc.level / 255);
+      const mid = document.createElement("div");
+      const tt = document.createElement("div"); tt.className = "tt"; tt.textContent = sc.title;
+      const why = document.createElement("div"); why.className = "why"; why.textContent = sc.reason || "";
+      const tags = document.createElement("div"); tags.className = "tags";
+      for (const t of [FX_NAMES[sc.effect] || "", Math.round(sc.level / 2.55) + "%", "fade " + (sc.fade / 1000) + " s"]) {
+        const sp = document.createElement("span"); sp.textContent = t; tags.appendChild(sp);
+      }
+      mid.append(tt, why, tags);
+      const acts = document.createElement("div"); acts.className = "acts";
+      const go = document.createElement("button"); go.className = "btn"; go.textContent = "▶"; go.title = "Ver esta cena nas luzes";
+      go.onclick = () => goScene(i);
+      const del = document.createElement("button"); del.className = "btn"; del.textContent = "✕"; del.title = "Tirar esta cena";
+      del.onclick = () => {
+        script.design.splice(i, 1);
+        script.notes = script.notes.filter((n) => n.scene !== i).map((n) => n.scene > i ? Object.assign(n, { scene: n.scene - 1 }) : n);
+        if (sdIndex >= i) sdIndex--;
+        saveScript(); renderScript(); renderDesign();
+      };
+      acts.append(go, del);
+      row.append(sw, mid, acts); box.appendChild(row);
+    });
+  }
+  function askDesign(mode) {
+    const text = $("sdPrompt").value.trim().replace(/\|/g, "/");
+    if (!text && !script.text.trim()) { $("sdStatus").textContent = "Escreve um prompt ou cola um guião primeiro."; return; }
+    $("sdStatus").textContent = mode === "ai" ? "🤖 A pedir à IA…" : "A criar…";
+    live("scriptdesign", mode, text);
+  }
+  $("sdLocal").addEventListener("click", () => askDesign("local"));
+  $("sdAi").addEventListener("click", () => askDesign("ai"));
+  for (const [id, step] of [["sdPrev", -1], ["sdNext", 1], ["cvSdPrev", -1], ["cvSdNext", 1]])
+    $(id).addEventListener("click", () => goScene(sdIndex < 0 && step > 0 ? 0 : sdIndex + step));
+  $("sdSave").addEventListener("click", () => {
+    script.design.forEach((sc, i) => {
+      const name = ("🎬 " + (i + 1) + " " + sc.title).slice(0, 40);
+      memories = memories.filter((m) => m.name !== name);
+      memories.push({ name, fx: sceneFx(sc), fade: sc.fade });
+    });
+    saveMemories(); renderMemories();
+    $("sdStatus").textContent = "Guardadas " + script.design.length + " memórias (🎬). Estão na aba Luzes e na Caverna.";
+  });
+  $("sdClear").addEventListener("click", () => {
+    script.design = []; sdIndex = -1; script.notes = script.notes.filter((n) => n.scene === undefined);
+    saveScript(); renderScript(); renderDesign(); $("sdStatus").textContent = "";
   });
 
   /* ----------------------------- Commands ----------------------------- */
@@ -2218,11 +2374,12 @@ body.emergency #emergBanner { display: block; }
   $("stClear").addEventListener("click", () => { selGroups.clear(); selFixtures.clear(); applySelection(); renderStage(); });
 
   /* ----------------------------- Script ---------------------------- */
-  let script = { title: "", text: "", notes: [] };
+  let script = { title: "", text: "", notes: [], design: [] };
   let scriptEditing = false, scriptFont = 19, scriptFollow = true, noteLine = -1, scriptSaveTimer = null;
   function normScript(o) {
     o = o && typeof o === "object" ? o : {};
-    return { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [] };
+    return { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [],
+             design: Array.isArray(o.design) ? o.design : [] };
   }
   function saveScript() {
     clearTimeout(scriptSaveTimer);
@@ -2265,6 +2422,11 @@ body.emergency #emergBanner { display: block; }
           const pz = document.createElement("span"); pz.className = "pill zone"; pz.textContent = z.name;
           pz.onclick = (e) => { e.stopPropagation(); selGroups.clear(); selFixtures.clear(); zoneFixtures(z).forEach((id) => selFixtures.add(id)); applySelection(); };
           n.appendChild(pz);
+        }
+        if (note.scene !== undefined && script.design[note.scene]) {
+          const ps = document.createElement("span"); ps.className = "pill"; ps.textContent = "💡 " + script.design[note.scene].title;
+          ps.onclick = (e) => { e.stopPropagation(); goScene(note.scene); };
+          n.appendChild(ps);
         }
         if (note.text) n.appendChild(document.createTextNode(note.text + " "));
       }

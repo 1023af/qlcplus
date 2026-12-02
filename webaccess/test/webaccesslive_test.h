@@ -73,6 +73,9 @@ private slots:
     void waveEffects();
     void colorJumpAndWave();
     void giveBackToQlc();
+    void scriptToLights();
+    void promptToLights();
+    void claudeScriptDesign();
 
 private:
     Fixture *buildLed(quint32 address);
