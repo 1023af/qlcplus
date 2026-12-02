@@ -73,6 +73,7 @@ const QList<QPair<QString, QStringList>> &keywordTable()
         { "DELETE",    { "delete", "apagar", "del" } },
         { "HELP",      { "help", "ajuda", "?" } },
         { "EMERGENCY", { "emergency", "emergencia", "sala", "houselight" } },
+        { "ALL",       { "all", "todas", "tudo" } },
         { "PLUS",      { "+" } },
         { "MINUS",     { "-" } },
         { "EQUALS",    { "=" } },
@@ -166,6 +167,7 @@ QStringList LiveCommandLine::help()
         "Off  — larga as luzes selecionadas  ·  Release — larga o Live todo",
         "Blackout  ·  Blackout On  ·  Master 80",
         "Emergency  ·  Emergency Off  — luz de sala: tudo a branco 100%",
+        "All At 60  — acende todas as luzes a 60%  ·  All At 0 — devolve ao show",
         "Go  ·  Go-  ·  Goto Cue 5",
         "Store Cue 5 \"Abertura\"  ·  Store Scene \"Final\"  ·  Store Memory \"Azul\"",
         "Memory 2  ·  Memory \"Azul\"  — chama uma memória",
@@ -697,6 +699,23 @@ LiveCommandLine::Result LiveCommandLine::executeOne(const QList<Token> &t, int d
                                                         : QObject::tr("Blackout desligado");
         return r;
     }
+    if (first == "ALL")
+    {
+        // All At 60: every fixture lit at 60 %; All At 0 gives them back to the show
+        i = 1;
+        if (i < t.count() && t.at(i).key == "AT")
+            i++;
+        int value = 0;
+        bool relative = false;
+        if (!parseValue(t, i, value, relative, error))
+            return fail(error);
+        if (relative)
+            return fail(QObject::tr("All aceita só valores de 0 a 100"));
+        m_live->handleCommand({ "alllevel", QString::number(toLevel(value)) });
+        r.message = value > 0 ? QObject::tr("Todas as luzes a %1%").arg(value)
+                              : QObject::tr("Todas as luzes devolvidas ao show");
+        return r;
+    }
     if (first == "EMERGENCY")
     {
         const bool off = t.count() > 1 && t.at(1).key == "OFF";
@@ -1171,7 +1190,7 @@ QList<QPair<QString, QString>> LiveCommandLine::suggest(const QString &line) con
     if (before.isEmpty() || before == "SEMI")
         words = { "Fixture", "Group", "At", "Color", "Effect", "Clear", "Off", "Release", "Blackout",
                   "Go", "Go-", "Goto", "Store", "Memory", "Macro", "Master", "Fade", "Park", "Unpark",
-                  "Highlight", "Set", "Emergency", "Help" };
+                  "Highlight", "Set", "Emergency", "All", "Help" };
     else
         words = { "Thru", "At", "Color", "Effect", "Position", "Off", "Park", "Unpark", "Highlight" };
     for (const QString &w : words)

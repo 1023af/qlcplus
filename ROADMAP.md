@@ -59,5 +59,6 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Cues e STORE gravam o que está em palco (cenas, VC, Simple Desk e Live).
 - Linha de comandos estilo grandMA (aba ⌨️ Comandos).
 - Executores (aba 🎚️): páginas de 10 faders com GO/FLASH, ligados a cenas, chasers, memórias ou peças.
+- Fader "Todas as luzes": acende todas as luzes de uma vez; o Dimmer geral fica como teto.
 - Modo Caverna (🦇): ecrã cheio para o espetáculo, ecrã sempre ligado, sair a segurar 1 s.
 - Luz de sala (🚨): tudo a branco 100% acima de tudo; volta ao estado anterior ao desligar.

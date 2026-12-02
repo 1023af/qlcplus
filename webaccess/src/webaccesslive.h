@@ -230,6 +230,8 @@ private:
     QSharedPointer<LiveCommandLine> m_cmdline;  ///< console style command line
 
     /* emergency: every fixture full white, above everything else */
+    /* "all fixtures" fader: -1 = not used (the show controls the levels) */
+    int m_allLevel = -1;
     bool m_emergency = false;
     uchar m_preEmergencyGm = 255;
     bool m_preEmergencyBlackout = false;

@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
 | CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
 | Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 37/37 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores) |
+| `webaccesslive_test` | 38/38 (Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -45,6 +45,8 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 - Uma memória dá cor e intensidade por fader (HTP entre executores). O programador do Live tem prioridade.
 - Uma peça: o GO passa à cue seguinte.
 - Testes unitários. DMX verificado no browser.
+
+**Fader "Todas as luzes"** (barra de cima, Caverna e linha de comandos `All At 60` / `All 0`, comando `alllevel`): acende todas as luzes a branco ao nível escolhido, por cima do show. A 0 larga e as luzes voltam ao show. O **Dimmer geral** (Grand Master) continua a ser um teto: só reduz o que está aceso. Estado: campo 14 do `LIVE|state|`.
 
 **Modo Caverna** (botão 🦇): ecrã cheio, BLACKOUT, SALA, dimmer grande, GO/BACK com a cue atual e a seguinte, strobe e blinder a segurar, memórias, executores. Mantém o ecrã ligado (Wake Lock). Para sair é preciso segurar 1 s. Espaço = GO.
 

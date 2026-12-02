@@ -106,7 +106,9 @@ th { color: var(--dim); font-weight: 600; font-size: 12px; }
   border-bottom: 1px solid var(--line); position: sticky; top: var(--hdr, 58px); z-index: 6; }
 #masterBar .lbl { font-weight: 700; white-space: nowrap; font-size: 14px; }
 #masterBar .lbl small { display: block; font-weight: 500; color: var(--dim); font-size: 11px; }
-#masterBar input[type=range] { flex: 1; height: 40px; }
+#masterBar input[type=range] { flex: 1; height: 40px; min-width: 0; }
+#masterBar .mgrp { display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; }
+#allLevel { accent-color: var(--warn); }
 #masterBar .pct { min-width: 52px; text-align: right; font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; }
 #masterBar .btn { padding: 10px 14px; min-width: 0; }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--red); }
@@ -320,8 +322,9 @@ body.emergency #emergBanner { display: block; }
   .cv-fx .btn { min-height: 80px; font-size: 18px; }
   html, body { overflow-x: clip; }
   #masterBar { flex-wrap: wrap; row-gap: 6px; }
-  #masterBar .lbl { display: none; }
-  #masterBar input[type=range] { flex: 1 1 calc(100% - 64px); min-width: 0; }
+  #masterBar .mgrp { flex: 1 1 100%; gap: 8px; }
+  #masterBar .lbl { display: block; font-size: 12px; min-width: 64px; line-height: 1.1; }
+  #masterBar input[type=range] { height: 34px; }
   #masterBar .btn { flex: 1 1 28%; padding: 9px 6px; font-size: 14px; }
   #exGrid .vfader { height: 150px !important; }
   #cvExGrid .vfader { height: 130px !important; }
@@ -360,9 +363,16 @@ body.emergency #emergBanner { display: block; }
   <span class="status" id="status"><span class="dot"></span> <span id="statusText">a ligar…</span></span>
 </header>
 <div id="masterBar">
-  <div class="lbl">Dimmer geral<small>todas as luzes</small></div>
-  <input type="range" id="masterGm" min="0" max="255" value="255" aria-label="Dimmer geral">
-  <div class="pct" id="masterGmVal">100%</div>
+  <div class="mgrp">
+    <div class="lbl">💡 Todas as luzes<small>acende todas a este nível</small></div>
+    <input type="range" id="allLevel" min="0" max="255" value="0" aria-label="Todas as luzes">
+    <div class="pct" id="allLevelVal">show</div>
+  </div>
+  <div class="mgrp">
+    <div class="lbl">Dimmer geral<small>teto: baixa o que está aceso</small></div>
+    <input type="range" id="masterGm" min="0" max="255" value="255" aria-label="Dimmer geral">
+    <div class="pct" id="masterGmVal">100%</div>
+  </div>
   <button class="btn red" id="hdrBlackout">BLACKOUT</button>
   <button class="btn emerg" id="emergBtn" title="Luz de sala: todas as luzes a branco 100%">🚨 SALA</button>
   <button class="btn" id="caveBtn" title="Modo Caverna: ecrã cheio para o espetáculo">🦇 CAVERNA</button>
@@ -378,7 +388,8 @@ body.emergency #emergBanner { display: block; }
       <li><b>Toca numa luz</b> para a escolher. Abre o painel com a <b>intensidade</b> e as <b>cores</b>.</li>
       <li>Para mexer em várias ao mesmo tempo liga <b>VÁRIAS</b> e toca em cada uma (ou em <b>TODAS</b>).</li>
       <li><b>Localizar</b> acende a luz a branco para saberes qual é. <b>Largar</b> devolve a luz ao show.</li>
-      <li>O <b>Dimmer geral</b> lá em cima baixa ou sobe todas as luzes de uma vez.</li>
+      <li><b>Todas as luzes</b> (lá em cima) acende todas de uma vez a esse nível. A zero, as luzes voltam ao show.</li>
+      <li>O <b>Dimmer geral</b> é um teto: baixa tudo o que está aceso (não acende o que está apagado).</li>
       <li><b>Efeitos</b> (vela, fogo, relâmpago, arco-íris…) correm na luz escolhida. <b>Memórias</b> guardam o look de todas as luzes para o chamares com um toque.</li>
     </ol>
   </details>
@@ -851,6 +862,11 @@ body.emergency #emergBanner { display: block; }
     <input type="range" id="cvGm" min="0" max="255" value="255" aria-label="Dimmer geral">
     <span class="pct" id="cvGmVal">100%</span>
   </div>
+  <div class="cv-gm">
+    <span style="font-weight:800">TODAS</span>
+    <input type="range" id="cvAll" min="0" max="255" value="0" aria-label="Todas as luzes" style="accent-color:var(--warn)">
+    <span class="pct" id="cvAllVal">show</span>
+  </div>
   <div class="cv-cue">
     <button class="btn" id="cvBack">BACK</button>
     <button class="btn go" id="cvGo">GO</button>
@@ -921,6 +937,7 @@ body.emergency #emergBanner { display: block; }
         state.strobe = +p[5]; state.speed = +p[6]; state.blinder = +p[7]; state.color = p[8] || "off";
         state.pos = p[9] || "off"; state.move = p[10] || "none"; state.dimfx = p[11] || "none";
         state.emergency = +(p[13] || 0);
+        state.all = p[14] === undefined ? -1 : +p[14];
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -1017,6 +1034,11 @@ body.emergency #emergBanner { display: block; }
     $("gmVal").textContent = Math.round(state.gm / 2.55) + "%";
     if (!dragging.masterGm) { $("masterGm").value = state.gm; }
     if (!dragging.cvGm) { $("cvGm").value = state.gm; }
+    const allTxt = state.all > 0 ? Math.round(state.all / 2.55) + "%" : "show";
+    if (!dragging.allLevel) $("allLevel").value = Math.max(0, state.all);
+    if (!dragging.cvAll) $("cvAll").value = Math.max(0, state.all);
+    if (!dragging.allLevel) $("allLevelVal").textContent = allTxt;
+    if (!dragging.cvAll) $("cvAllVal").textContent = allTxt;
     $("cvGmVal").textContent = Math.round(state.gm / 2.55) + "%";
     $("cvBlackout").classList.toggle("on", !!state.blackout);
     for (const id of ["emergBtn", "cvEmerg"]) $(id).classList.toggle("on", !!state.emergency);
@@ -1088,7 +1110,7 @@ body.emergency #emergBanner { display: block; }
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
 
   /* ------------------------------ DJ ------------------------------ */
-  const dragging = { gm: false, speed: false, masterGm: false, cvGm: false };
+  const dragging = { gm: false, speed: false, masterGm: false, cvGm: false, allLevel: false, cvAll: false };
   function bindFader(id, onInput) {
     const el = $(id);
     el.addEventListener("pointerdown", () => dragging[id] = true);
@@ -1097,6 +1119,15 @@ body.emergency #emergBanner { display: block; }
   }
   bindFader("gm", (v) => { $("gmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
   bindFader("masterGm", (v) => { state.gm = v; $("masterGmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
+  // "all fixtures": at most ~25 messages per second while the finger moves
+  let allTimer = null, allPending = 0;
+  const sendAll = (v, label) => {
+    $(label).textContent = v > 0 ? Math.round(v / 2.55) + "%" : "show";
+    allPending = v;
+    if (allTimer) return;
+    allTimer = setTimeout(() => { allTimer = null; live("alllevel", allPending); }, 40);
+  };
+  bindFader("allLevel", (v) => sendAll(v, "allLevelVal"));
   bindFader("speed", (v) => {
     state.speed = v; $("speedVal").textContent = Math.round(v / 2.55) + "%";
     if (state.strobe || strobeHeld) live("strobe", 1, v);
@@ -1923,6 +1954,7 @@ body.emergency #emergBanner { display: block; }
   $("cvBlackout").addEventListener("click", () => live("blackout", state.blackout ? 0 : 1));
   $("cvEmerg").addEventListener("click", () => { if (!state.emergency) live("emergency", 1); else toggleEmergency(); });
   bindFader("cvGm", (v) => { state.gm = v; $("cvGmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
+  bindFader("cvAll", (v) => sendAll(v, "cvAllVal"));
   $("cvGo").addEventListener("click", () => { if (cueList()) live("cuego", cueList()); });
   $("cvBack").addEventListener("click", () => { if (cueList()) live("cueback", cueList()); });
   hold($("cvStrobe"), () => live("strobe", 1, $("speed").value), () => live("strobe", state.strobe ? 1 : 0, $("speed").value));

@@ -1111,6 +1111,7 @@ void WebAccessLive::releaseAll()
     m_blinder = false;
     m_colors.clear();
     m_levels.clear();
+    m_allLevel = -1;
     m_effects.clear();
     m_fades.clear();
     m_position.clear();
@@ -1256,7 +1257,7 @@ QString WebAccessLive::stateMessage() const
     for (quint32 id : m_selection)
         sel << QString::number(id);
     std::sort(sel.begin(), sel.end());
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
@@ -1268,7 +1269,8 @@ QString WebAccessLive::stateMessage() const
             .arg(QString(moves[m_moveMode]))
             .arg(QString(dimfx[m_dimFxMode]))
             .arg(sel.isEmpty() ? QString("all") : sel.join(','))
-            .arg(m_emergency ? 1 : 0);
+            .arg(m_emergency ? 1 : 0)
+            .arg(m_allLevel);
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -1683,6 +1685,25 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         return m_cmdline->suggestMessage(args.mid(1).join('|'));
     else if (cmd == "cmdhelp")
         return QString("LIVE|cmdhelp|") + LiveCommandLine::help().join('|');
+    else if (cmd == "alllevel")
+    {
+        // "All fixtures" fader: lights every fixture at this level (white
+        // where no colour was chosen). 0 gives the levels back to the show.
+        const int level = qBound(0, arg(1).toInt(), 255);
+        if (level == 0)
+        {
+            m_levels.clear();
+            m_fades.clear();
+            m_allLevel = -1;
+            rebuild();
+        }
+        else
+        {
+            handleCommand({ "fxset", "all", "level", QString::number(level) });
+            m_allLevel = level;
+        }
+        return stateMessage();
+    }
     else if (cmd == "emergency")
     {
         // house light: every fixture full white, blackout off, grand master up

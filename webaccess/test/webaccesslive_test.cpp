@@ -1243,7 +1243,7 @@ void WebAccessLive_Test::emergencyLight()
 
     QString reply = live.handleCommand(QStringList() << "emergency" << "1");
     QVERIFY(reply.startsWith("LIVE|state|"));
-    QVERIFY(reply.endsWith("|1"));
+    QVERIFY(reply.endsWith("|1|-1"));     // emergency on, "all" fader unused
     QVERIFY(!io->blackout());
     QCOMPARE(int(io->grandMasterValue()), 255);
     QMap<Key, uchar> v = live.computeValues();
@@ -1255,7 +1255,7 @@ void WebAccessLive_Test::emergencyLight()
 
     // off: previous grand master and blackout come back, the show too
     reply = live.handleCommand(QStringList() << "emergency" << "0");
-    QVERIFY(reply.endsWith("|0"));
+    QVERIFY(reply.endsWith("|0|-1"));
     QCOMPARE(int(io->grandMasterValue()), 40);
     QVERIFY(io->blackout());
     QCOMPARE(live.computeValues().value(Key(led->id(), 1)), uchar(255));
@@ -1319,6 +1319,41 @@ void WebAccessLive_Test::executors()
     reply = live.handleCommand(QStringList() << "execset" << "{\"pages\":[{\"name\":\"Show\",\"slots\":[]}]}");
     QVERIFY(reply.startsWith("LIVE|exec|"));
     QVERIFY(live.handleCommand(QStringList() << "execget").contains("Show"));
+}
+
+void WebAccessLive_Test::allFixturesFader()
+{
+    Fixture *led = buildLed(0);    // dimmer, R, G, B, amber, shutter
+    Fixture *par = buildPar(10);   // dimmer only
+    WebAccessLive live(m_doc);
+
+    // from nothing lit: every fixture lights up, white where no colour
+    QString reply = live.handleCommand(QStringList() << "alllevel" << "153");
+    QVERIFY(reply.startsWith("LIVE|state|"));
+    QVERIFY(reply.endsWith("|153"));
+    QMap<Key, uchar> v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(153));
+    QCOMPARE(v.value(Key(led->id(), 1)), uchar(255));
+    QCOMPARE(v.value(Key(par->id(), 0)), uchar(153));
+
+    // a colour chosen in the Lights tab is kept
+    live.handleCommand(QStringList() << "fxset" << QString::number(led->id()) << "color" << "ff0000");
+    live.handleCommand(QStringList() << "alllevel" << "255");
+    v = live.computeValues();
+    QCOMPARE(v.value(Key(led->id(), 0)), uchar(255));
+    QCOMPARE(v.value(Key(led->id(), 3)), uchar(0));
+
+    // 0: back to the show, the colour stays chosen
+    reply = live.handleCommand(QStringList() << "alllevel" << "0");
+    QVERIFY(reply.endsWith("|-1"));
+    v = live.computeValues();
+    QVERIFY(!v.contains(Key(par->id(), 0)));
+
+    // command line
+    QCOMPARE(cmdReply(live, "Todas At 60").at(2), QString("ok"));
+    QCOMPARE(live.computeValues().value(Key(par->id(), 0)), uchar(153));
+    QCOMPARE(cmdReply(live, "All 0").at(2), QString("ok"));
+    QVERIFY(!live.computeValues().contains(Key(par->id(), 0)));
 }
 
 QTEST_MAIN(WebAccessLive_Test)
