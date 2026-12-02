@@ -27,6 +27,7 @@
 #if defined(Q_OS_WIN)
 #include <atomic>
 #include <thread>
+#include <mutex>
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -77,6 +78,9 @@ public:
         m_stop = true;
         if (m_thread.joinable())
             m_thread.join();
+        std::lock_guard<std::mutex> lock(m_bufferMutex);
+        m_buffer.clear();
+        m_deliveryPending = false;
     }
 
     /** Output endpoints that can be captured in loopback */
@@ -141,6 +145,47 @@ signals:
     void dataReady(const QVector<float> &mono, int sampleRate);
 
 private:
+    /* WASAPI hands out a packet every ~10 ms. One queued signal per packet
+       floods the GUI thread: on Windows WM_PAINT and WM_TIMER are only
+       delivered when the message queue is empty, so the UI stops repainting
+       and every QTimer stops firing (meters frozen, Stop ignored, flash
+       rules never released). The capture thread collects the samples and
+       the GUI thread gets them in batches of >= 30 ms, with at most one
+       delivery waiting in the queue. */
+    void queueSamples(const QVector<float> &mono)
+    {
+        bool post = false;
+        {
+            std::lock_guard<std::mutex> lock(m_bufferMutex);
+            m_buffer += mono;
+            // drop the oldest audio if the GUI thread is busy for long
+            const int rate = qMax(1, m_sampleRate.load());
+            const int maxSamples = rate * 2;
+            if (m_buffer.size() > maxSamples)
+                m_buffer.remove(0, m_buffer.size() - maxSamples);
+            if (!m_deliveryPending && m_buffer.size() >= rate * 30 / 1000)
+            {
+                m_deliveryPending = true;
+                post = true;
+            }
+        }
+        if (post)
+            QMetaObject::invokeMethod(this, &WasapiLoopback::deliver, Qt::QueuedConnection);
+    }
+
+    /* GUI thread */
+    void deliver()
+    {
+        QVector<float> batch;
+        {
+            std::lock_guard<std::mutex> lock(m_bufferMutex);
+            batch.swap(m_buffer);
+            m_deliveryPending = false;
+        }
+        if (!batch.isEmpty() && !m_stop)
+            emit dataReady(batch, m_sampleRate.load());
+    }
+
     void run(const QString &endpointId)
     {
         std::atomic<int> &result = m_result;
@@ -240,7 +285,7 @@ private:
                     }
 
                     capture->ReleaseBuffer(frames);
-                    emit dataReady(mono, m_sampleRate);
+                    queueSamples(mono);
                     gotData = true;
                 }
 
@@ -252,7 +297,7 @@ private:
                 else if (now - silentSince >= 50)
                 {
                     mono.fill(0.0f, m_sampleRate * int(now - silentSince) / 1000);
-                    emit dataReady(mono, m_sampleRate);
+                    queueSamples(mono);
                     silentSince = now;
                 }
             }
@@ -276,7 +321,10 @@ private:
     std::atomic<bool> m_stop;
     std::atomic<int> m_result;   ///< 0 opening, 1 running, -1 failed
     QString m_threadError;       ///< written by the thread before m_result = -1
-    int m_sampleRate;
+    std::atomic<int> m_sampleRate;
+    std::mutex m_bufferMutex;
+    QVector<float> m_buffer;          ///< filled by the capture thread
+    bool m_deliveryPending = false;   ///< guarded by m_bufferMutex
 };
 
 #else
