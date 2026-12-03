@@ -52,7 +52,7 @@ public:
     bool processMBC(snd_seq_event_type_t type);
 
 private:
-    snd_seq_t* m_alsa;
+    [[maybe_unused]] snd_seq_t* m_alsa;
     snd_seq_addr_t* m_address;
     AlsaMidiInputThread* m_thread;
     bool m_open;

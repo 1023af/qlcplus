@@ -10,10 +10,10 @@ o que está testado, o que falha e o que vem a seguir.
 |---|---|
 | QLC+ 5 (qmlui), gcc, `-Werror` | compila |
 | QLC+ 4 (ui), gcc, `-Werror` | compila |
-| Árvore toda com clang `-Werror` | compila (exceto `alsamidi`, que já falhava no upstream em clang/Linux) |
-| CI GitHub (Windows v4 + v5, llvm-mingw, Qt 6.10) | verde até `984a39e`; correr outra vez em cada push |
-| Testes automáticos (88 executáveis) | 81 passam. As 7 falhas são de ambiente do contentor (pastas de plugins, traduções, `USERFIXTUREDIR`, root), não regressões: `inputoutputmap`, `inputpatch`, `outputpatch`, `qlcfixturedefcache`, `qlci18n`, `qlcinputprofile`, `rgbscript` |
-| `webaccesslive_test` | 49/49 (leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
+| Árvore toda com clang `-Werror` | compila (incluindo `alsamidi`, corrigido) |
+| CI GitHub (Windows v5, llvm-mingw, Qt 6.10) | verde; verifica as DLLs do áudio e descodifica um MP3 de teste |
+| Testes automáticos (`./unittest.sh qmlui build5`, 90 executáveis) | todos passam; `inputoutputmap` só falha a correr como root (passa como utilizador normal) |
+| `webaccesslive_test` | 51/51 (piloto automático, build/drop, canais LTP largados, leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 

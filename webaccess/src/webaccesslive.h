@@ -32,6 +32,7 @@
 #include "theatrecueengine.h"
 
 class GenericFader;
+class QTimer;
 class QLCChannel;
 class Fixture;
 class Doc;
@@ -71,7 +72,7 @@ public:
     static quint32 createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title,
                                          int *created = nullptr);
 
-    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held" */
+    /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held|auto|bars|style|build" */
     QString stateMessage() const;
 
     /** @reimp */
@@ -147,6 +148,53 @@ public:
 
     /** A movement or dimmer effect needs per-tick output */
     bool dynamicActive() const;
+
+    /*********************************************************************
+     * Autopilot and build/drop (improvising without touching anything)
+     *********************************************************************/
+    /** One look of the autopilot: two colours (even/odd fixtures) and a
+     *  dimmer effect. @a prevColor is the colour index of the previous look,
+     *  so two looks in a row never share the main colour */
+    struct AutoLook
+    {
+        QColor a, b;
+        int colorIndex = 0;
+        int dimFx = DimFxNone;
+    };
+    /** Palette of the autopilot: the QLC+ colours of the Live page */
+    static const QStringList &autoPalette();
+    /** Look number @a step for @a style ("festa", "calmo", "mix") */
+    static AutoLook autoLook(quint32 seed, int step, const QString &style, int prevColor);
+    /** Length of one autopilot look in ms: @a bars bars of 4 beats at @a bpm */
+    static int autoPeriodMs(int bpm, int bars);
+    /** Strobe speed of the build @a ms after it started (rises over 8 beats) */
+    static int buildStrobeSpeed(qint64 ms, int bpm);
+
+    bool autoActive() const { return m_autoOn; }
+    int autoStep() const { return m_autoStep; }
+    bool buildActive() const { return m_buildOn; }
+    /** Next autopilot look now (also used by the timer and the drop) */
+    void autoNext();
+
+private:
+    void setAuto(bool on, int bars, const QString &style, const QString &targets = QString());
+    void setBuild(bool on);
+    void stopAutoAndBuild();
+
+    bool m_autoOn = false;
+    int m_autoBars = 4;
+    QString m_autoStyle = "festa";
+    int m_autoStep = 0;
+    int m_autoPrevColor = -1;
+    quint32 m_autoSeed = 1;
+    QList<quint32> m_autoTargets;     ///< sorted; set when the autopilot starts
+    QTimer *m_autoTimer = nullptr;
+    bool m_buildOn = false;
+    QElapsedTimer m_buildClock;
+    QTimer *m_buildTimer = nullptr;
+    QTimer *m_dropTimer = nullptr;
+
+public:
 
 private:
     void setStrobe(bool on, int speed);
@@ -304,6 +352,7 @@ private:
     /** Protects m_values and m_dirty (main thread vs MasterTimer thread) */
     mutable QMutex m_mutex;
     QMap<QPair<quint32, quint32>, uchar> m_values;
+    QSet<QPair<quint32, quint32> > m_ownedKeys;   //! channels written at the last rebuild
     bool m_dirty;
     QList<QPair<quint32, quint32> > m_softStrobeKeys;
     uchar m_softStrobeSpeed;

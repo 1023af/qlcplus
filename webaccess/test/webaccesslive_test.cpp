@@ -20,6 +20,10 @@
 #include <QJsonObject>
 #include <QJsonArray>
 
+// processFaders() is protected: the test runs the universe tick by hand
+#define protected public
+#include "universe.h"
+#undef protected
 #include "webaccesslive_test.h"
 #include "webaccesslive.h"
 #include "sequence.h"
@@ -36,6 +40,8 @@
 #include "qlcfixturedef.h"
 #include "qlccapability.h"
 #include "qlcchannel.h"
+#include "fixture.h"
+#include "doc.h"
 #include "fixturegroup.h"
 #include "scene.h"
 #include "chaser.h"
@@ -1873,6 +1879,138 @@ void WebAccessLive_Test::showFollowsSoundPc()
 
     // a Show that does not exist
     QVERIFY(live.handleCommand(QStringList() << "sync" << "9999" << "play" << "0").startsWith("LIVE|syncerror|"));
+}
+
+void WebAccessLive_Test::autopilotAndDrop()
+{
+    // the looks: never the same main colour twice, contrasting pairs in
+    // "festa", neighbours in "calmo", always QLC+ palette colours
+    const QStringList &pal = WebAccessLive::autoPalette();
+    const QStringList styles = { "festa", "calmo", "mix" };
+    for (const QString &style : styles)
+    {
+        int prev = -1;
+        for (int step = 0; step < 60; step++)
+        {
+            const WebAccessLive::AutoLook look = WebAccessLive::autoLook(7, step, style, prev);
+            QVERIFY(look.colorIndex != prev);
+            QVERIFY(pal.contains(look.a.name().mid(1)));
+            QVERIFY(pal.contains(look.b.name().mid(1)));
+            QVERIFY(look.a != look.b);
+            const int bi = pal.indexOf(look.b.name().mid(1));
+            const int dist = qMin((bi - look.colorIndex + 8) % 8, (look.colorIndex - bi + 8) % 8);
+            if (style == "festa")
+            {
+                QVERIFY(dist >= 3);
+                QVERIFY(look.dimFx != WebAccessLive::DimFxNone);
+            }
+            else if (style == "calmo")
+                QCOMPARE(dist, 1);
+            prev = look.colorIndex;
+        }
+    }
+    QCOMPARE(WebAccessLive::autoPeriodMs(120, 4), 8000);
+    QCOMPARE(WebAccessLive::autoPeriodMs(128, 1), 1875);
+    QCOMPARE(WebAccessLive::buildStrobeSpeed(0, 120), 40);
+    QCOMPARE(WebAccessLive::buildStrobeSpeed(4000, 120), 255);   // 8 beats at 120 BPM
+    QCOMPARE(WebAccessLive::buildStrobeSpeed(9000, 120), 255);
+    QVERIFY(WebAccessLive::buildStrobeSpeed(2000, 120) > 40);
+    QVERIFY(WebAccessLive::buildStrobeSpeed(2000, 120) < 255);
+
+    Fixture *a = buildLed(0);
+    Fixture *b = buildLed(6);
+    Fixture *c = buildLed(12);
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "bpm" << "120");
+
+    auto rgb = [&live](Fixture *f)
+    {
+        const QMap<QPair<quint32, quint32>, uchar> v = live.computeValues();
+        return QColor(v.value(qMakePair(f->id(), quint32(1))),
+                      v.value(qMakePair(f->id(), quint32(2))),
+                      v.value(qMakePair(f->id(), quint32(3))));
+    };
+
+    QString reply = live.handleCommand(QStringList() << "auto" << "on" << "8" << "festa");
+    QCOMPARE(stateField(reply, 17), QString("1"));
+    QCOMPARE(stateField(reply, 18), QString("8"));
+    QCOMPARE(stateField(reply, 19), QString("festa"));
+    QVERIFY(stateField(reply, 11) != "none");     // a dimmer effect runs
+    QCOMPARE(live.autoStep(), 1);
+    const QColor first = rgb(a);
+    QVERIFY(first != QColor(0, 0, 0));
+    QVERIFY(rgb(b) != first);                     // odd fixtures: the second colour
+    QCOMPARE(rgb(c), first);
+
+    live.handleCommand(QStringList() << "auto" << "next");
+    QCOMPARE(live.autoStep(), 2);
+    QVERIFY(rgb(a) != first);
+
+    // BUILD while held: strobe on, speeding up; let go = DROP
+    reply = live.handleCommand(QStringList() << "build" << "1");
+    QCOMPARE(stateField(reply, 20), QString("1"));
+    QCOMPARE(stateField(reply, 5), QString("1"));
+    QCOMPARE(stateField(reply, 6), QString("40"));
+    QTRY_VERIFY_WITH_TIMEOUT(live.handleCommand(QStringList() << "state").section('|', 6, 6).toInt() > 40, 2000);
+    const QColor beforeDrop = rgb(a);
+    reply = live.handleCommand(QStringList() << "build" << "0");
+    QCOMPARE(stateField(reply, 20), QString("0"));
+    QCOMPARE(stateField(reply, 5), QString("0"));   // strobe off
+    QCOMPARE(stateField(reply, 7), QString("1"));   // everything full for a beat
+    QCOMPARE(live.autoStep(), 3);                   // and a new look under it
+    QTRY_COMPARE_WITH_TIMEOUT(stateField(live.handleCommand(QStringList() << "state"), 7), QString("0"), 2000);
+    QVERIFY(rgb(a) != beforeDrop);
+
+    // the autopilot changes by itself, following the tempo
+    live.handleCommand(QStringList() << "bpm" << "300");
+    live.handleCommand(QStringList() << "auto" << "on" << "1");   // 1 bar at 300 BPM = 0.8 s
+    QTRY_VERIFY_WITH_TIMEOUT(live.autoStep() >= 5, 4000);
+
+    // command line
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Auto Off").startsWith("LIVE|cmd|ok|"));
+    QVERIFY(!live.autoActive());
+    const int stopped = live.autoStep();
+    QTest::qWait(1000);
+    QCOMPARE(live.autoStep(), stopped);
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Auto On 4 Calmo").startsWith("LIVE|cmd|ok|"));
+    reply = live.handleCommand(QStringList() << "state");
+    QCOMPARE(stateField(reply, 17), QString("1"));
+    QCOMPARE(stateField(reply, 18), QString("4"));
+    QCOMPARE(stateField(reply, 19), QString("calmo"));
+    QVERIFY(live.handleCommand(QStringList() << "cmdline" << "Drop").startsWith("LIVE|cmd|ok|"));
+    QCOMPARE(stateField(live.handleCommand(QStringList() << "state"), 7), QString("1"));
+
+    // release / give back stops everything
+    live.handleCommand(QStringList() << "giveback");
+    QVERIFY(!live.autoActive());
+    QVERIFY(!live.buildActive());
+    QTest::qWait(400);
+    QVERIFY(live.computeValues().isEmpty());
+
+    // a build on dark fixtures gets a look first, so the strobe shows something
+    WebAccessLive dark(m_doc);
+    dark.handleCommand(QStringList() << "build" << "1");
+    QVERIFY(!dark.computeValues().isEmpty());
+    QVERIFY(dark.autoStep() == 1);
+    dark.handleCommand(QStringList() << "build" << "0");
+}
+
+void WebAccessLive_Test::releasedStrobeGoesBack()
+{
+    // the strobe channel is LTP: when the Live lets go of it, it must not keep strobing
+    Fixture *led = buildLed(0);
+    WebAccessLive live(m_doc);
+    QList<Universe*> unis = m_doc->inputOutputMap()->claimUniverses();
+    live.handleCommand(QStringList() << "strobe" << "1" << "128");
+    live.writeDMX(m_doc->masterTimer(), unis);
+    for (Universe *u : unis) u->processFaders(20);
+    const uchar strobing = uchar(unis[0]->preGMValue(5));
+    QVERIFY(strobing >= 20);
+    live.handleCommand(QStringList() << "giveback");
+    live.writeDMX(m_doc->masterTimer(), unis);
+    for (Universe *u : unis) u->processFaders(20);
+    QCOMPARE(int(uchar(unis[0]->preGMValue(5))), int(led->channel(5)->defaultValue()));
+    m_doc->inputOutputMap()->releaseUniverses(false);
 }
 
 QTEST_MAIN(WebAccessLive_Test)

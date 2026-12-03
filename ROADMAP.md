@@ -71,3 +71,7 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - Linha de comandos: `Executor 3 At 50`, `Executor 3 Go`, `Bpm 120`, `Sync On`.
 - Modo Caverna (🦇): ecrã cheio para o espetáculo, ecrã sempre ligado, sair a segurar 1 s.
 - Luz de sala (🚨): tudo a branco 100% acima de tudo; volta ao estado anterior ao desligar.
+- 🤖 Piloto automático: muda cores e efeito sozinho ao ritmo (1/2/4/8/16 compassos, estilos Festa/Calmo/Mistura), nunca repete a cor; nas luzes escolhidas ou em todas (Caverna). Comandos `Auto On 8 Festa`, `Auto Next`, `Auto Off`.
+- BUILD ⇢ DROP: segurar acelera o strobe durante 8 batidas; largar = tudo a fundo uma batida e look novo (o piloto recomeça a frase no drop). Comando `Drop`.
+- Correção: canais LTP (strobe, macros de cor) largados pelo Live voltam ao valor por defeito — antes a luz podia ficar a piscar depois de DEVOLVER.
+- Correção: instalador Windows sem `libwinpthread-1.dll` — o plugin de áudio não carregava (sem MP3/WAV no Show Manager). O CI agora verifica as DLLs e descodifica um MP3 de teste.

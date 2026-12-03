@@ -278,6 +278,14 @@ body.emergency #emergBanner { display: block; }
 .cv-fx .btn { min-height: 90px; font-size: 22px; font-weight: 900; min-width: 0; }
 .beatrow { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 8px; align-items: center; margin-top: 12px; }
 .beatrow .btn { min-width: 0; }
+.autorow { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: 8px; align-items: center; margin-top: 10px; }
+.autorow .btn, .autorow select { min-width: 0; }
+.btn.build { width: 100%; margin-top: 10px; min-height: 64px; font-size: 20px; font-weight: 900; letter-spacing: .04em;
+  background: linear-gradient(90deg, #2a1a3a, #5a1630); border-color: #b0306a; touch-action: none; user-select: none; -webkit-user-select: none; }
+.btn.build.on { background: linear-gradient(90deg, #ff3b7a, #ffd400); color: #1a0010; border-color: #ffd400; animation: buildpulse .25s infinite alternate; }
+@keyframes buildpulse { from { filter: brightness(1); } to { filter: brightness(1.35); } }
+.cv-auto { display: grid; grid-template-columns: 1fr 0.6fr 1.4fr; gap: 10px; margin-top: 10px; }
+.cv-auto .btn { min-height: 80px; font-size: 20px; font-weight: 900; min-width: 0; margin: 0; }
 .bpmval { font-size: 14px; color: var(--muted, #8a96a8); white-space: nowrap; }
 .bpmval b { font-size: 22px; color: var(--fg, #fff); }
 .tapbtn.on { background: var(--warn); border-color: var(--warn); color: #1a1000; }
@@ -491,6 +499,20 @@ body.emergency #emergBanner { display: block; }
         <button class="btn tapbtn" id="ltTap">TAP</button>
         <span class="bpmval"><b id="ltBpm">--</b> BPM</span>
       </div>
+      <h2 style="margin-top:14px">Piloto automático</h2>
+      <div class="autorow">
+        <button class="btn" id="ltAuto">🤖 AUTO</button>
+        <select id="ltAutoBars" aria-label="Muda de look a cada">
+          <option value="1">1 compasso</option><option value="2">2 compassos</option>
+          <option value="4" selected>4 compassos</option><option value="8">8 compassos</option><option value="16">16 compassos</option>
+        </select>
+        <select id="ltAutoStyle" aria-label="Estilo">
+          <option value="festa">Festa</option><option value="calmo">Calmo</option><option value="mix">Mistura</option>
+        </select>
+        <button class="btn" id="ltAutoNext" title="Look seguinte já">⏭</button>
+      </div>
+      <button class="btn build" id="ltBuild">SEGURA: BUILD ⇢ LARGA: DROP</button>
+      <div class="hint" style="margin-top:4px"><b>AUTO</b> muda as cores e o efeito sozinho ao ritmo (TAP ou Music Reactive), nas luzes selecionadas ou em todas. <b>BUILD</b>: enquanto seguras o strobe vai acelerando; quando largas é o <b>DROP</b>: tudo a fundo uma batida e look novo.</div>
       <div class="hint" style="margin-top:4px">Com <b>AO RITMO</b> ligado, strobe, respirar, arco-íris, polícia, saltar cores e onda de cor seguem a música em vez da velocidade. Bate no <b>TAP</b> 4 vezes ao ritmo.</div>
       <div class="row" style="margin:12px 0 0">
         <button class="btn" id="ltLocate" style="flex:1">LOCALIZAR</button>
@@ -961,6 +983,11 @@ body.emergency #emergBanner { display: block; }
     <div class="cv-bpm"><b id="cvBpm">--</b><small>BPM</small></div>
     <button class="btn" id="cvSync">♪ AO RITMO</button>
   </div>
+  <div class="cv-auto">
+    <button class="btn" id="cvAuto">🤖 AUTO</button>
+    <button class="btn" id="cvAutoNext">⏭</button>
+    <button class="btn build" id="cvBuild" style="margin:0;min-height:80px">BUILD ⇢ DROP</button>
+  </div>
   <div class="cv-h">COR DE TODAS AS LUZES</div>
   <div class="cv-cols" id="cvCols"></div>
   <div class="cv-h">MEMÓRIAS</div>
@@ -1033,6 +1060,8 @@ body.emergency #emergBanner { display: block; }
         state.all = p[14] === undefined ? -1 : +p[14];
         state.sync = +p[15] || 0;
         state.held = +p[16] || 0;
+        state.auto = +(p[17] || 0); state.bars = +(p[18] || 4); state.style = p[19] || "festa";
+        state.build = +(p[20] || 0);
         renderState();
       } else if (p[1] === "functions") {
         functions = [];
@@ -1135,6 +1164,10 @@ body.emergency #emergBanner { display: block; }
   function renderState() {
     for (const id of ["bpm", "ltBpm", "cvBpm"]) $(id).textContent = state.bpm > 0 ? state.bpm : "--";
     for (const id of ["ltSync", "cvSync"]) $(id).classList.toggle("on", !!state.sync);
+    for (const id of ["ltAuto", "cvAuto"]) $(id).classList.toggle("on", !!state.auto);
+    for (const id of ["ltBuild", "cvBuild"]) $(id).classList.toggle("on", !!state.build);
+    if (state.auto && document.activeElement !== $("ltAutoBars")) $("ltAutoBars").value = String(state.bars);
+    if (state.auto && document.activeElement !== $("ltAutoStyle")) $("ltAutoStyle").value = state.style;
     $("heldBar").classList.toggle("show", state.held > 0);
     $("heldTxt").textContent = state.held === 1 ? "Telemóvel a controlar 1 luz"
                                                 : "Telemóvel a controlar " + state.held + " luzes";
@@ -1285,6 +1318,31 @@ body.emergency #emergBanner { display: block; }
   $("giveBack").addEventListener("click", () => {
     live("giveback"); live("exstate"); live("looks");
   });
+  // autopilot: the lights change look by themselves to the beat
+  // Lights tab: on the lights picked in the list · Cave: on every light
+  function autoSend(onOff, targets) {
+    live("auto", onOff, $("ltAutoBars").value, $("ltAutoStyle").value, targets || [...ltSel].join(","));
+    setTimeout(() => live("looks"), 150);
+  }
+  $("ltAuto").addEventListener("click", () => { state.auto = state.auto ? 0 : 1; renderState(); autoSend(state.auto ? "on" : "off"); });
+  $("cvAuto").addEventListener("click", () => { state.auto = state.auto ? 0 : 1; renderState(); autoSend(state.auto ? "on" : "off", "all"); });
+  for (const id of ["ltAutoNext", "cvAutoNext"]) $(id).addEventListener("click", () => {
+    live("auto", "next"); setTimeout(() => live("looks"), 150);
+  });
+  for (const id of ["ltAutoBars", "ltAutoStyle"]) $(id).addEventListener("change", () => { if (state.auto) autoSend("on"); });
+  // BUILD while held, DROP on release (also if the finger slides off the button)
+  for (const id of ["ltBuild", "cvBuild"]) {
+    const b = $(id);
+    let held = false;
+    const down = (e) => { e.preventDefault(); if (held) return; held = true; try { b.setPointerCapture(e.pointerId); } catch (_) {}
+                          state.build = 1; renderState(); live("build", 1); };
+    const up = () => { if (!held) return; held = false; state.build = 0; renderState(); live("build", 0);
+                       setTimeout(() => live("looks"), 150); };
+    b.addEventListener("pointerdown", down);
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointercancel", up);
+    b.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
   for (const id of ["ltSync", "cvSync"]) $(id).addEventListener("click", () => {
     state.sync = state.sync ? 0 : 1; renderState(); live("fxsync", state.sync);
   });
@@ -2588,7 +2646,7 @@ body.emergency #emergBanner { display: block; }
   try { const t = localStorage.getItem("live.tab"); if (t) showTab(t); } catch (e) {}
   connect();
   // blackout/GM/BPM can also change from the desktop or a MIDI controller
-  setInterval(() => live("state"), 2000);
+  setInterval(() => { live("state"); if (state.auto) live("looks"); }, 2000);
 })();
 </script>
 </body>

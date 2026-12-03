@@ -25,6 +25,8 @@
 #include <climits>
 #include <QtMath>
 #include <QHash>
+#include <QTimer>
+#include <QDateTime>
 
 #include "webaccesslive.h"
 #include "livecommandline.h"
@@ -128,6 +130,9 @@ WebAccessLive::WebAccessLive(Doc *doc)
 
 WebAccessLive::~WebAccessLive()
 {
+    delete m_autoTimer;
+    delete m_buildTimer;
+    delete m_dropTimer;
     delete m_designJob;
     if (m_sync)
         m_sync->release();
@@ -1469,6 +1474,7 @@ void WebAccessLive::setColor(const QString &hex)
 
 void WebAccessLive::releaseAll()
 {
+    stopAutoAndBuild();
     m_strobe = false;
     m_blinder = false;
     m_colors.clear();
@@ -1487,6 +1493,252 @@ void WebAccessLive::releaseAll()
     m_highlight.clear();
     m_testChannels.clear();
     rebuild();
+}
+
+
+/*********************************************************************
+ * Autopilot and build/drop
+ *********************************************************************/
+
+const QStringList &WebAccessLive::autoPalette()
+{
+    // the QLC+ colours of the Live page, in hue order (white kept out:
+    // it is what the drop flashes)
+    static const QStringList palette = {
+        "ff0000", "ff9900", "ffff00", "00ff00", "00ffff", "0000ff", "9900ff", "ff00ff" };
+    return palette;
+}
+
+static quint32 autoHash(quint32 x)
+{
+    x ^= x >> 16; x *= 0x7feb352dU;
+    x ^= x >> 15; x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+WebAccessLive::AutoLook WebAccessLive::autoLook(quint32 seed, int step, const QString &style,
+                                               int prevColor)
+{
+    const QStringList &pal = autoPalette();
+    const int n = pal.count();
+    const quint32 h = autoHash(seed * 2654435761U + quint32(step) * 40503U + 17U);
+
+    QString st = style;
+    if (st == "mix")
+        st = (step / 4) % 2 == 0 ? "festa" : "calmo";   // 4 looks of each, in turn
+
+    AutoLook look;
+    // never the same main colour twice in a row
+    int idx = int(h % quint32(n));
+    if (prevColor >= 0 && prevColor < n)
+        idx = (prevColor + 1 + int(h % quint32(n - 1))) % n;
+    look.colorIndex = idx;
+    look.a = QColor("#" + pal.at(idx));
+
+    if (st == "calmo")
+    {
+        // neighbour colours and slow, soft movement
+        const int side = (h >> 8) & 1 ? 1 : n - 1;
+        look.b = QColor("#" + pal.at((idx + side) % n));
+        static const int calm[] = { DimFxWave, DimFxNone, DimFxWave, DimFxSaw };
+        look.dimFx = calm[(h >> 12) % 4];
+    }
+    else
+    {
+        // contrasting colours (3 to 5 steps away on the wheel) and punchy effects
+        look.b = QColor("#" + pal.at((idx + 3 + int((h >> 8) % 3)) % n));
+        static const int party[] = { DimFxChase, DimFxBounce, DimFxAlternate,
+                                     DimFxPulse, DimFxSparkle, DimFxChase };
+        look.dimFx = party[(h >> 12) % 6];
+    }
+    return look;
+}
+
+int WebAccessLive::autoPeriodMs(int bpm, int bars)
+{
+    bpm = qBound(20, bpm, 300);
+    bars = qBound(1, bars, 32);
+    return int(qRound64(60000.0 / bpm * 4 * bars));
+}
+
+int WebAccessLive::buildStrobeSpeed(qint64 ms, int bpm)
+{
+    // from a slow flicker to the fastest strobe over 8 beats
+    const double total = 60000.0 / qBound(20, bpm, 300) * 8;
+    const double t = qBound(0.0, double(ms) / total, 1.0);
+    return int(qRound(40 + 215 * t * t));
+}
+
+void WebAccessLive::autoNext()
+{
+    if (m_autoTargets.isEmpty())
+    {
+        for (const Fixture *fxi : m_doc->fixtures())
+            m_autoTargets.append(fxi->id());
+        std::sort(m_autoTargets.begin(), m_autoTargets.end());
+    }
+    if (m_autoTargets.isEmpty())
+        return;
+
+    const AutoLook look = autoLook(m_autoSeed, m_autoStep++, m_autoStyle, m_autoPrevColor);
+    m_autoPrevColor = look.colorIndex;
+
+    QStringList even, odd;
+    for (int i = 0; i < m_autoTargets.count(); i++)
+        (i % 2 == 0 ? even : odd) << QString::number(m_autoTargets.at(i));
+
+    // per fixture effects of the Lights tab would fight the look
+    handleCommand({ "fxset", QStringList(even + odd).join(','), "effect", "0" });
+    // lit even when the show keeps the dimmers down (a level chosen by hand stays)
+    QStringList unlit;
+    for (quint32 id : m_autoTargets)
+        if (!m_levels.contains(id))
+            unlit << QString::number(id);
+    if (!unlit.isEmpty())
+        handleCommand({ "fxset", unlit.join(','), "level", "255" });
+    handleCommand({ "fxset", even.join(','), "color", look.a.name().mid(1) });
+    if (!odd.isEmpty())
+        handleCommand({ "fxset", odd.join(','), "color", look.b.name().mid(1) });
+
+    m_dimTargets.clear();
+    for (quint32 id : m_autoTargets)
+        m_dimTargets.insert(id);
+    m_dimFxMode = look.dimFx;
+    m_dimFxBpm = true;
+    rebuild();
+}
+
+void WebAccessLive::setAuto(bool on, int bars, const QString &style, const QString &targets)
+{
+    if (bars > 0)
+        m_autoBars = qBound(1, bars, 32);
+    if (style == "festa" || style == "calmo" || style == "mix")
+        m_autoStyle = style;
+
+    if (!on)
+    {
+        if (m_autoTimer)
+            m_autoTimer->stop();
+        m_autoOn = false;
+        return;
+    }
+
+    if (m_autoTimer == nullptr)
+    {
+        m_autoTimer = new QTimer();
+        m_autoTimer->setSingleShot(true);
+        QObject::connect(m_autoTimer, &QTimer::timeout, [this]()
+        {
+            if (!m_autoOn)
+                return;
+            autoNext();
+            // the period follows the tempo (TAP or Music Reactive) at every change
+            m_autoTimer->start(autoPeriodMs(m_doc->inputOutputMap()->bpmNumber(), m_autoBars));
+        });
+    }
+
+    // the lights it plays on: "all", a list of ids, or the DJ selection
+    QList<quint32> chosen;
+    if (targets == "all")
+    {
+        for (const Fixture *fxi : m_doc->fixtures())
+            chosen.append(fxi->id());
+    }
+    else if (!targets.isEmpty())
+    {
+        for (const QString &id : targets.split(',', Qt::SkipEmptyParts))
+            if (m_doc->fixture(id.toUInt()) != nullptr)
+                chosen.append(id.toUInt());
+    }
+    else if (!m_autoOn)
+    {
+        for (quint32 id : m_selection)
+            chosen.append(id);
+    }
+    std::sort(chosen.begin(), chosen.end());
+
+    if (!m_autoOn || (!chosen.isEmpty() && chosen != m_autoTargets))
+    {
+        if (!m_autoOn)
+        {
+            m_autoSeed = quint32(QDateTime::currentMSecsSinceEpoch());
+            m_autoStep = 0;
+        }
+        m_autoOn = true;
+        m_autoTargets = chosen;     // empty: every fixture (filled by autoNext)
+        autoNext();
+    }
+    m_autoTimer->start(autoPeriodMs(m_doc->inputOutputMap()->bpmNumber(), m_autoBars));
+}
+
+void WebAccessLive::setBuild(bool on)
+{
+    const int bpm = m_doc->inputOutputMap()->bpmNumber();
+    if (on)
+    {
+        if (m_buildOn)
+            return;
+        if (m_dropTimer)
+            m_dropTimer->stop();
+        m_buildOn = true;
+        m_buildClock.start();
+        // a strobe on dark fixtures shows nothing: no colour yet = a look first
+        if (m_colors.isEmpty() && m_levels.isEmpty() && m_allLevel <= 0)
+        {
+            if (!m_autoOn)
+                m_autoTargets.clear();
+            autoNext();
+        }
+        setBlinder(false);
+        setStrobe(true, buildStrobeSpeed(0, bpm));
+        if (m_buildTimer == nullptr)
+        {
+            m_buildTimer = new QTimer();
+            m_buildTimer->setInterval(100);
+            QObject::connect(m_buildTimer, &QTimer::timeout, [this]()
+            {
+                if (!m_buildOn)
+                    return;
+                setStrobe(true, buildStrobeSpeed(m_buildClock.elapsed(),
+                                                 m_doc->inputOutputMap()->bpmNumber()));
+            });
+        }
+        m_buildTimer->start();
+        return;
+    }
+
+    if (!m_buildOn)
+        return;
+    // DROP: strobe off, everything full for one beat, then a new look
+    m_buildOn = false;
+    if (m_buildTimer)
+        m_buildTimer->stop();
+    setStrobe(false, -1);
+    setBlinder(true);
+    autoNext();
+    if (m_autoOn && m_autoTimer)
+        m_autoTimer->start(autoPeriodMs(bpm, m_autoBars));   // the phrase starts on the drop
+
+    if (m_dropTimer == nullptr)
+    {
+        m_dropTimer = new QTimer();
+        m_dropTimer->setSingleShot(true);
+        QObject::connect(m_dropTimer, &QTimer::timeout, [this]() { setBlinder(false); });
+    }
+    m_dropTimer->start(qMax(150, 60000 / qBound(20, bpm, 300)));
+}
+
+void WebAccessLive::stopAutoAndBuild()
+{
+    m_autoOn = false;
+    m_buildOn = false;
+    if (m_autoTimer)
+        m_autoTimer->stop();
+    if (m_buildTimer)
+        m_buildTimer->stop();
+    if (m_dropTimer)
+        m_dropTimer->stop();
 }
 
 /*********************************************************************
@@ -1542,6 +1794,26 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
     if (m_dirty)
     {
         m_dirty = false;
+
+        // LTP channels (strobe, colour macro, pan/tilt...) keep their last
+        // value when nobody writes them: the ones the Live lets go of go back
+        // to the channel default, or a fixture would keep strobing after a
+        // release. A running scene writes them again in the same tick
+        for (const QPair<quint32, quint32> &key : std::as_const(m_ownedKeys))
+        {
+            if (m_values.contains(key))
+                continue;
+            const Fixture *fxi = m_doc->fixture(key.first);
+            const QLCChannel *ch = fxi ? fxi->channel(key.second) : nullptr;
+            if (ch == nullptr || ch->group() == QLCChannel::Intensity)
+                continue;
+            if (int(fxi->universe()) < universes.count())
+                universes[fxi->universe()]->write(int(fxi->address() + key.second),
+                                                  ch->defaultValue(), true);
+        }
+        m_ownedKeys.clear();
+        for (auto kit = m_values.cbegin(); kit != m_values.cend(); ++kit)
+            m_ownedKeys.insert(kit.key());
 
         // Start from scratch every time something changes: released channels
         // go back to whatever the rest of the show is doing
@@ -1637,7 +1909,7 @@ QString WebAccessLive::stateMessage() const
     for (quint32 id : m_selection)
         sel << QString::number(id);
     std::sort(sel.begin(), sel.end());
-    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15")
+    return QString("LIVE|state|%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15|%16|%17|%18|%19")
             .arg(io->blackout() ? 1 : 0)
             .arg(io->grandMasterValue())
             .arg(io->bpmNumber())
@@ -1652,7 +1924,11 @@ QString WebAccessLive::stateMessage() const
             .arg(m_emergency ? 1 : 0)
             .arg(m_allLevel)
             .arg(m_fxSync ? 1 : 0)
-            .arg(m_heldCount);
+            .arg(m_heldCount)
+            .arg(m_autoOn ? 1 : 0)
+            .arg(m_autoBars)
+            .arg(m_autoStyle)
+            .arg(m_buildOn ? 1 : 0);
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -2024,6 +2300,27 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setTestChannel(arg(1).toUInt(), arg(2).toUInt(), arg(3).toInt());
     else if (cmd == "release")
         releaseAll();
+    else if (cmd == "auto")
+    {
+        // auto|on/off/next|<bars>|<festa/calmo/mix>|<all or ids>: the lights change look by themselves
+        if (arg(1) == "next")
+        {
+            if (!m_autoOn)
+                m_autoTargets.clear();
+            autoNext();
+            if (m_autoOn && m_autoTimer)
+                m_autoTimer->start(autoPeriodMs(io->bpmNumber(), m_autoBars));
+        }
+        else
+            setAuto(arg(1) == "on" || arg(1) == "1", arg(2).toInt(), arg(3), arg(4));
+        return stateMessage();
+    }
+    else if (cmd == "build")
+    {
+        // build|1 while held (strobe speeds up), build|0 = DROP
+        setBuild(arg(1) == "1" || arg(1) == "on");
+        return stateMessage();
+    }
     else if (cmd == "syncshows" || cmd == "sync")
     {
         // the /player page on the sound PC: the Show follows its music

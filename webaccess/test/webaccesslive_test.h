@@ -78,6 +78,8 @@ private slots:
     void claudeScriptDesign();
     void designToQlcFunctions();
     void showFollowsSoundPc();
+    void autopilotAndDrop();
+    void releasedStrobeGoesBack();
 
 private:
     Fixture *buildLed(quint32 address);

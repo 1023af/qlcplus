@@ -77,6 +77,9 @@ const QList<QPair<QString, QStringList>> &keywordTable()
         { "EXECUTOR",  { "executor", "exec", "ex", "executores" } },
         { "BPM",       { "bpm" } },
         { "SYNC",      { "sync", "ritmo" } },
+        { "AUTO",      { "auto", "autopilot", "piloto" } },
+        { "DROP",      { "drop" } },
+        { "NEXT",      { "next", "proximo", "seguinte" } },
         { "PLUS",      { "+" } },
         { "MINUS",     { "-" } },
         { "EQUALS",    { "=" } },
@@ -175,6 +178,8 @@ QStringList LiveCommandLine::help()
         "All At 60  — acende todas as luzes a 60%  ·  All At 0 — devolve ao show",
         "Executor 3 At 50  ·  Executor 3 Go  ·  Executor 3 Off  ·  Executor 2.4 At Full (página 2)",
         "Bpm 120  — muda o ritmo  ·  Sync On / Sync Off — efeitos das luzes ao ritmo",
+        "Auto On 8 Festa  ·  Auto Next  ·  Auto Off  — piloto automático (muda de look a cada 8 compassos)",
+        "Drop  — tudo a fundo uma batida e look novo",
         "Go  ·  Go-  ·  Goto Cue 5",
         "Store Cue 5 \"Abertura\"  ·  Store Scene \"Final\"  ·  Store Memory \"Azul\"",
         "Memory 2  ·  Memory \"Azul\"  — chama uma memória",
@@ -739,6 +744,43 @@ LiveCommandLine::Result LiveCommandLine::executeOne(const QList<Token> &t, int d
         r.message = off ? QObject::tr("Efeitos das luzes com a velocidade própria")
                         : QObject::tr("Efeitos das luzes ao ritmo (%1 BPM)")
                               .arg(m_doc->inputOutputMap()->bpmNumber());
+        return r;
+    }
+    if (first == "AUTO")
+    {
+        // Auto / Auto On 8 / Auto On 4 Calmo / Auto Off / Auto Next
+        QString state = m_live->autoActive() ? "off" : "on";
+        int bars = 0;
+        QString style;
+        for (int k = 1; k < t.count(); k++)
+        {
+            const QString w = plain(t.at(k).text);
+            if (t.at(k).key == "ON")
+                state = "on";
+            else if (t.at(k).key == "OFF")
+                state = "off";
+            else if (t.at(k).key == "NEXT" || t.at(k).key == "PLUS")
+                state = "next";
+            else if (t.at(k).type == Number)
+                bars = t.at(k).text.toInt();
+            else if (w == "festa" || w == "calmo" || w == "mix")
+                style = w;
+        }
+        m_live->handleCommand({ "auto", state, QString::number(bars), style });
+        if (state == "off")
+            r.message = QObject::tr("Piloto automático desligado (fica o look atual)");
+        else if (state == "next")
+            r.message = QObject::tr("Look seguinte");
+        else
+            r.message = QObject::tr("Piloto automático ligado: muda de %1 em %1 compassos")
+                            .arg(m_live->m_autoBars);
+        return r;
+    }
+    if (first == "DROP")
+    {
+        m_live->handleCommand({ "build", "1" });
+        m_live->handleCommand({ "build", "0" });
+        r.message = QObject::tr("DROP!");
         return r;
     }
     if (first == "EXECUTOR")
