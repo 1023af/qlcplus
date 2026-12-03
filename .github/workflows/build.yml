@@ -449,6 +449,54 @@ jobs:
           cd /c/qlcplus
           ${{ env.QTDIR }}/bin/windeployqt --no-compiler-runtime --qmldir $SRC_DIR/qmlui/qml qlcplus5.exe qlcplusengine.dll plugins/dmxusb.dll
 
+      - name: Check audio DLLs and MP3 decoding
+        shell: msys2 {0}
+        run: |
+          # 1) every DLL the audio plugin needs must ship with QLC+
+          #    (anything missing is copied from CLANG64 and listed here)
+          APP=/c/qlcplus
+          ls /c/Windows/System32 | tr 'A-Z' 'a-z' > /tmp/sys.txt
+          declare -A seen
+          missing=0
+          check() {
+            local f="$1"
+            for dep in $(llvm-objdump -p "$f" | awk '/DLL Name:/ {print $3}'); do
+              local low=$(echo "$dep" | tr 'A-Z' 'a-z')
+              [ -n "${seen[$low]}" ] && continue
+              seen[$low]=1
+              case "$low" in api-ms-*|ext-ms-*) continue;; esac
+              local here=$(ls "$APP" | grep -i -x "$dep" | head -1)
+              if [ -n "$here" ]; then check "$APP/$here"; continue; fi
+              grep -q -x "$low" /tmp/sys.txt && continue
+              local qt=$(ls "${{ env.QTDIR }}/bin" | grep -i -x "$dep" | head -1)
+              if [ -n "$qt" ]; then echo "Qt DLL not deployed: $dep"; continue; fi
+              local sys=$(ls /clang64/bin | grep -i -x "$dep" | head -1)
+              if [ -n "$sys" ]; then
+                echo "::warning::missing DLL $dep (needed by $(basename "$f")) - copied from CLANG64"
+                cp "/clang64/bin/$sys" "$APP/"
+                check "$APP/$sys"
+              else
+                echo "::error::missing DLL $dep (needed by $(basename "$f"))"
+                missing=1
+              fi
+            done
+          }
+          for f in "$APP"/Plugins/Audio/*.dll "$APP"/libsndfile-1.dll; do
+            echo "== $f"; check "$f"
+          done
+          [ $missing = 0 ] || exit 1
+
+          # 2) decode a real MP3 with the shipped libsndfile only
+          mkdir -p /tmp/mp3check && cd /tmp/mp3check
+          python3 -c "import wave,struct,math; w=wave.open('t.wav','wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(b''.join(struct.pack('<hh',int(8000*math.sin(i/20)),int(8000*math.sin(i/20))) for i in range(44100*3))); w.close()"
+          lame --quiet -b 192 t.wav 'Às Vezes.mp3'
+          cp 'Às Vezes.mp3' Slowj.mp3
+          clang -O1 -o sndfile_check.exe "$(cygpath -u "$GITHUB_WORKSPACE")/platforms/windows/sndfile_check.c" -I/clang64/include -L/clang64/lib -lsndfile
+          cp sndfile_check.exe "$APP/"
+          PATH="$(cygpath -u "$APP"):/c/Windows/System32" "$APP/sndfile_check.exe" Slowj.mp3
+          PATH="$(cygpath -u "$APP"):/c/Windows/System32" "$APP/sndfile_check.exe" t.wav
+          rm "$APP/sndfile_check.exe"
+
       - name: Build installation package
         shell: msys2 {0}
         run: |
