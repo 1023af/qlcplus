@@ -38,6 +38,7 @@ add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
     ../src/webaccesslive.cpp
     ../src/livecommandline.cpp
     ../src/scriptlighting.cpp
+    ../src/showsync.cpp
     ../src/theatrecueengine.cpp
     webaccesslive_test.cpp webaccesslive_test.h
 )

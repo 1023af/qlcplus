@@ -50,6 +50,7 @@ class Doc;
 class LiveCommandLine;
 
 class ScriptDesignJob;
+class ShowSync;
 
 class WebAccessLive final : public DMXSource
 {
@@ -257,7 +258,8 @@ private:
     int m_allLevel = -1;
     bool m_fxSync = false;
     int m_heldCount = 0;
-    ScriptDesignJob *m_designJob = nullptr;   // "script to lights" with Claude    // fixtures the phone holds right now  // per fixture effects follow the BPM (TAP)
+    ScriptDesignJob *m_designJob = nullptr;
+    ShowSync *m_sync = nullptr;     // a Show following the music of the sound PC (/player)   // "script to lights" with Claude    // fixtures the phone holds right now  // per fixture effects follow the BPM (TAP)
     bool m_emergency = false;
     uchar m_preEmergencyGm = 255;
     bool m_preEmergencyBlackout = false;

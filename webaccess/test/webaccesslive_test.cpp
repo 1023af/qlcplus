@@ -26,6 +26,11 @@
 #include "chaser.h"
 #include "scene.h"
 #include "scriptlighting.h"
+#include "showsync.h"
+#include "showfunction.h"
+#include "track.h"
+#include "audio.h"
+#include "show.h"
 #include "inputoutputmap.h"
 #include "qlcfixturemode.h"
 #include "qlcfixturedef.h"
@@ -1800,6 +1805,74 @@ void WebAccessLive_Test::designToQlcFunctions()
         { "title", "Outra" }, { "text", "" }, { "design", scenes } }).toJson(QJsonDocument::Compact)));
     const QString reply = live.handleCommand(QStringList() << "designcreate");
     QVERIFY2(reply.startsWith("LIVE|designcreated|") && !reply.contains("error"), qPrintable(reply));
+}
+
+void WebAccessLive_Test::showFollowsSoundPc()
+{
+    QVERIFY(!ShowSync::needsSeek(1000, 500, 1560));     // 60 ms apart: left alone
+    QVERIFY(ShowSync::needsSeek(1000, 500, 1800));      // 300 ms: jump
+    QVERIFY(ShowSync::needsSeek(1000, 500, 200));       // the music went back
+
+    // a Show with its music on one track and lights on another
+    Audio *song = new Audio(m_doc);
+    song->setName("Musica 1");
+    QVERIFY(m_doc->addFunction(song));
+    Scene *scene = new Scene(m_doc);
+    scene->setName("Luz");
+    QVERIFY(m_doc->addFunction(scene));
+    Show *show = new Show(m_doc);
+    show->setName("Show 1");
+    QVERIFY(m_doc->addFunction(show));
+    Track *music = new Track(Function::invalidId(), show);
+    music->setName("Musica");
+    show->addTrack(music);
+    ShowFunction *sf = music->createShowFunction(song->id());
+    sf->setDuration(60000);
+    Track *lights = new Track(Function::invalidId(), show);
+    show->addTrack(lights);
+    lights->createShowFunction(scene->id())->setDuration(5000);
+
+    WebAccessLive live(m_doc);
+    const QString list = live.handleCommand(QStringList() << "syncshows");
+    QVERIFY2(list.startsWith("LIVE|syncshows|"), qPrintable(list));
+    QVERIFY(list.contains(QString("|%1|Show 1|").arg(show->id())));
+    QVERIFY(list.endsWith("|Musica 1"));
+
+    // play: the Show runs, this PC does not play the music
+    QString reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "play" << "12000");
+    QVERIFY2(reply.startsWith(QString("LIVE|syncstate|%1|play|12000|0").arg(show->id())), qPrintable(reply));
+    QVERIFY(music->isMute());
+    QVERIFY(!lights->isMute());
+
+    // the music keeps going in step: no jump
+    reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "play" << "12040");
+    QVERIFY(reply.endsWith("|0"));
+    // the music jumped: the Show follows
+    reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "play" << "45000");
+    QVERIFY2(reply.endsWith("|1"), qPrintable(reply));
+
+    reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "pause" << "45100");
+    QVERIFY(reply.contains("|pause|"));
+
+    // stop: the music track gets its sound back
+    reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "stop");
+    QVERIFY(reply.contains("|stop|"));
+    QVERIFY(!music->isMute());
+
+    // a track the user muted stays muted
+    music->setMute(true);
+    live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "play" << "0");
+    live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "stop");
+    QVERIFY(music->isMute());
+
+    // a late pause of a Show this PC is not following changes nothing
+    music->setMute(false);
+    reply = live.handleCommand(QStringList() << "sync" << QString::number(show->id()) << "pause" << "500");
+    QVERIFY(reply.contains("|pause|"));
+    QVERIFY(!music->isMute());
+
+    // a Show that does not exist
+    QVERIFY(live.handleCommand(QStringList() << "sync" << "9999" << "play" << "0").startsWith("LIVE|syncerror|"));
 }
 
 QTEST_MAIN(WebAccessLive_Test)

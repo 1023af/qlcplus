@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QLC+ · Leitor com as luzes</title>
+<style>
+  :root { --bg: #0e1217; --card: #161c24; --line: #273140; --fg: #e8edf3; --dim: #8a96a8; --accent: #3da5ff; --on: #2fbf5a; --warn: #ffb020; --red: #ff4a4a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  header { display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--red); display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .dot.ok { background: var(--on); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .card h2 { margin: 0 0 8px; font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  .hint { color: var(--dim); font-size: 13px; }
+  button, select, input[type=file]::file-selector-button { font: inherit; color: var(--fg); background: #1d2633; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  select { width: 100%; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #setlist { display: grid; gap: 6px; margin-top: 10px; }
+  .song { display: grid; grid-template-columns: 34px 1fr 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  .song.now { border-color: var(--on); box-shadow: 0 0 0 1px var(--on) inset; }
+  .song .n { color: var(--dim); text-align: right; }
+  .song .file { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .song select { padding: 6px; }
+  .song.nomatch select { border-color: var(--warn); }
+  #now { font-size: 22px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #show { color: var(--dim); }
+  .transport { display: grid; grid-template-columns: 1fr 2fr 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .transport button { font-size: 20px; font-weight: 900; min-height: 64px; }
+  #play { background: #0d4a2a; border-color: var(--on); }
+  #play.pause { background: #4a3a0d; border-color: var(--warn); }
+  .time { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: var(--dim); margin-top: 10px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  #pos { height: 28px; }
+  #offsetVal { font-variant-numeric: tabular-nums; min-width: 70px; display: inline-block; text-align: right; }
+  #status { font-size: 13px; color: var(--dim); }
+  @media (max-width: 600px) { .song { grid-template-columns: 26px 1fr; } .song select, .song button { grid-column: 1 / -1; } .transport { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🎵 Leitor com as luzes</h1>
+    <span id="conn"><span class="dot" id="dot"></span><span id="connText">A ligar ao QLC+…</span></span>
+  </header>
+
+  <div class="card">
+    <h2>1 · As músicas</h2>
+    <div class="hint">Escolhe as músicas que estão neste PC. Cada uma liga-se ao Show do QLC+ que tem a mesma música (pelo nome); se não acertar, escolhe o Show à mão. O som sai por aqui para a mesa, o QLC+ só faz as luzes.</div>
+    <div class="row" style="margin-top:10px">
+      <input type="file" id="files" accept="audio/*" multiple>
+      <label class="row" style="gap:6px"><input type="checkbox" id="auto" checked> passar à seguinte no fim</label>
+    </div>
+    <div id="setlist"></div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Tocar</h2>
+    <div id="now">Nenhuma música escolhida</div>
+    <div id="show">—</div>
+    <input type="range" id="pos" min="0" max="1000" value="0" step="1" aria-label="Posição">
+    <div class="time"><span id="cur">0:00.0</span><span id="dur">0:00</span></div>
+    <div class="transport">
+      <button id="prev" title="Música anterior">⏮</button>
+      <button id="play" title="Tocar / pausa (espaço)">▶ TOCAR</button>
+      <button id="stop" title="Parar e voltar ao início">⏹</button>
+      <button id="next" title="Música seguinte">⏭</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <span>Volume</span><input type="range" id="vol" min="0" max="100" value="100" style="flex:1">
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Acertar as luzes com o som</h2>
+    <div class="hint">Se as luzes chegam antes do som, puxa para a esquerda; se chegam depois, para a direita. Fica guardado neste browser.</div>
+    <div class="row" style="margin-top:8px">
+      <span>Atraso das luzes</span>
+      <input type="range" id="offset" min="-500" max="500" step="5" value="0" style="flex:1">
+      <span id="offsetVal">0 ms</span>
+      <button id="offset0">0</button>
+    </div>
+    <div id="status"></div>
+  </div>
+</main>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const audio = $("audio");
+  let ws = null, connected = false;
+  let shows = [];           // {id, name, duration, audio}
+  let songs = [];           // {file, url, name, showId}
+  let current = -1;
+  let tick = 0;
+  let stopping = false;     // the pause of a stop is not sent
+
+  /* ---------------- connection ---------------- */
+  function send(...parts) {
+    if (ws && ws.readyState === 1) ws.send("QLC+LIVE|" + parts.join("|"));
+  }
+  function connect() {
+    ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/qlcplusWS");
+    ws.onopen = () => { connected = true; setConn(true); send("syncshows"); if (!audio.paused) syncNow(); };
+    ws.onclose = () => { connected = false; setConn(false); setTimeout(connect, 1500); };
+    ws.onmessage = (e) => {
+      const p = String(e.data).split("|");
+      if (p[0] !== "LIVE") return;
+      if (p[1] === "syncshows") {
+        shows = [];
+        for (let i = 2; i + 3 < p.length + 1; i += 4)
+          if (p[i] !== undefined && p[i] !== "") shows.push({ id: p[i], name: p[i + 1], duration: +p[i + 2], audio: p[i + 3] || "" });
+        songs.forEach((s) => { if (s.showId === "") s.showId = matchShow(s.name); });
+        renderSetlist(); renderNow();
+      } else if (p[1] === "syncstate") {
+        $("status").textContent = "QLC+: " + ({ play: "a tocar", pause: "em pausa", stop: "parado" }[p[3]] || p[3]) +
+          (+p[5] > 0 ? " · " + p[5] + " acertos de tempo" : "");
+      } else if (p[1] === "syncerror") {
+        $("status").textContent = "⚠️ " + p.slice(2).join("|");
+      }
+    };
+  }
+  function setConn(ok) {
+    $("dot").classList.toggle("ok", ok);
+    $("connText").textContent = ok ? "Ligado ao QLC+" : "Sem ligação ao QLC+ (a tentar outra vez…)";
+  }
+
+  /* ---------------- setlist ---------------- */
+  const norm = (t) => String(t).toLowerCase().replace(/\.[a-z0-9]{2,4}$/, "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  function matchShow(fileName) {
+    const f = norm(fileName);
+    let best = "";
+    for (const s of shows) {
+      const a = norm(s.audio), n = norm(s.name);
+      if (a && (a === f || f.includes(a) || a.includes(f))) return s.id;
+      if (!best && n && (f.includes(n) || n.includes(f))) best = s.id;
+    }
+    return best;
+  }
+  $("files").addEventListener("change", (e) => {
+    for (const file of e.target.files)
+      songs.push({ file, url: URL.createObjectURL(file), name: file.name, showId: matchShow(file.name) });
+    e.target.value = "";
+    renderSetlist();
+    if (current < 0 && songs.length) load(0, false);
+  });
+  function renderSetlist() {
+    const box = $("setlist"); box.innerHTML = "";
+    songs.forEach((s, i) => {
+      const row = document.createElement("div");
+      row.className = "song" + (i === current ? " now" : "") + (s.showId ? "" : " nomatch");
+      const n = document.createElement("span"); n.className = "n"; n.textContent = i + 1;
+      const f = document.createElement("span"); f.className = "file"; f.textContent = s.name; f.title = s.name;
+      const sel = document.createElement("select");
+      const none = document.createElement("option"); none.value = ""; none.textContent = "— sem luzes —"; sel.appendChild(none);
+      for (const sh of shows) {
+        const o = document.createElement("option"); o.value = sh.id;
+        o.textContent = sh.name + (sh.audio ? " (" + sh.audio + ")" : ""); sel.appendChild(o);
+      }
+      sel.value = s.showId;
+      sel.onchange = () => { s.showId = sel.value; renderSetlist(); if (i === current) { renderNow(); if (!audio.paused) syncNow(); } };
+      const go = document.createElement("button"); go.textContent = "▶"; go.title = "Tocar esta";
+      go.onclick = () => load(i, true);
+      row.append(n, f, sel, go); box.appendChild(row);
+    });
+  }
+  function showOf(song) { return shows.find((s) => s.id === song.showId); }
+  function renderNow() {
+    const s = songs[current];
+    $("now").textContent = s ? (current + 1) + " · " + s.name : "Nenhuma música escolhida";
+    const sh = s ? showOf(s) : null;
+    $("show").textContent = s ? (sh ? "💡 Luzes: " + sh.name : "Sem Show: só o som") : "—";
+    $("prev").disabled = current <= 0;
+    $("next").disabled = current < 0 || current >= songs.length - 1;
+  }
+
+  /* ---------------- playback ---------------- */
+  function load(i, play) {
+    if (i < 0 || i >= songs.length) return;
+    // the lights of the song before stop
+    const before = songs[current];
+    if (before && before.showId && i !== current) send("sync", before.showId, "stop");
+    current = i;
+    audio.src = songs[i].url;
+    audio.load();
+    renderSetlist(); renderNow();
+    if (play) audio.play();
+  }
+  function timeMs() {
+    const offset = +$("offset").value;
+    return Math.max(0, Math.round(audio.currentTime * 1000 + offset));
+  }
+  function syncNow() {
+    const s = songs[current];
+    if (!s || !s.showId) return;
+    send("sync", s.showId, audio.paused ? "pause" : "play", timeMs());
+  }
+  audio.addEventListener("play", () => {
+    $("play").textContent = "⏸ PAUSA"; $("play").classList.add("pause");
+    syncNow();
+    clearInterval(tick);
+    tick = setInterval(() => { syncNow(); }, 250);
+  });
+  audio.addEventListener("pause", () => {
+    $("play").textContent = "▶ TOCAR"; $("play").classList.remove("pause");
+    clearInterval(tick);
+    if (stopping) { stopping = false; return; }
+    syncNow();
+  });
+  audio.addEventListener("seeked", () => { if (!audio.paused) syncNow(); });
+  audio.addEventListener("ended", () => {
+    const s = songs[current];
+    if (s && s.showId) send("sync", s.showId, "stop");
+    if ($("auto").checked && current < songs.length - 1) load(current + 1, true);
+  });
+  const fmt = (t, tenths) => {
+    if (!isFinite(t)) t = 0;
+    const m = Math.floor(t / 60), sec = t - m * 60;
+    return m + ":" + (tenths ? sec.toFixed(1).padStart(4, "0") : String(Math.floor(sec)).padStart(2, "0"));
+  };
+  let dragging = false;
+  audio.addEventListener("timeupdate", () => {
+    $("cur").textContent = fmt(audio.currentTime, true);
+    $("dur").textContent = fmt(audio.duration, false);
+    if (!dragging && audio.duration) $("pos").value = Math.round(audio.currentTime / audio.duration * 1000);
+  });
+  $("pos").addEventListener("input", () => { dragging = true; });
+  $("pos").addEventListener("change", () => {
+    dragging = false;
+    if (audio.duration) audio.currentTime = $("pos").value / 1000 * audio.duration;
+  });
+  $("play").addEventListener("click", () => {
+    if (current < 0) return;
+    if (audio.paused) audio.play(); else audio.pause();
+  });
+  $("stop").addEventListener("click", () => {
+    stopping = !audio.paused;
+    audio.pause(); audio.currentTime = 0;
+    const s = songs[current];
+    if (s && s.showId) send("sync", s.showId, "stop");
+  });
+  $("prev").addEventListener("click", () => load(current - 1, !audio.paused));
+  $("next").addEventListener("click", () => load(current + 1, !audio.paused));
+  $("vol").addEventListener("input", () => { audio.volume = $("vol").value / 100; });
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") {
+      e.preventDefault(); $("play").click();
+    }
+  });
+
+  /* ---------------- offset ---------------- */
+  function setOffset(v) {
+    $("offset").value = v; $("offsetVal").textContent = (v > 0 ? "+" : "") + v + " ms";
+    try { localStorage.setItem("qlcPlayerOffset", String(v)); } catch (e) {}
+    if (!audio.paused) syncNow();
+  }
+  $("offset").addEventListener("input", () => setOffset(+$("offset").value));
+  $("offset0").addEventListener("click", () => setOffset(0));
+  try { setOffset(+(localStorage.getItem("qlcPlayerOffset") || 0)); } catch (e) { setOffset(0); }
+
+  window.addEventListener("beforeunload", () => {
+    const s = songs[current];
+    if (s && s.showId) send("sync", s.showId, "stop");
+  });
+
+  renderNow();
+  connect();
+})();
+</script>
+</body>
+</html>

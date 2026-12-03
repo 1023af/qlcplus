@@ -43,6 +43,7 @@
 #include "scene.h"
 #include "doc.h"
 #include "scriptlighting.h"
+#include "showsync.h"
 
 namespace
 {
@@ -128,6 +129,9 @@ WebAccessLive::WebAccessLive(Doc *doc)
 WebAccessLive::~WebAccessLive()
 {
     delete m_designJob;
+    if (m_sync)
+        m_sync->release();
+    delete m_sync;
     m_doc->masterTimer()->unregisterDMXSource(this);
 
     QList<Universe*> universes = m_doc->inputOutputMap()->claimUniverses();
@@ -2020,6 +2024,13 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setTestChannel(arg(1).toUInt(), arg(2).toUInt(), arg(3).toInt());
     else if (cmd == "release")
         releaseAll();
+    else if (cmd == "syncshows" || cmd == "sync")
+    {
+        // the /player page on the sound PC: the Show follows its music
+        if (m_sync == nullptr)
+            m_sync = new ShowSync(m_doc);
+        return cmd == "syncshows" ? m_sync->showsMessage() : m_sync->handle(args);
+    }
     else if (cmd == "scriptdesign")
     {
         // scriptdesign|local/ai|text: a look per scene of the script (or of a

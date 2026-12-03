@@ -1992,6 +1992,7 @@ QString WebAccess::getVCHTML()
             "<a class=\"button button-blue\" href=\"/simpleDesk\"><span>" + tr("Simple Desk") + "</span></a>\n"
 
             "<a class=\"button button-blue\" href=\"/live\"><span>" + tr("Live") + "</span></a>\n"
+            "<a class=\"button button-blue\" href=\"/player\"><span>" + tr("Player") + "</span></a>\n"
 
             "<a class=\"button button-blue\" href=\"/config\"><span>" + tr("Configuration") + "</span></a>\n"
 

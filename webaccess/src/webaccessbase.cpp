@@ -546,6 +546,17 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = QString::fromUtf8(page.readAll());
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl == "/player")
+    {
+        // the music player of the sound PC: the lights follow it
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        QFile page(":/webaccess/player.html");
+        if (!page.open(QIODevice::ReadOnly))
+            return CommonRequestResult::NotHandled;
+        content = QString::fromUtf8(page.readAll());
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl == "/simpleDesk")
     {
         if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))

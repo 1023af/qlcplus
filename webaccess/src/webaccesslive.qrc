@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/webaccess">
         <file alias="live.html">../res/live.html</file>
+        <file alias="player.html">../res/player.html</file>
     </qresource>
 </RCC>
