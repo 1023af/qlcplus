@@ -55,6 +55,11 @@
     <div class="row" style="margin-top:10px">
       <input type="file" id="files" accept="audio/*" multiple>
       <label class="row" style="gap:6px"><input type="checkbox" id="auto" checked> passar à seguinte no fim</label>
+      <button id="refresh" title="Pedir outra vez a lista de Shows ao QLC+">🔄 Atualizar Shows</button>
+    </div>
+    <div id="noShows" class="hint" style="display:none;margin-top:10px;color:var(--warn)">
+      ⚠️ O projeto aberto no QLC+ ainda não tem nenhum Show. No PC das luzes: <b>Show Manager → novo Show</b>, põe lá a mesma música (Audio),
+      cria as luzes (varinha 🪄, cenas à mão ou gravação ●) e guarda. A lista atualiza sozinha.
     </div>
     <div id="setlist"></div>
   </div>
@@ -119,6 +124,7 @@
         for (let i = 2; i + 3 < p.length + 1; i += 4)
           if (p[i] !== undefined && p[i] !== "") shows.push({ id: p[i], name: p[i + 1], duration: +p[i + 2], audio: p[i + 3] || "" });
         songs.forEach((s) => { if (s.showId === "") s.showId = matchShow(s.name); });
+        $("noShows").style.display = shows.length ? "none" : "";
         renderSetlist(); renderNow();
       } else if (p[1] === "syncstate") {
         $("status").textContent = "QLC+: " + ({ play: "a tocar", pause: "em pausa", stop: "parado" }[p[3]] || p[3]) +
@@ -270,6 +276,10 @@
     const s = songs[current];
     if (s && s.showId) send("sync", s.showId, "stop");
   });
+
+  $("refresh").addEventListener("click", () => send("syncshows"));
+  // new Shows made on the lights PC show up without reloading
+  setInterval(() => { if (audio.paused) send("syncshows"); }, 10000);
 
   renderNow();
   connect();
