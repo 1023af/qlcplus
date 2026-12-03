@@ -66,7 +66,12 @@ bool AudioDecoderSndFile::initialize(const QString &path)
 
     memset (&snd_info, 0, sizeof(snd_info));
     snd_info.format = 0;
+#if defined(Q_OS_WIN)
+    // the local 8-bit code page cannot hold every file name: use UTF-16
+    m_sndfile = sf_wchar_open(reinterpret_cast<LPCWSTR>(m_path.utf16()), SFM_READ, &snd_info);
+#else
     m_sndfile = sf_open(m_path.toLocal8Bit(), SFM_READ, &snd_info);
+#endif
     if (!m_sndfile)
     {
         qWarning("DecoderSndFile: failed to open: %s", qPrintable(m_path));

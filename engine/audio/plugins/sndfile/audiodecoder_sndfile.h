@@ -31,6 +31,12 @@
 
 #include "audiodecoder.h"
 
+#if defined(_WIN32)
+// sf_wchar_open: file names with accents ("Às Vezes.mp3") on Windows
+#include <windows.h>
+#define ENABLE_SNDFILE_WINDOWS_PROTOTYPES 1
+#endif
+
 extern "C"
 {
     #include <sndfile.h>
