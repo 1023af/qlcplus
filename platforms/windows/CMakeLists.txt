@@ -24,6 +24,8 @@ copy_system_library(msys_files "libusb-1.0.dll")
 # Pass --no-compiler-runtime to windeployqt so it does not overwrite these.
 copy_system_library(msys_files "libc++.dll")
 copy_system_library(msys_files "libunwind.dll")
+# libFLAC (and so libsndfile and the audio plugin) needs it: without it no audio file loads
+copy_system_library(msys_files "libwinpthread-1.dll")
 install(FILES ${msys_files} DESTINATION ${msys_path})
 
 # audio libraries
