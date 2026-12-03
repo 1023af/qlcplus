@@ -398,6 +398,16 @@ Rectangle
             {
                 width: parent.height - 6
                 height: width
+                faSource: FontAwesome.fa_wand_magic_sparkles
+                faColor: "#c0a0ff"
+                tooltip: "Luzes a partir da música"
+                enabled: showManager.isEditing && !showManager.analysing
+                onClicked: lightsPopup.open()
+            }
+            IconButton
+            {
+                width: parent.height - 6
+                height: width
                 faSource: FontAwesome.fa_flag
                 faColor: "#ffcc33"
                 tooltip: "Novo marcador no cursor (M)"
@@ -564,12 +574,66 @@ Rectangle
         standardButtons: Dialog.Ok
         message: showManager.analysisStatus
     }
+    CustomPopupDialog
+    {
+        id: lightsPopup
+        title: "Luzes a partir da música"
+        standardButtons: Dialog.Close
+        property int style: 0
+
+        contentItem:
+            ColumnLayout
+            {
+                spacing: 8
+                RobotoText
+                {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: UISettings.iconSizeDefault * 2.6
+                    wrapText: true
+                    label: "Ouve a música, encontra as partes (intro, verso, subida, refrão, drop, pausa, final) e cria uma faixa " +
+                           "\"💡 Luzes da música\" com um look para cada parte, sempre no ritmo. As funções ficam na pasta Música/<show>: " +
+                           "podes mexer em tudo depois. Se já a criaste antes, é substituída."
+                }
+                RowLayout
+                {
+                    RobotoText { label: "Estilo" }
+                    CustomComboBox
+                    {
+                        Layout.preferredWidth: UISettings.bigItemHeight * 3
+                        height: UISettings.listItemHeight
+                        model: [ { mLabel: "Festa: cores fortes, efeitos na batida", mValue: 0 },
+                                 { mLabel: "Suave: fades lentos, mais calmo", mValue: 1 } ]
+                        currValue: lightsPopup.style
+                        onValueChanged: (value) => lightsPopup.style = value
+                    }
+                }
+                RobotoText
+                {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: UISettings.iconSizeDefault * 1.2
+                    wrapText: true
+                    labelColor: UISettings.fgMedium
+                    label: showManager.analysing ? "A ouvir a música…" : showManager.analysisStatus
+                }
+                GenericButton
+                {
+                    Layout.alignment: Qt.AlignRight
+                    width: UISettings.bigItemHeight * 2.4
+                    height: UISettings.listItemHeight
+                    label: "💡 Criar as luzes"
+                    enabled: showManager.canGenerateLights
+                    onClicked: showManager.generateLights(lightsPopup.style)
+                }
+            }
+    }
+
     Connections
     {
         target: showManager
+        function onLightsGenerated() { renderAndCenter() }
         function onAnalysisChanged()
         {
-            if (!showManager.analysing && !showManager.hasBeatGrid && showManager.analysisStatus !== "")
+            if (!showManager.analysing && !showManager.hasBeatGrid && showManager.analysisStatus !== "" && !lightsPopup.opened)
                 rhythmInfoPopup.open()
         }
     }

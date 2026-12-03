@@ -29,6 +29,7 @@
 #include "musicanalysis.h"
 #include "audioplugincache.h"
 #include "audio.h"
+#include "webaccesslive.h"
 #include "showmanager.h"
 #include "sequence.h"
 #include "tardis.h"
@@ -145,6 +146,8 @@ void ShowManager::setCurrentShowID(int currentShowID)
     emit loopChanged();
     emit beatGridChanged();
     emit markersChanged();
+    m_analysisStatus.clear();
+    emit analysisChanged();
     setPlaybackState(m_currentShow != nullptr ? m_currentShow->isRunning() : false,
                      m_currentShow != nullptr ? m_currentShow->isPaused() : false);
 }
@@ -1895,12 +1898,16 @@ void ShowManager::analyzeMusic()
         m_analysing = false;
         if (!r.ok || m_currentShow == nullptr)
         {
+            m_generateStyle = -1;
             m_analysisStatus = r.error.isEmpty() ? QString::fromUtf8("Não consegui analisar a música.") : r.error;
             emit analysisChanged();
             return;
         }
 
         m_currentShow->setBeatGrid(r.bpm, audioStart + quint32(qRound(r.firstBeatMs)));
+        m_analysis = r;
+        m_analysisShowId = m_currentShow->id();
+        m_analysisAudioStart = audioStart;
 
         // a marker at the start of every part of the song
         static const QMap<QString, QString> colors = {
@@ -1920,8 +1927,305 @@ void ShowManager::analyzeMusic()
         emit analysisChanged();
         emit beatGridChanged();
         emit markersChanged();
+
+        if (m_generateStyle >= 0)
+        {
+            const int style = m_generateStyle;
+            m_generateStyle = -1;
+            createLightsTrack(style);
+        }
     });
     thread->start(QThread::LowPriority);
+}
+
+/*********************************************************************
+ * Lights from the music
+ *********************************************************************/
+
+bool ShowManager::canGenerateLights() const
+{
+    return m_currentShow != nullptr && !m_analysing;
+}
+
+void ShowManager::generateLights(int style)
+{
+    if (m_currentShow == nullptr || m_analysing)
+        return;
+    if (m_doc->fixtures().isEmpty())
+    {
+        m_analysisStatus = QString::fromUtf8("Não há luzes no projeto.");
+        emit analysisChanged();
+        return;
+    }
+    // the parts of the song are needed: analyse first if they are not known
+    if (m_analysisShowId != m_currentShow->id() || !m_analysis.ok)
+    {
+        m_generateStyle = style;
+        analyzeMusic();
+        return;
+    }
+    createLightsTrack(style);
+}
+
+namespace
+{
+using LightValues = QMap<QPair<quint32, quint32>, uchar>;
+
+struct LightStep
+{
+    LightValues values;
+    uint ms = 0;
+    uint fade = 0;
+};
+
+/* the values of a look (colour, level) on every fixture, every other one
+   with the second colour */
+LightValues lookOn(const QList<Fixture *> &fixtures, const QColor &a, const QColor &b, int level,
+                   const QList<int> &levels = QList<int>())
+{
+    LightValues values;
+    for (int k = 0; k < fixtures.count(); k++)
+        WebAccessLive::applyLook(fixtures.at(k), k % 2 ? b : a, true,
+                                 levels.isEmpty() ? level : levels.value(k, level), values);
+    return values;
+}
+
+/* beat k of a part, in ms from its start, without drift */
+uint beatLen(double beatMs, int k, double fraction = 1.0)
+{
+    return uint(qRound(double(k + 1) * beatMs * fraction) - qRound(double(k) * beatMs * fraction));
+}
+}
+
+void ShowManager::createLightsTrack(int style)
+{
+    if (m_currentShow == nullptr || !m_analysis.ok)
+        return;
+
+    QList<Fixture *> fixtures = m_doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    const int n = int(fixtures.count());
+    const QString trackName = QString::fromUtf8("💡 Luzes da música");
+    QString folderName = m_currentShow->name();
+    folderName.replace('/', '-');
+    const QString folder = QString::fromUtf8("Música/") + folderName;
+
+    // a new run replaces the previous one
+    for (Track *t : m_currentShow->tracks())
+        if (t->name() == trackName)
+        {
+            m_currentShow->removeTrack(t->id());
+            break;
+        }
+    QList<quint32> old;
+    for (const Function *f : m_doc->functions())
+        if (f->path(true) == folder)
+            old << f->id();
+    for (quint32 id : std::as_const(old))
+        m_doc->deleteFunction(id);
+
+    Track *track = new Track(Function::invalidId(), m_currentShow);
+    track->setName(trackName);
+    m_currentShow->addTrack(track);
+
+    const bool party = style == 0;
+    const double beatMs = m_analysis.beatMs();
+    static const QRgb pal[] = { 0xFF0000, 0xFF9900, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0x9900FF, 0xFF00FF };
+    // colour pairs for the strong parts, changing every time they come back
+    static const QPair<QRgb, QRgb> strong[] = { { 0xFF00FF, 0x00FFFF }, { 0xFF0000, 0xFF9900 }, { 0x0000FF, 0xFF00FF },
+                                                 { 0x00FF00, 0x00FFFF }, { 0xFF9900, 0x9900FF } };
+    static const QPair<QRgb, QRgb> calm[] = { { 0x0000FF, 0x9900FF }, { 0x00FFFF, 0x0000FF }, { 0x9900FF, 0xFF00FF } };
+    int strongIdx = 0, calmIdx = 0;
+    int made = 0;
+
+    auto addFunction = [this, &folder, &made](Function *f, const QString &name) -> bool
+    {
+        f->setName(name);
+        if (!m_doc->addFunction(f))
+        {
+            delete f;
+            return false;
+        }
+        f->setPath(folder);
+        made++;
+        return true;
+    };
+    // a looping Sequence of steps on all fixtures
+    auto makeSequence = [&](const QString &name, const QList<LightStep> &steps, bool loop) -> quint32
+    {
+        QSet<QPair<quint32, quint32>> keys;
+        for (const LightStep &st : steps)
+            for (auto it = st.values.cbegin(); it != st.values.cend(); ++it)
+                keys.insert(it.key());
+        QList<QPair<quint32, quint32>> sorted = keys.values();
+        std::sort(sorted.begin(), sorted.end());
+
+        Scene *base = new Scene(m_doc);
+        for (const Fixture *fxi : std::as_const(fixtures))
+            base->addFixture(fxi->id());
+        for (const auto &key : std::as_const(sorted))
+            base->setValue(key.first, key.second, 0);
+        if (!addFunction(base, name + QString::fromUtf8(" (base)")))
+            return Function::invalidId();
+
+        Sequence *seq = new Sequence(m_doc);
+        seq->setBoundSceneID(base->id());
+        seq->setRunOrder(loop ? Function::Loop : Function::SingleShot);
+        seq->setFadeInMode(Chaser::PerStep);
+        seq->setFadeOutMode(Chaser::PerStep);
+        seq->setDurationMode(Chaser::PerStep);
+        for (const LightStep &st : steps)
+        {
+            ChaserStep cs(base->id());
+            cs.fadeIn = qMin(st.fade, st.ms);
+            cs.hold = st.ms - cs.fadeIn;
+            cs.duration = st.ms;
+            cs.fadeOut = 0;
+            for (const auto &key : std::as_const(sorted))
+                cs.values << SceneValue(key.first, key.second, st.values.value(key, 0));
+            seq->addStep(cs);
+        }
+        return addFunction(seq, name) ? seq->id() : Function::invalidId();
+    };
+    auto makeScene = [&](const QString &name, const LightValues &values, uint fadeIn) -> quint32
+    {
+        Scene *scene = new Scene(m_doc);
+        for (const Fixture *fxi : std::as_const(fixtures))
+            scene->addFixture(fxi->id());
+        for (auto it = values.cbegin(); it != values.cend(); ++it)
+            scene->setValue(it.key().first, it.key().second, it.value());
+        scene->setFadeInSpeed(fadeIn);
+        scene->setFadeOutSpeed(qMin(fadeIn, 1500u));
+        return addFunction(scene, name) ? scene->id() : Function::invalidId();
+    };
+
+    QMap<QString, int> count;
+    for (const MusicAnalysis::Section &sec : std::as_const(m_analysis.sections))
+    {
+        const int number = ++count[sec.kind];
+        const QString name = MusicAnalysis::kindLabel(sec.kind) + (number > 1 ? QString(" %1").arg(number) : QString());
+        const double start = qMax(0.0, sec.startMs);
+        const double length = sec.endMs - start;
+        if (length < beatMs)
+            continue;
+        const bool isStrong = sec.kind == "chorus" || sec.kind == "drop";
+        const QPair<QRgb, QRgb> colours = isStrong ? strong[strongIdx++ % 5] : calm[calmIdx++ % 3];
+        const QColor a(colours.first), b(colours.second);
+        quint32 fid = Function::invalidId();
+
+        if (sec.kind == "intro" || sec.kind == "outro" || sec.kind == "break" || (!party && sec.kind == "verse"))
+        {
+            // calm: one look, slow fade
+            const int level = sec.kind == "break" ? 70 : (sec.kind == "verse" ? 150 : 100);
+            fid = makeScene(name, lookOn(fixtures, a, b, level), uint(qMin(4.0 * beatMs, length / 2)));
+        }
+        else if (sec.kind == "verse")
+        {
+            // the two colours swap every bar with a crossfade
+            QList<LightStep> steps;
+            for (int bar = 0; bar < 2; bar++)
+            {
+                LightStep st;
+                st.values = lookOn(fixtures, bar ? b : a, bar ? a : b, 170);
+                st.ms = uint(qRound(4 * beatMs));
+                st.fade = st.ms / 2;
+                steps << st;
+            }
+            fid = makeSequence(name, steps, true);
+        }
+        else if (sec.kind == "build")
+        {
+            // a chase on every beat getting brighter, the last bar on eighth notes
+            QList<LightStep> steps;
+            const int beats = qMax(4, int(std::floor(length / beatMs)));
+            for (int k = 0; k < beats; k++)
+            {
+                const double rise = double(k) / double(qMax(1, beats - 1));
+                const bool lastBar = k >= beats - 4;
+                for (int half = 0; half < (lastBar ? 2 : 1); half++)
+                {
+                    QList<int> levels;
+                    for (int f = 0; f < n; f++)
+                        levels << (lastBar ? (half == 0 ? 255 : 0) : ((k % qMax(1, n)) == f ? 255 : int(30 + 60 * rise)));
+                    LightStep st;
+                    st.values = lookOn(fixtures, a, b, 255, levels);
+                    st.ms = lastBar ? beatLen(beatMs, k * 2 + half, 0.5) : beatLen(beatMs, k);
+                    steps << st;
+                }
+            }
+            fid = makeSequence(name, steps, false);
+        }
+        else if (sec.kind == "drop" && party)
+        {
+            // the drop: a white hit, then a new colour on every beat, each
+            // fixture one colour ahead
+            QList<LightStep> steps;
+            LightStep hit;
+            hit.values = lookOn(fixtures, Qt::white, Qt::white, 255);
+            hit.ms = uint(qRound(beatMs / 2));
+            steps << hit;
+            for (int k = 0; k < 8; k++)
+            {
+                LightValues v;
+                for (int f = 0; f < n; f++)
+                    WebAccessLive::applyLook(fixtures.at(f), QColor(pal[(k + f * 3) % 8]), true, 255, v);
+                LightStep on;
+                on.values = v;
+                on.ms = k == 0 ? uint(qRound(beatMs / 2)) : uint(qRound(beatMs * 0.6));
+                steps << on;
+                if (k > 0)
+                {
+                    LightStep decay = on;
+                    for (auto it = decay.values.begin(); it != decay.values.end(); ++it)
+                    {
+                        const QLCChannel *ch = m_doc->fixture(it.key().first)->channel(it.key().second);
+                        if (ch && ch->group() == QLCChannel::Intensity && ch->colour() == QLCChannel::NoColour)
+                            it.value() = uchar(it.value() * 0.35);
+                    }
+                    decay.ms = beatLen(beatMs, k) - on.ms;
+                    decay.fade = decay.ms;
+                    steps << decay;
+                }
+            }
+            fid = makeSequence(name, steps, true);
+        }
+        else
+        {
+            // chorus (and a soft drop): a pulse on every beat, the colours
+            // swapping every bar
+            QList<LightStep> steps;
+            const double pulseLow = party ? 0.45 : 0.7;
+            for (int bar = 0; bar < 2; bar++)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    LightStep on;
+                    on.values = lookOn(fixtures, bar ? b : a, bar ? a : b, 255);
+                    on.ms = uint(qRound(beatMs * 0.25));
+                    LightStep off;
+                    off.values = lookOn(fixtures, bar ? b : a, bar ? a : b, int(255 * pulseLow));
+                    off.ms = beatLen(beatMs, bar * 4 + k) - on.ms;
+                    off.fade = off.ms;
+                    steps << on << off;
+                }
+            }
+            fid = makeSequence(name, steps, true);
+        }
+
+        if (fid == Function::invalidId())
+            continue;
+        ShowFunction *sf = track->createShowFunction(fid);
+        sf->setStartTime(m_analysisAudioStart + quint32(qRound(start)));
+        sf->setDuration(quint32(qRound(length)));
+        sf->setColor(isStrong ? a : QColor(a).darker(130));
+    }
+
+    m_doc->setModified();
+    m_analysisStatus = QString::fromUtf8("Criei %1 funções na faixa \"%2\" (pasta %3).").arg(made).arg(trackName, folder);
+    emit analysisChanged();
+    emit tracksChanged();
+    emit showDurationChanged(m_currentShow->totalDuration());
+    emit lightsGenerated();
 }
 
 void ShowManager::setBeatGrid(double bpm, int offsetMs)

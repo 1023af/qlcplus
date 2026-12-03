@@ -25,6 +25,7 @@
 #include <QQuickItem>
 
 #include "previewcontext.h"
+#include "musicanalysis.h"
 #include "show.h"
 
 class Doc;
@@ -83,6 +84,7 @@ class ShowManager final : public PreviewContext
     Q_PROPERTY(bool loopEnabled READ loopEnabled WRITE setLoopEnabled NOTIFY loopChanged)
     Q_PROPERTY(int loopStart READ loopStart NOTIFY loopChanged)
     Q_PROPERTY(int loopEnd READ loopEnd NOTIFY loopChanged)
+    Q_PROPERTY(bool canGenerateLights READ canGenerateLights NOTIFY analysisChanged)
 
 public:
     explicit ShowManager(QQuickView *view, Doc *doc, QObject *parent = 0);
@@ -420,6 +422,13 @@ public:
     int loopStart() const { return m_loopStart; }
     int loopEnd() const { return m_loopEnd; }
 
+    /** Fill a track with lights that follow the music: a look per part of
+     *  the song, on the beat (analyses the music first if needed).
+     *  @a style 0 = party (strong colours, effects on every beat),
+     *  1 = soft (slow fades, calmer). Replaces an earlier generated track */
+    Q_INVOKABLE void generateLights(int style);
+    bool canGenerateLights() const;
+
     /** Pixel x of a time on the timeline (Time division) */
     double timeToX(double ms) const;
     /** Colour of a Function as shown on the timeline: the colour of its light */
@@ -430,6 +439,8 @@ signals:
     void markersChanged();
     void analysisChanged();
     void loopChanged();
+    /** A generated track was added: the view needs a refresh */
+    void lightsGenerated();
 
 private:
     bool m_beatSnap = true;
@@ -439,6 +450,12 @@ private:
     int m_loopStart = 0;
     int m_loopEnd = 0;
     bool m_looping = false;
+
+    MusicAnalysis::Result m_analysis;     // last analysis of the current show
+    quint32 m_analysisShowId = 0xFFFFFFFF;
+    quint32 m_analysisAudioStart = 0;
+    int m_generateStyle = -1;             // generate after the analysis
+    void createLightsTrack(int style);
 
 protected slots:
     void slotTimeChanged(quint32 msec_time);
