@@ -17,6 +17,7 @@
 
 #include <QObject>
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 
 #include "musicanalysis.h"

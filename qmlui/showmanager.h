@@ -85,6 +85,10 @@ class ShowManager final : public PreviewContext
     Q_PROPERTY(int loopStart READ loopStart NOTIFY loopChanged)
     Q_PROPERTY(int loopEnd READ loopEnd NOTIFY loopChanged)
     Q_PROPERTY(bool canGenerateLights READ canGenerateLights NOTIFY analysisChanged)
+    Q_PROPERTY(bool recording READ recording WRITE setRecording NOTIFY recordChanged)
+    Q_PROPERTY(QVariantList recordPads READ recordPads NOTIFY recordChanged)
+    Q_PROPERTY(int recordPage READ recordPage NOTIFY recordChanged)
+    Q_PROPERTY(int recordPages READ recordPages NOTIFY recordChanged)
 
 public:
     explicit ShowManager(QQuickView *view, Doc *doc, QObject *parent = 0);
@@ -429,6 +433,19 @@ public:
     Q_INVOKABLE void generateLights(int style);
     bool canGenerateLights() const;
 
+    /** Live recording: while the music plays, a pad starts its light and
+     *  records it on a "⏺ Gravação" track, closing the previous one */
+    bool recording() const { return m_recording; }
+    void setRecording(bool on);
+    QVariantList recordPads() const;
+    int recordPage() const { return m_recPage; }
+    int recordPages() const;
+    Q_INVOKABLE void setRecordPage(int page);
+    /** Pad @a index (0-9) of the current page */
+    Q_INVOKABLE void recordPad(int index);
+    /** End the light being recorded */
+    Q_INVOKABLE void recordStop();
+
     /** Pixel x of a time on the timeline (Time division) */
     double timeToX(double ms) const;
     /** Colour of a Function as shown on the timeline: the colour of its light */
@@ -441,6 +458,7 @@ signals:
     void loopChanged();
     /** A generated track was added: the view needs a refresh */
     void lightsGenerated();
+    void recordChanged();
 
 private:
     bool m_beatSnap = true;
@@ -455,6 +473,14 @@ private:
     quint32 m_analysisShowId = 0xFFFFFFFF;
     quint32 m_analysisAudioStart = 0;
     int m_generateStyle = -1;             // generate after the analysis
+
+    bool m_recording = false;
+    int m_recPage = 0;
+    QList<quint32> m_recFunctions;        // what the pads can play
+    quint32 m_recTrackId = 0xFFFFFFFF;
+    QPointer<ShowFunction> m_recOpen;     // the item being recorded
+    quint32 m_recRunning = 0xFFFFFFFF;    // the function lit by the pad
+    void closeRecording(int timeMs);
     void createLightsTrack(int style);
 
 protected slots:

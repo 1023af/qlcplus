@@ -347,6 +347,19 @@ Rectangle
             }
             IconButton
             {
+                id: recBtn
+                width: parent.height - 6
+                height: width
+                faSource: FontAwesome.fa_circle
+                faColor: showManager.recording ? "#ff3030" : "#c04040"
+                checkable: true
+                checked: showManager.recording
+                tooltip: "Gravar ao vivo: toca nos pads (ou teclas 1-0) enquanto a música toca"
+                enabled: showManager.isEditing
+                onToggled: showManager.recording = checked
+            }
+            IconButton
+            {
                 id: loopBtn
                 width: parent.height - 6
                 height: width
@@ -686,6 +699,149 @@ Rectangle
     }
 
     // keyboard: the usual DAW keys while the Show Manager is on screen
+    // live recording pads, above the bottom of the timeline
+    Rectangle
+    {
+        id: recPanel
+        visible: showManager.recording
+        z: 7
+        x: trackWidth + verticalDivider.width
+        width: showMgrContainer.width - x - rightPanel.width - vScrollBarWidth
+        height: UISettings.bigItemHeight * 1.25
+        y: showMgrContainer.height - height - (bottomPanel.visible ? bottomPanel.height : 0) - UISettings.scrollBarWidth - 4
+        color: "#e01a1d24"
+        border.color: "#ff3030"
+        radius: 6
+
+        RowLayout
+        {
+            anchors.fill: parent
+            anchors.margins: 6
+            spacing: 6
+
+            ColumnLayout
+            {
+                Layout.preferredWidth: UISettings.bigItemHeight * 1.3
+                Layout.maximumWidth: UISettings.bigItemHeight * 1.3
+                Text
+                {
+                    text: "⏺ GRAVAR"
+                    color: "#ff5050"
+                    font.bold: true
+                    font.family: UISettings.robotoFontName
+                    font.pixelSize: UISettings.textSizeDefault
+                }
+                Text
+                {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "Teclas 1-0 · Esc para a luz · carrega outra vez no mesmo pad para o acabar"
+                    color: UISettings.fgMedium
+                    font.family: UISettings.robotoFontName
+                    font.pixelSize: UISettings.textSizeDefault * 0.75
+                }
+                RowLayout
+                {
+                    visible: showManager.recordPages > 1
+                    GenericButton { width: UISettings.iconSizeMedium; height: UISettings.iconSizeMedium * 0.8; label: "◀"; onClicked: showManager.setRecordPage(showManager.recordPage - 1) }
+                    Text { text: (showManager.recordPage + 1) + "/" + showManager.recordPages; color: UISettings.fgMain; font.pixelSize: UISettings.textSizeDefault * 0.8 }
+                    GenericButton { width: UISettings.iconSizeMedium; height: UISettings.iconSizeMedium * 0.8; label: "▶"; onClicked: showManager.setRecordPage(showManager.recordPage + 1) }
+                }
+            }
+
+            Repeater
+            {
+                model: showManager.recordPads
+                delegate:
+                    Rectangle
+                    {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: UISettings.bigItemHeight
+                        Layout.maximumWidth: UISettings.bigItemHeight * 1.6
+                        radius: 6
+                        color: modelData.color
+                        border.width: modelData.active ? 4 : 1
+                        border.color: modelData.active ? "#ffffff" : "#000000"
+
+                        Text
+                        {
+                            x: 5
+                            y: 3
+                            text: modelData.key
+                            color: (modelData.color.r * 0.299 + modelData.color.g * 0.587 + modelData.color.b * 0.114) < 0.55 ? "#fff" : "#000"
+                            opacity: 0.7
+                            font.bold: true
+                            font.pixelSize: UISettings.textSizeDefault * 0.8
+                        }
+                        Text
+                        {
+                            anchors.fill: parent
+                            anchors.margins: 4
+                            anchors.topMargin: UISettings.textSizeDefault
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            wrapMode: Text.WordWrap
+                            elide: Text.ElideRight
+                            text: modelData.name
+                            // dark pads get white text
+                            color: (modelData.color.r * 0.299 + modelData.color.g * 0.587 + modelData.color.b * 0.114) < 0.55 ? "#fff" : "#111"
+                            font.bold: true
+                            font.family: UISettings.robotoFontName
+                            font.pixelSize: UISettings.textSizeDefault * 0.85
+                        }
+                        MouseArea
+                        {
+                            anchors.fill: parent
+                            onPressed: showManager.recordPad(modelData.index)
+                        }
+                    }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Rectangle
+            {
+                Layout.preferredWidth: UISettings.bigItemHeight * 0.9
+                Layout.fillHeight: true
+                radius: 6
+                color: "#2a2a2a"
+                border.color: "#888"
+                Text
+                {
+                    anchors.centerIn: parent
+                    text: "■\nParar luz"
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#fff"
+                    font.family: UISettings.robotoFontName
+                    font.pixelSize: UISettings.textSizeDefault * 0.85
+                }
+                MouseArea { anchors.fill: parent; onPressed: showManager.recordStop() }
+            }
+        }
+    }
+
+    // pads on the number keys while recording
+    Repeater
+    {
+        model: 10
+        delegate: Item
+        {
+            Shortcut
+            {
+                sequence: String(index === 9 ? 0 : index + 1)
+                enabled: showMgrContainer.visible && showManager.recording && !editingText()
+                onActivated: showManager.recordPad(index)
+            }
+        }
+    }
+    Shortcut
+    {
+        sequence: "Escape"
+        enabled: showMgrContainer.visible && showManager.recording
+        onActivated: showManager.recordStop()
+    }
+
     Shortcut
     {
         sequence: "Space"

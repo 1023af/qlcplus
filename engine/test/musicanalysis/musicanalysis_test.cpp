@@ -21,6 +21,8 @@
 
 #include "musicanalysis.h"
 
+static const double kPi = 3.14159265358979323846;
+
 /* A synthetic song: kick on every beat, hi-hat on the off-beats, a bass note,
    parts with different loudness (intro, verse, build, drop, break, chorus,
    outro), starting after @a leadMs of quiet room noise */
@@ -53,7 +55,7 @@ static std::vector<float> makeSong(double bpm, double leadMs, int sr, QVector<QP
                 for (int i = 0; i < int(0.12 * sr) && s0 + size_t(i) < out.size(); i++)
                 {
                     const double t = double(i) / sr;
-                    const double kick = std::sin(2 * M_PI * (55 + 90 * std::exp(-t * 30)) * t) * std::exp(-t * 18);
+                    const double kick = std::sin(2 * kPi * (55 + 90 * std::exp(-t * 30)) * t) * std::exp(-t * 18);
                     out[s0 + size_t(i)] += float(amp * 0.8 * kick * (k == 0 ? 1.0 : 0.85));
                 }
                 // off-beat hat
@@ -63,7 +65,7 @@ static std::vector<float> makeSong(double bpm, double leadMs, int sr, QVector<QP
                 // sustained bass, louder parts are fuller
                 const size_t b0 = s0, b1 = std::min(out.size(), size_t((t0 + beat) * sr));
                 for (size_t i = b0; i < b1; i++)
-                    out[i] += float(amp * amp * 0.15 * std::sin(2 * M_PI * 110 * double(i) / sr));
+                    out[i] += float(amp * amp * 0.15 * std::sin(2 * kPi * 110 * double(i) / sr));
             }
         }
     }

@@ -111,6 +111,7 @@ void ShowManager::setCurrentShowID(int currentShowID)
     {
         if (m_currentShow->id() == (quint32)currentShowID)
             return;
+        setRecording(false);
         disconnect(m_currentShow, SIGNAL(timeChanged(quint32)), this, SLOT(slotTimeChanged(quint32)));
         disconnect(m_currentShow, SIGNAL(showFinished()), this, SLOT(slotShowFinished()));
         disconnect(m_currentShow, SIGNAL(stopped(quint32)), this, SLOT(slotShowStopped()));
@@ -1439,7 +1440,10 @@ void ShowManager::resetContents()
         disconnect(m_currentShow, SIGNAL(stopped(quint32)), this, SLOT(slotShowStopped()));
     }
 
+    closeRecording(m_currentTime);
+    m_recording = false;
     m_currentShow = nullptr;
+    emit recordChanged();
 
     // the clipboard holds ShowFunction pointers belonging to the show
     // being closed, so drop them to avoid dangling references
@@ -1558,6 +1562,8 @@ void ShowManager::playShow()
 
 void ShowManager::stopShow()
 {
+    if (m_recOpen)
+        closeRecording(m_currentTime);
     if (m_currentShow != nullptr && m_currentShow->isRunning())
     {
         m_cursorMovedDuringPause = false;
@@ -1749,6 +1755,10 @@ void ShowManager::slotTimeChanged(quint32 msec_time)
 {
     m_currentTime = (int)msec_time;
     emit currentTimeChanged(m_currentTime);
+
+    // the item being recorded grows with the music
+    if (m_recOpen && m_currentTime > int(m_recOpen->startTime()))
+        m_recOpen->setDuration(quint32(m_currentTime) - m_recOpen->startTime());
 
     // loop: back to the start of the part when its end is reached
     if (m_loopEnabled && !m_looping && m_currentShow != nullptr && m_isPlaying && !m_isPaused &&
@@ -2226,6 +2236,166 @@ void ShowManager::createLightsTrack(int style)
     emit tracksChanged();
     emit showDurationChanged(m_currentShow->totalDuration());
     emit lightsGenerated();
+}
+
+/*********************************************************************
+ * Live recording
+ *********************************************************************/
+
+void ShowManager::setRecording(bool on)
+{
+    if (on == m_recording)
+        return;
+    if (on && m_currentShow == nullptr)
+        return;
+    m_recording = on;
+    if (on)
+    {
+        // the pads: every function that makes light, Scenes first
+        m_recFunctions.clear();
+        QList<Function *> list;
+        for (Function *f : m_doc->functions())
+        {
+            const Function::Type t = f->type();
+            if (t == Function::ShowType || t == Function::AudioType || t == Function::VideoType ||
+                f->name().endsWith(QString::fromUtf8(" (base)")))
+                continue;
+            list << f;
+        }
+        std::sort(list.begin(), list.end(), [](const Function *a, const Function *b)
+        {
+            if ((a->type() == Function::SceneType) != (b->type() == Function::SceneType))
+                return a->type() == Function::SceneType;
+            return a->name().localeAwareCompare(b->name()) < 0;
+        });
+        for (const Function *f : std::as_const(list))
+            m_recFunctions << f->id();
+        m_recPage = 0;
+        m_recTrackId = Track::invalidId();
+    }
+    else
+    {
+        closeRecording(m_currentTime);
+        m_recTrackId = Track::invalidId();
+    }
+    emit recordChanged();
+}
+
+int ShowManager::recordPages() const
+{
+    return qMax(1, int((m_recFunctions.count() + 9) / 10));
+}
+
+void ShowManager::setRecordPage(int page)
+{
+    m_recPage = qBound(0, page, recordPages() - 1);
+    emit recordChanged();
+}
+
+QVariantList ShowManager::recordPads() const
+{
+    QVariantList pads;
+    for (int i = 0; i < 10; i++)
+    {
+        const int idx = m_recPage * 10 + i;
+        if (idx >= m_recFunctions.count())
+            break;
+        Function *f = m_doc->function(m_recFunctions.at(idx));
+        if (f == nullptr)
+            continue;
+        const QColor c = functionColor(m_doc, f);
+        QVariantMap pad;
+        pad["index"] = i;
+        pad["id"] = f->id();
+        pad["name"] = f->name();
+        pad["key"] = i == 9 ? 0 : i + 1;
+        pad["color"] = c.isValid() ? c : ShowFunction::defaultColor(f->type());
+        pad["active"] = f->id() == m_recRunning;
+        pads << pad;
+    }
+    return pads;
+}
+
+void ShowManager::closeRecording(int timeMs)
+{
+    if (m_recOpen)
+    {
+        int end = timeMs;
+        if (m_beatSnap && hasBeatGrid())
+            end = int(m_currentShow->nearestBeat(quint32(qMax(0, end))));
+        if (end > int(m_recOpen->startTime()))
+            m_recOpen->setDuration(quint32(end) - m_recOpen->startTime());
+        m_recOpen.clear();
+        m_doc->setModified();
+    }
+    if (Function *f = m_doc->function(m_recRunning))
+        if (f->isRunning())
+            f->stop(FunctionParent::master());
+    m_recRunning = Function::invalidId();
+}
+
+void ShowManager::recordStop()
+{
+    closeRecording(m_currentTime);
+    emit recordChanged();
+}
+
+void ShowManager::recordPad(int index)
+{
+    if (!m_recording || m_currentShow == nullptr)
+        return;
+    const int idx = m_recPage * 10 + index;
+    if (index < 0 || index > 9 || idx >= m_recFunctions.count())
+        return;
+    const quint32 fid = m_recFunctions.at(idx);
+    Function *func = m_doc->function(fid);
+    if (func == nullptr)
+        return;
+
+    // the same pad again: that light ends
+    const bool same = fid == m_recRunning;
+    closeRecording(m_currentTime);
+    if (same)
+    {
+        emit recordChanged();
+        return;
+    }
+
+    // the recording track of this take
+    Track *track = m_currentShow->track(m_recTrackId);
+    if (track == nullptr)
+    {
+        int take = 1;
+        for (Track *t : m_currentShow->tracks())
+            if (t->name().startsWith(QString::fromUtf8("⏺ Gravação")))
+                take++;
+        track = new Track(Function::invalidId(), m_currentShow);
+        track->setName(QString::fromUtf8("⏺ Gravação %1").arg(take));
+        m_currentShow->addTrack(track);
+        m_recTrackId = track->id();
+        emit tracksChanged();
+    }
+
+    int start = m_currentTime;
+    if (m_beatSnap && hasBeatGrid())
+        start = int(m_currentShow->nearestBeat(quint32(qMax(0, start))));
+
+    ShowFunction *sf = track->createShowFunction(fid);
+    sf->setStartTime(quint32(qMax(0, start)));
+    sf->setDuration(hasBeatGrid() ? quint32(qRound(60000.0 / m_currentShow->beatGridBpm())) : 500);
+    const QColor c = functionColor(m_doc, func);
+    sf->setColor(c.isValid() ? c : ShowFunction::defaultColor(func->type()));
+    addShowItem(sf, track->id());
+    m_recOpen = sf;
+    m_doc->setModified();
+
+    // the music starts if it was not playing (first: starting a Show stops
+    // the functions it uses), then the light comes on
+    if (!m_isPlaying)
+        playShow();
+    func->start(m_doc->masterTimer(), FunctionParent::master());
+    m_recRunning = fid;
+    emit recordChanged();
 }
 
 void ShowManager::setBeatGrid(double bpm, int offsetMs)
