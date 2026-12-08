@@ -1780,6 +1780,10 @@ void WebAccessLive_Test::designToQlcFunctions()
     QCOMPARE(police->stepsCount(), 2);
     QCOMPARE(police->stepAt(0)->fadeIn, uint(0));
     QVERIFY(police->stepAt(0)->hold > 0);
+    // an effect cue takes no step fade: QLC+ would apply it to every step of
+    // the effect (hard colour changes turned into a blur)
+    QCOMPARE(cues->stepAt(1)->fadeIn, uint(0));
+    QCOMPARE(cues->stepAt(2)->fadeIn, uint(0));
 
     // 4: strobe on pars with a strobe channel: a Scene with the channel set
     Scene *strobe = qobject_cast<Scene *>(m_doc->function(cues->stepAt(3)->fid));

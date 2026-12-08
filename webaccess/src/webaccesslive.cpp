@@ -791,7 +791,11 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
         if (stepFunction == Function::invalidId())
             continue;
         ChaserStep cue(stepFunction);
-        cue.fadeIn = uint(qBound(0, sc.value("fade").toInt(2000), 60000));
+        // an effect (a Sequence) takes no step fade: QLC+ would apply it to
+        // every step of the effect and blur it
+        const Function *stepFunc = doc->function(stepFunction);
+        const bool still = stepFunc != nullptr && stepFunc->type() == Function::SceneType;
+        cue.fadeIn = still ? uint(qBound(0, sc.value("fade").toInt(2000), 60000)) : 0;
         cue.hold = Function::infiniteSpeed();
         cue.duration = Function::infiniteSpeed();
         cue.fadeOut = 0;
@@ -2059,8 +2063,8 @@ QString WebAccessLive::dmxMessage(quint32 universe) const
 
     QByteArray values;
     QList<Universe*> universes = io->claimUniverses();
-    if (int(universe) < universes.count() && universes[universe]->postGMValues() != nullptr)
-        values = *universes[universe]->postGMValues();
+    if (int(universe) < universes.count())
+        values = universes[universe]->lastOutputValues();
     io->releaseUniverses(false);
 
     values = values.left(512);
@@ -2723,7 +2727,15 @@ void WebAccessLive::syncCueFunction()
             old->stop(FunctionParent::master());
     m_cueFunctionRunning = wanted;
     if (Function *f = m_doc->function(wanted))
-        f->start(m_doc->masterTimer(), FunctionParent::master(), 0, uint(qMax(0, fadeIn)));
+    {
+        // the cue fade is the way into a still look. A chaser or sequence
+        // would apply an override fade to every one of its steps and smear
+        // an effect (colour jumps turned into a slow rainbow): those start
+        // with their own step times
+        const bool still = f->type() == Function::SceneType;
+        f->start(m_doc->masterTimer(), FunctionParent::master(), 0,
+                 still ? uint(qMax(0, fadeIn)) : Function::defaultSpeed());
+    }
 }
 
 void WebAccessLive::reloadCues()

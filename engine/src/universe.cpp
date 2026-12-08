@@ -139,6 +139,11 @@ ushort Universe::totalChannels() const
     return m_totalChannels;
 }
 
+QByteArray Universe::lastOutputValues() const
+{
+    return *m_lastPostGMValues;
+}
+
 bool Universe::hasChanged() const
 {
     bool changed =

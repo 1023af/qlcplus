@@ -434,6 +434,11 @@ public:
      */
     const QByteArray *postGMValues() const;
 
+    /** The last complete frame sent to the output (a copy). Unlike
+     *  postGMValues() it is never caught in the middle of a tick, when the
+     *  intensity channels have been zeroed and not written back yet */
+    QByteArray lastOutputValues() const;
+
     /**
      * Get the current pre-Grand-Master values (used by functions and everyone
      * else INSIDE QLC). Don't write to the returned array to prevent copying.
