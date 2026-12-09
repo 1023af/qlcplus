@@ -1853,7 +1853,6 @@ body.emergency #emergBanner { display: block; }
   $("smGo").addEventListener("click", go);
   $("smBack").addEventListener("click", back);
   $("smHold").addEventListener("click", () => $("cueHold").click());
-  $("smBlackout").addEventListener("click", () => live("blackoutToggle"));
   // leaving needs a 1 s hold: no accidental exit in the middle of the play
   let smExitTimer = null;
   const smExitStart = (e) => { e.preventDefault(); $("smExit").textContent = "A sair…"; smExitTimer = setTimeout(closeShowMode, 1000); };
