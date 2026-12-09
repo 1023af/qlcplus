@@ -76,6 +76,9 @@ class LiveTools final : public QObject
     Q_PROPERTY(bool designBusy READ designBusy NOTIFY designChanged)
     Q_PROPERTY(QString designTitle READ designTitle WRITE setDesignTitle NOTIFY designChanged)
     Q_PROPERTY(bool scriptAvailable READ scriptAvailable NOTIFY designChanged)
+    /* [{name}] one per zone (1 to 4) and [{id, name, zone}] per fixture (-1 = out of the play) */
+    Q_PROPERTY(QVariantList designZones READ designZones NOTIFY designChanged)
+    Q_PROPERTY(QVariantList designFixtures READ designFixtures NOTIFY designChanged)
 
 public:
     explicit LiveTools(Doc *doc, QObject *parent = nullptr);
@@ -161,6 +164,21 @@ public:
     /** key: effect (index), level (0-100), fade (seconds), title */
     Q_INVOKABLE void setDesignValue(int index, const QString &key, const QVariant &value);
     Q_INVOKABLE void removeDesignScene(int index);
+    /** Move a cue up (-1) or down (+1) */
+    Q_INVOKABLE void moveDesignScene(int index, int delta);
+    /** A copy of the cue right after it */
+    Q_INVOKABLE void duplicateDesignScene(int index);
+    /** A new cue after @a index (-1 = at the start), with that cue's look */
+    Q_INVOKABLE void insertDesignScene(int index);
+    /** What the stage shows now becomes the look of the cue */
+    Q_INVOKABLE void captureDesignScene(int index);
+
+    QVariantList designZones() const;
+    QVariantList designFixtures() const;
+    Q_INVOKABLE void setDesignZoneCount(int count);
+    Q_INVOKABLE void setDesignZoneName(int zone, const QString &name);
+    /** @a zone 0..3, -1 = the play leaves this fixture alone */
+    Q_INVOKABLE void setDesignFixtureZone(quint32 fixtureId, int zone);
     Q_INVOKABLE void clearDesign();
     /** The scenes as QLC+ functions + a cue list in the folder Guião/<title> */
     Q_INVOKABLE void createDesignFunctions();
@@ -192,6 +210,10 @@ private:
     void showPlan(const ScenePlan &plan);
     QJsonObject savedScript() const;
     void saveDesign();
+    /** The saved script with its zones written out (the old every-other-fixture
+     *  rule turned into two zones), ready to be changed */
+    QJsonObject scriptWithZones() const;
+    void saveScript(const QJsonObject &script);
 
 private:
     Doc *m_doc;

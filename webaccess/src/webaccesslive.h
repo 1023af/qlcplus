@@ -25,6 +25,7 @@
 #include <QStringList>
 #include <QMutex>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QMap>
 #include <QSet>
 
@@ -70,7 +71,26 @@ public:
      *  Chaser (manual GO, one step per scene). An earlier run with the same
      *  title is replaced. Returns the cue list id, invalid if nothing made */
     static quint32 createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title,
-                                         int *created = nullptr);
+                                         int *created = nullptr, const QJsonObject &layout = QJsonObject());
+
+    /*********************************************************************
+     * Zones of the script lights
+     *
+     * @a layout is the saved script ("live.script"): "zones" lists up to 4
+     * zones {name, fixtures:[ids]} and "out" the fixtures the play leaves
+     * alone. A cue gives every zone its colour: "color" (zone 1), "alt"
+     * (zone 2), "color3", "color4". A fixture in no zone plays in zone 1,
+     * so a light added to the project works at once. Without "zones" the
+     * old rule stays: every other fixture takes the second colour
+     *********************************************************************/
+    static const QStringList &designZoneKeys();
+    /** Zone index (0..3) of every fixture of @a fixtures, -1 = left out */
+    static QList<int> designZoneMap(const QList<Fixture *> &fixtures, const QJsonObject &layout);
+    /** What the stage shows now, as a cue look: a colour per zone (scaled
+     *  by its brightness) and the level of the brightest zone */
+    static QJsonObject captureDesignLook(Doc *doc, const QJsonObject &layout);
+    /** The colour and brightness (0..1) a fixture shows in @a dmx */
+    static QColor fixtureOutputColor(const Fixture *fxi, const QByteArray &dmx, double *brightness);
 
     /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held|auto|bars|style|build" */
     QString stateMessage() const;
@@ -178,6 +198,7 @@ public:
 
 private:
     void setAuto(bool on, int bars, const QString &style, const QString &targets = QString());
+    void rememberCue(quint32 fid, int index);
     void setBuild(bool on);
     void stopAutoAndBuild();
 
@@ -234,6 +255,9 @@ public:
 
     /** Playback state, for tests */
     int cueIndex() const;
+    /** "LIVE|cueresume|fid|index|number|label|minutes ago", index -1 when
+     *  there is nothing to resume on the cue list @a fid */
+    QString resumeMessage(quint32 fid) const;
 
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);

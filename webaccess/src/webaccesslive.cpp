@@ -26,6 +26,7 @@
 #include <QtMath>
 #include <QHash>
 #include <QTimer>
+#include <QSettings>
 #include <QDateTime>
 
 #include "webaccesslive.h"
@@ -589,15 +590,19 @@ using DesignValues = QMap<QPair<quint32, quint32>, uchar>;
 /* one frame of a design look on every fixture: every other fixture gets the
    second colour, effects run as on the page (no BPM: QLC+ functions keep
    their own time) */
-DesignValues designFrame(const QList<Fixture *> &fixtures, const QJsonObject &sc, double seconds)
+DesignValues designFrame(const QList<Fixture *> &fixtures, const QList<int> &zones,
+                         const QJsonObject &sc, double seconds)
 {
     DesignValues values;
     const QColor color("#" + sc.value("color").toString());
-    const QColor alt("#" + sc.value("alt").toString());
     for (int k = 0; k < fixtures.count(); k++)
     {
         WebAccessLive::FxLook look;
-        look.color = (k % 2 && alt.isValid()) ? alt : color;
+        // the colour of the fixture's zone; a zone with no colour of its own
+        // (an old cue, or zone 3 and 4 never set) takes the first one
+        const int zone = qBound(0, zones.value(k), 3);
+        const QColor own("#" + sc.value(WebAccessLive::designZoneKeys().at(zone)).toString());
+        look.color = own.isValid() && sc.contains(WebAccessLive::designZoneKeys().at(zone)) ? own : color;
         look.level = qBound(0, sc.value("level").toInt(255), 255);
         look.effect = qBound(0, sc.value("effect").toInt(), int(WebAccessLive::FxEffectCount) - 1);
         look.speed = qBound(0, sc.value("speed").toInt(128), 255);
@@ -609,13 +614,165 @@ DesignValues designFrame(const QList<Fixture *> &fixtures, const QJsonObject &sc
 }
 }
 
-quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title, int *created)
+const QStringList &WebAccessLive::designZoneKeys()
+{
+    static const QStringList keys = { "color", "alt", "color3", "color4" };
+    return keys;
+}
+
+QList<int> WebAccessLive::designZoneMap(const QList<Fixture *> &fixtures, const QJsonObject &layout)
+{
+    QList<int> map;
+    const QJsonArray zones = layout.value("zones").toArray();
+    QSet<quint32> out;
+    for (const QJsonValue &v : layout.value("out").toArray())
+        out.insert(quint32(v.toInt(-1)));
+
+    for (int k = 0; k < fixtures.count(); k++)
+    {
+        const quint32 id = fixtures.at(k)->id();
+        if (out.contains(id))
+        {
+            map << -1;
+            continue;
+        }
+        if (zones.isEmpty())
+        {
+            map << (k % 2);   // the old rule: every other fixture
+            continue;
+        }
+        int zone = 0;          // a fixture in no zone (a new one): zone 1
+        for (int z = 0; z < qMin(4, int(zones.count())); z++)
+        {
+            for (const QJsonValue &f : zones.at(z).toObject().value("fixtures").toArray())
+                if (quint32(f.toInt(-1)) == id)
+                    zone = z;
+        }
+        map << zone;
+    }
+    return map;
+}
+
+QColor WebAccessLive::fixtureOutputColor(const Fixture *fxi, const QByteArray &dmx, double *brightness)
+{
+    int r = -1, g = -1, b = -1, w = 0, dimmer = -1, plain = -1;
+    for (quint32 c = 0; c < fxi->channels(); c++)
+    {
+        const QLCChannel *ch = fxi->channel(c);
+        const int addr = int(fxi->address() + c);
+        if (ch == nullptr || ch->group() != QLCChannel::Intensity || addr >= dmx.size())
+            continue;
+        const int v = uchar(dmx.at(addr));
+        switch (ch->colour())
+        {
+            case QLCChannel::Red: r = v; break;
+            case QLCChannel::Green: g = v; break;
+            case QLCChannel::Blue: b = v; break;
+            case QLCChannel::White: w = v; break;
+            case QLCChannel::NoColour:
+                if (ch->preset() == QLCChannel::IntensityMasterDimmer || ch->preset() == QLCChannel::IntensityDimmer)
+                    dimmer = qMax(dimmer, v);
+                else
+                    plain = qMax(plain, v);
+            break;
+            default: break;
+        }
+    }
+    if (dimmer < 0)
+        dimmer = plain;
+
+    double red, green, blue;
+    if (r < 0 && g < 0 && b < 0)
+    {
+        // a dimmer only light: white, as bright as the dimmer
+        red = green = blue = 255.0;
+        if (dimmer < 0)
+            dimmer = w;
+    }
+    else
+    {
+        red = qMin(255, qMax(0, r) + w);
+        green = qMin(255, qMax(0, g) + w);
+        blue = qMin(255, qMax(0, b) + w);
+    }
+    const double top = qMax(red, qMax(green, blue));
+    const double bright = (top / 255.0) * (dimmer < 0 ? 1.0 : dimmer / 255.0);
+    if (brightness)
+        *brightness = bright;
+    if (top <= 0 || bright <= 0.004)
+        return QColor(0, 0, 0);
+    return QColor(qRound(red * 255.0 / top), qRound(green * 255.0 / top), qRound(blue * 255.0 / top));
+}
+
+QJsonObject WebAccessLive::captureDesignLook(Doc *doc, const QJsonObject &layout)
+{
+    QList<Fixture *> fixtures = doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    const QList<int> zones = designZoneMap(fixtures, layout);
+    const int zoneCount = layout.value("zones").toArray().isEmpty()
+                          ? 2 : qBound(1, int(layout.value("zones").toArray().count()), 4);
+
+    // the last whole frame each universe sent out
+    QList<QByteArray> output;
+    for (Universe *u : doc->inputOutputMap()->claimUniverses())
+        output << u->lastOutputValues();
+    doc->inputOutputMap()->releaseUniverses(false);
+
+    // the first fixture of a zone (by id) speaks for it
+    QList<QColor> colors;
+    QList<double> bright;
+    for (int z = 0; z < zoneCount; z++)
+    {
+        QColor c(0, 0, 0);
+        double br = 0;
+        for (int k = 0; k < fixtures.count(); k++)
+        {
+            if (zones.at(k) != z || int(fixtures.at(k)->universe()) >= output.count())
+                continue;
+            c = fixtureOutputColor(fixtures.at(k), output.at(int(fixtures.at(k)->universe())), &br);
+            break;
+        }
+        colors << c;
+        bright << br;
+    }
+
+    double top = 0;
+    for (double b : std::as_const(bright))
+        top = qMax(top, b);
+
+    QJsonObject look;
+    for (int z = 0; z < zoneCount; z++)
+    {
+        // the level is the brightest zone's: the others get a darker colour
+        const double scale = top > 0 ? bright.at(z) / top : 0;
+        const QColor c = colors.at(z);
+        look[designZoneKeys().at(z)] = QColor(qRound(c.red() * scale), qRound(c.green() * scale),
+                                              qRound(c.blue() * scale)).name().mid(1);
+    }
+    look["level"] = qBound(0, int(qRound(top * 255)), 255);
+    look["effect"] = int(FxNone);
+    return look;
+}
+
+quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes, const QString &title, int *created,
+                                             const QJsonObject &layout)
 {
     if (created)
         *created = 0;
 
-    QList<Fixture *> fixtures = doc->fixtures();
-    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    QList<Fixture *> all = doc->fixtures();
+    std::sort(all.begin(), all.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    // the fixtures left out of the play are not in its scenes at all
+    const QList<int> allZones = designZoneMap(all, layout);
+    QList<Fixture *> fixtures;
+    QList<int> zones;
+    for (int k = 0; k < all.count(); k++)
+    {
+        if (allZones.at(k) < 0)
+            continue;
+        fixtures << all.at(k);
+        zones << allZones.at(k);
+    }
     if (fixtures.isEmpty() || scenes.isEmpty())
         return Function::invalidId();
 
@@ -680,7 +837,7 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
         {
             QJsonObject still = sc;
             still["effect"] = int(FxNone);
-            strobeValues = designFrame(fixtures, still, 0.0);
+            strobeValues = designFrame(fixtures, zones, still, 0.0);
             for (const Fixture *fxi : std::as_const(fixtures))
             {
                 bool found = false;
@@ -700,7 +857,7 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
         if (effect == FxNone || hardwareStrobe)
         {
             Scene *scene = new Scene(doc);
-            fillScene(scene, hardwareStrobe ? strobeValues : designFrame(fixtures, sc, 0.0));
+            fillScene(scene, hardwareStrobe ? strobeValues : designFrame(fixtures, zones, sc, 0.0));
             if (add(scene, sceneName))
                 stepFunction = scene->id();
         }
@@ -729,7 +886,7 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
                 const int n = effect == FxCandle || effect == FxFire ? 16 : 12;
                 const uint ms = uint(qMax(40.0, period * 1000.0 / n));
                 for (int k = 0; k < n; k++)
-                    frames << qMakePair(designFrame(fixtures, sc, period * k / n), ms);
+                    frames << qMakePair(designFrame(fixtures, zones, sc, period * k / n), ms);
             }
             else
             {
@@ -737,7 +894,7 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
                 const int n = qBound(2, int(std::ceil(period / dt)), 400);
                 for (int k = 0; k < n; k++)
                 {
-                    const DesignValues v = designFrame(fixtures, sc, period * k / n);
+                    const DesignValues v = designFrame(fixtures, zones, sc, period * k / n);
                     const uint ms = uint(qMax(20.0, period * 1000.0 / n));
                     if (!frames.isEmpty() && frames.last().first == v)
                         frames.last().second += ms;
@@ -2356,12 +2513,32 @@ QString WebAccessLive::handleCommand(const QStringList &args)
                                                           ScriptLighting::isPrompt(text) ? "prompt" : "script");
         return "LIVE|design|" + QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
     }
+    else if (cmd == "designcapture")
+    {
+        // designcapture|<cue index>: what the stage shows now becomes that cue
+        QJsonObject script = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+        QJsonArray design = script.value("design").toArray();
+        const int index = arg(1).toInt();
+        if (index < 0 || index >= design.count())
+            return QString("LIVE|scripterror");
+        QJsonObject sc = design.at(index).toObject();
+        const QJsonObject look = captureDesignLook(m_doc, script);
+        for (auto it = look.constBegin(); it != look.constEnd(); ++it)
+            sc[it.key()] = it.value();
+        design[index] = sc;
+        script["design"] = design;
+        const QString compact = QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact));
+        m_doc->setExtraData("live.script", compact);
+        m_doc->setModified();
+        return QString("LIVE|script|%1").arg(compact);
+    }
     else if (cmd == "designcreate")
     {
         // designcreate: the scenes of the Guião tab become QLC+ functions
         const QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
         int created = 0;
-        const quint32 id = createDesignFunctions(m_doc, saved.value("design").toArray(), saved.value("title").toString(), &created);
+        const quint32 id = createDesignFunctions(m_doc, saved.value("design").toArray(), saved.value("title").toString(),
+                                                 &created, saved);
         if (id == Function::invalidId())
             return QString("LIVE|designcreated|error|%1").arg(QObject::tr("Não há cenas para criar (ou não há luzes no projeto)"));
         return QString("LIVE|designcreated|%1|%2").arg(id).arg(created);
@@ -2719,7 +2896,10 @@ void WebAccessLive::syncCueFunction()
         if (index >= 0 && index < cues.count())
             fadeIn = cues.at(index).fadeInMs;
     }
-    if (wanted == m_cueFunctionRunning)
+    // the same id but not running: a play created again reused the id of
+    // the function it deleted
+    if (wanted == m_cueFunctionRunning &&
+        (m_doc->function(wanted) == nullptr || m_doc->function(wanted)->isRunning()))
         return;
 
     if (Function *old = m_doc->function(m_cueFunctionRunning))
@@ -2905,10 +3085,13 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
     }
     else if (cmd == "cues")
         return cuesMessage(fid);
+    else if (cmd == "cueresume")
+        return resumeMessage(fid);
     else if (cmd == "cuestate")
         return cueStateMessage();
     else if (cmd == "cuerelease")
     {
+        QSettings().remove("live/resume");   // stopped on purpose: nothing to resume
         {
             QMutexLocker locker(&m_mutex);
             m_cueEngine.release();
@@ -3009,14 +3192,27 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
         // playback commands select the cue list they act on
         if (qobject_cast<Chaser*>(m_doc->function(fid)) == nullptr)
             return QString();
-        if (fid != m_cueChaser)
+        // a play created again (Guião → Criar no QLC+) keeps its cue list id
+        // and often the same function ids, with new looks in them: compare
+        // what the cues hold, not only which functions they name
+        QVector<quint32> functions = cueFunctions(fid);
+        QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+        bool changed = fid != m_cueChaser;
+        if (!changed)
         {
+            QMutexLocker locker(&m_mutex);
+            changed = functions != m_cueFunctions || cues != m_cueEngine.cues();
+        }
+        if (changed)
+        {
+            // another cue list starts from the top; the same one, created
+            // again, stays on its cue and plays that cue's new look
+            const bool other = fid != m_cueChaser;
             m_cueChaser = fid;
-            QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
-            QVector<quint32> functions = cueFunctions(fid);
             {
                 QMutexLocker locker(&m_mutex);
-                m_cueEngine.release();
+                if (other)
+                    m_cueEngine.release();
                 m_cueEngine.setCues(cues);
                 m_cueFunctions = functions;
             }
@@ -3045,9 +3241,44 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
             m_cueEngine.gotoCue(arg(2).toInt(), now);
         else if (cmd != "cueselect")
             return QString();
+        const int at = m_cueEngine.currentIndex();
         locker.unlock();
         syncCueFunction();
+        if (cmd != "cueselect")
+            rememberCue(fid, at);
     }
 
     return cueStateMessage();
+}
+
+void WebAccessLive::rememberCue(quint32 fid, int index)
+{
+    // outside the project: still there if QLC+ closes without saving
+    const Function *f = m_doc->function(fid);
+    QSettings settings;
+    if (f == nullptr || index < 0)
+    {
+        settings.remove("live/resume");
+        return;
+    }
+    QJsonObject o;
+    o["list"] = f->name();
+    o["index"] = index;
+    o["at"] = double(QDateTime::currentMSecsSinceEpoch());
+    settings.setValue("live/resume", QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+QString WebAccessLive::resumeMessage(quint32 fid) const
+{
+    // a cue list opened again after QLC+ closed in the middle of a play
+    const Function *f = m_doc->function(fid);
+    const QJsonObject o = QJsonDocument::fromJson(QSettings().value("live/resume").toString().toUtf8()).object();
+    const qint64 age = QDateTime::currentMSecsSinceEpoch() - qint64(o.value("at").toDouble());
+    const int index = o.value("index").toInt(-1);
+    const QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+    if (f == nullptr || o.value("list").toString() != f->name() || index < 0 || index >= cues.count() ||
+        age < 0 || age > 12LL * 3600 * 1000 || (fid == m_cueChaser && cueIndex() >= 0))
+        return QString("LIVE|cueresume|%1|-1").arg(fid);
+    return QString("LIVE|cueresume|%1|%2|%3|%4|%5").arg(fid).arg(index)
+        .arg(cues.at(index).number, cues.at(index).label).arg(age / 60000);
 }

@@ -16,6 +16,7 @@
 */
 
 #include <QtTest>
+#include <QSettings>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -2015,6 +2016,168 @@ void WebAccessLive_Test::releasedStrobeGoesBack()
     for (Universe *u : unis) u->processFaders(20);
     QCOMPARE(int(uchar(unis[0]->preGMValue(5))), int(led->channel(5)->defaultValue()));
     m_doc->inputOutputMap()->releaseUniverses(false);
+}
+
+void WebAccessLive_Test::designZonesCaptureAndResume()
+{
+    auto makePar = [this](quint32 address)
+    {
+        QLCChannel *strobe = makeChannel("Strobe", QLCChannel::Shutter);
+        strobe->addCapability(makeCap(0, 9, "No strobe"));
+        strobe->addCapability(makeCap(10, 255, "Strobe slow to fast"));
+        QList<QLCChannel*> chans;
+        chans << makeChannel("Dimming", QLCChannel::Intensity) << strobe
+              << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+              << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+              << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+        return buildCustom(m_doc, address, chans);
+    };
+    Fixture *a = makePar(0);    // left
+    Fixture *b = makePar(10);   // centre
+    Fixture *c = makePar(20);   // right
+    Fixture *d = makePar(30);   // added later, in no zone
+    Fixture *e = makePar(40);   // left out of the play (front light)
+
+    auto ids = [](std::initializer_list<Fixture *> list)
+    {
+        QJsonArray arr;
+        for (Fixture *f : list)
+            arr.append(int(f->id()));
+        return arr;
+    };
+    QJsonObject layout;
+    layout["zones"] = QJsonArray{ QJsonObject{ { "name", "Lados" }, { "fixtures", ids({ a, c }) } },
+                                  QJsonObject{ { "name", "Centro" }, { "fixtures", ids({ b }) } } };
+    layout["out"] = ids({ e });
+
+    QList<Fixture *> all = { a, b, c, d, e };
+    QCOMPARE(WebAccessLive::designZoneMap(all, layout), QList<int>({ 0, 1, 0, 0, -1 }));
+    // no zones: the old rule, every other fixture
+    QCOMPARE(WebAccessLive::designZoneMap(all, QJsonObject()), QList<int>({ 0, 1, 0, 1, 0 }));
+
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Festa","color":"ff0000","alt":"0000ff","level":255,"effect":0,"fade":0},
+        {"title":"Verde","color":"ff0000","alt":"0000ff","color3":"00ff00","level":255,"effect":0,"fade":0}
+    ])").array();
+    quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Zonas", nullptr, layout);
+    Chaser *cues = qobject_cast<Chaser *>(m_doc->function(id));
+    QVERIFY(cues != nullptr);
+    Scene *festa = qobject_cast<Scene *>(m_doc->function(cues->stepAt(0)->fid));
+    QCOMPARE(festa->value(a->id(), 2), uchar(255));   // sides red
+    QCOMPARE(festa->value(c->id(), 2), uchar(255));
+    QCOMPARE(festa->value(b->id(), 4), uchar(255));   // centre blue
+    QCOMPARE(festa->value(b->id(), 2), uchar(0));
+    QCOMPARE(festa->value(d->id(), 2), uchar(255));   // the new light plays in zone 1
+    QVERIFY(!festa->fixtures().contains(e->id()));    // the front light is left alone
+
+    // a third zone: its own colour where the cue has one, zone 1's otherwise
+    layout["zones"] = QJsonArray{ layout.value("zones").toArray().at(0), layout.value("zones").toArray().at(1),
+                                  QJsonObject{ { "name", "Nova" }, { "fixtures", ids({ d }) } } };
+    id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Zonas", nullptr, layout);
+    cues = qobject_cast<Chaser *>(m_doc->function(id));
+    festa = qobject_cast<Scene *>(m_doc->function(cues->stepAt(0)->fid));
+    Scene *verde = qobject_cast<Scene *>(m_doc->function(cues->stepAt(1)->fid));
+    QCOMPARE(festa->value(d->id(), 2), uchar(255));
+    QCOMPARE(verde->value(d->id(), 3), uchar(255));
+    QCOMPARE(verde->value(d->id(), 2), uchar(0));
+
+    // what a fixture shows
+    QByteArray dmx(64, 0);
+    dmx[0] = char(128); dmx[2] = char(255); dmx[3] = char(128);
+    double bright = 0;
+    QCOMPARE(WebAccessLive::fixtureOutputColor(a, dmx, &bright), QColor(255, 128, 0));
+    QVERIFY(qAbs(bright - 128.0 / 255.0) < 0.01);
+    dmx[0] = 0;
+    WebAccessLive::fixtureOutputColor(a, dmx, &bright);
+    QCOMPARE(bright, 0.0);
+
+    // record a cue from the stage: sides red full, centre blue at half
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(QJsonObject{
+        { "title", "Zonas" }, { "zones", layout.value("zones") }, { "out", layout.value("out") },
+        { "design", scenes } }).toJson(QJsonDocument::Compact)));
+    {
+        WebAccessLive live(m_doc);
+        live.handleCommand(QStringList() << "fxset" << QString("%1,%2").arg(a->id()).arg(c->id()) << "color" << "ff0000");
+        live.handleCommand(QStringList() << "fxset" << QString("%1,%2").arg(a->id()).arg(c->id()) << "level" << "255");
+        live.handleCommand(QStringList() << "fxset" << QString::number(b->id()) << "color" << "0000ff");
+        live.handleCommand(QStringList() << "fxset" << QString::number(b->id()) << "level" << "128");
+        live.handleCommand(QStringList() << "fxset" << QString::number(d->id()) << "color" << "00ff00");
+        live.handleCommand(QStringList() << "fxset" << QString::number(d->id()) << "level" << "255");
+        QList<Universe*> unis = m_doc->inputOutputMap()->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        m_doc->inputOutputMap()->releaseUniverses(false);
+
+        const QString reply = live.handleCommand(QStringList() << "designcapture" << "0");
+        QVERIFY(reply.startsWith("LIVE|script|"));
+        const QJsonObject script = QJsonDocument::fromJson(reply.mid(12).toUtf8()).object();
+        const QJsonObject cue = script.value("design").toArray().at(0).toObject();
+        QCOMPARE(cue.value("color").toString(), QString("ff0000"));
+        QCOMPARE(cue.value("alt").toString(), QString("000080"));   // half as bright as the sides
+        QCOMPARE(cue.value("color3").toString(), QString("00ff00"));
+        QCOMPARE(cue.value("level").toInt(), 255);
+        QCOMPARE(cue.value("title").toString(), QString("Festa"));   // the rest of the cue stays
+        QVERIFY(m_doc->extraData("live.script").contains("000080"));
+        QCOMPARE(live.handleCommand(QStringList() << "designcapture" << "9"), QString("LIVE|scripterror"));
+    }
+
+    // the play created again with the light left out, while it runs: the
+    // cue list keeps its id, the Teatro must play the new functions
+    {
+        WebAccessLive live(m_doc);
+        // what the Teatro sends out: the blue of the centre light (b, address 10)
+        auto blueOf = [&live, this](Fixture *f)
+        {
+            QList<Universe*> unis = m_doc->inputOutputMap()->claimUniverses();
+            live.writeDMX(m_doc->masterTimer(), unis);
+            for (Universe *u : unis) u->processFaders(20);
+            const int v = uchar(unis[0]->preGMValue(int(f->address() + 4)));
+            m_doc->inputOutputMap()->releaseUniverses(false);
+            return v;
+        };
+        live.handleCommand(QStringList() << "cuegoto" << QString::number(id) << "0");
+        QTest::qWait(100);
+        QCOMPARE(blueOf(b), 255);     // Festa: the centre is blue
+        QJsonObject out = layout;
+        out["out"] = ids({ e, b });
+        const quint32 again = WebAccessLive::createDesignFunctions(m_doc, scenes, "Zonas", nullptr, out);
+        // QLC+ often gives it the same id again (the ids were freed): either way
+        // GO must play the new looks
+        live.handleCommand(QStringList() << "cuegoto" << QString::number(again) << "0");
+        QCOMPARE(live.cueIndex(), 0);
+        QTest::qWait(100);
+        blueOf(b);                    // the fader is rebuilt on the next tick
+        QCOMPARE(blueOf(b), 0);       // left out now
+        QCOMPARE(blueOf(a), 0);
+        Chaser *list = qobject_cast<Chaser *>(m_doc->function(again));
+        Scene *now = qobject_cast<Scene *>(m_doc->function(list->stepAt(0)->fid));
+        QVERIFY(!now->fixtures().contains(b->id()));
+        live.handleCommand(QStringList() << "cuerelease" << QString::number(again));
+        id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Zonas", nullptr, layout);
+    }
+
+    // resume: QLC+ closes in the middle of the play, the cue is still known
+    QSettings().remove("live/resume");
+    {
+        WebAccessLive live(m_doc);
+        QCOMPARE(live.resumeMessage(id), QString("LIVE|cueresume|%1|-1").arg(id));
+        live.handleCommand(QStringList() << "cuego" << QString::number(id));
+        QTest::qWait(450);
+        live.handleCommand(QStringList() << "cuego" << QString::number(id));
+        QCOMPARE(live.cueIndex(), 1);
+        // while the play runs there is nothing to resume
+        QCOMPARE(live.resumeMessage(id), QString("LIVE|cueresume|%1|-1").arg(id));
+    }
+    {
+        WebAccessLive again(m_doc);   // QLC+ opened again
+        const QString msg = again.resumeMessage(id);
+        QVERIFY2(msg.startsWith(QString("LIVE|cueresume|%1|1|2|Verde|").arg(id)), qPrintable(msg));
+        again.handleCommand(QStringList() << "cuegoto" << QString::number(id) << "1");
+        QCOMPARE(again.cueIndex(), 1);
+        // stopping the play on purpose forgets it
+        again.handleCommand(QStringList() << "cuerelease" << QString::number(id));
+        QCOMPARE(again.resumeMessage(id), QString("LIVE|cueresume|%1|-1").arg(id));
+    }
 }
 
 QTEST_MAIN(WebAccessLive_Test)

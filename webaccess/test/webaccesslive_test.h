@@ -80,6 +80,7 @@ private slots:
     void showFollowsSoundPc();
     void autopilotAndDrop();
     void releasedStrobeGoesBack();
+    void designZonesCaptureAndResume();
 
 private:
     Fixture *buildLed(quint32 address);

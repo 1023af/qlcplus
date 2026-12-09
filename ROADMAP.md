@@ -74,6 +74,12 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 - 🤖 Piloto automático: muda cores e efeito sozinho ao ritmo (1/2/4/8/16 compassos, estilos Festa/Calmo/Mistura), nunca repete a cor; nas luzes escolhidas ou em todas (Caverna). Comandos `Auto On 8 Festa`, `Auto Next`, `Auto Off`.
 - BUILD ⇢ DROP: segurar acelera o strobe durante 8 batidas; largar = tudo a fundo uma batida e look novo (o piloto recomeça a frase no drop). Comando `Drop`.
 - Correção: canais LTP (strobe, macros de cor) largados pelo Live voltam ao valor por defeito — antes a luz podia ficar a piscar depois de DEVOLVER.
+- Guião: **zonas de luzes** (até 4, com nome; cada cue tem uma cor por zona; luz nova entra na zona 1; "Fora da peça" para luzes que as cues não tocam). Sem zonas fica a regra antiga (uma sim, uma não).
+- Guião: **editor de cues completo** no QLC+5 (janela Guião) e no /live (aba Guião): nome, deixa, cor por zona (paleta, off ou qualquer cor), efeito, velocidade, nível, fade; subir/descer, duplicar, nova cue a seguir, apagar.
+- Guião: **📷 gravar a cue a partir do palco** — lê o que está a sair e guarda a cor de cada zona e o nível (comando `designcapture|n`).
+- Teatro: **retomar** — cada GO fica guardado fora do projeto; se o QLC+ fechar a meio, ao abrir a peça aparece "⟲ RETOMAR NA CUE n" (12 h; RELEASE esquece).
+- Correção: recriar a peça (mesmo id da cue list e das funções) com o Teatro a correr continuava a tocar os looks antigos; agora compara o conteúdo das cues, fica na mesma cue e toca o look novo.
+- Correção: a página /live apagava as zonas ao guardar o guião (só guardava título, texto, notas e cues).
 - Correção: cues com efeito (Sequence) no Teatro e na lista de cues nativa já não levam o fade da cue em cada passo (os saltos de cor ficavam um arco-íris lento).
 - Correção: o monitor DMX do /live lia a trama a meio do tick e mostrava zeros soltos; agora lê a última trama enviada.
 - Correção: instalador Windows sem `libwinpthread-1.dll` — o plugin de áudio não carregava (sem MP3/WAV no Show Manager). O CI agora verifica as DLLs e descodifica um MP3 de teste.

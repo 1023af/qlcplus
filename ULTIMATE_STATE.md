@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (incluindo `alsamidi`, corrigido) |
 | CI GitHub (Windows v5, llvm-mingw, Qt 6.10) | verde; verifica as DLLs do áudio e descodifica um MP3 de teste |
 | Testes automáticos (`./unittest.sh qmlui build5`, 90 executáveis) | todos passam; `inputoutputmap` só falha a correr como root (passa como utilizador normal) |
-| `webaccesslive_test` | 51/51 (piloto automático, build/drop, canais LTP largados, leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
+| `webaccesslive_test` | 52/52 (zonas, gravar cue do palco, retomar, peça recriada a correr, piloto automático, build/drop, canais LTP largados, leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 

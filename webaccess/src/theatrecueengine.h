@@ -50,6 +50,13 @@ public:
         int followMs = -1;    //! < 0: manual GO
         int delayMs = 0;      //! wait before the fade starts
         Values values;        //! only the channels this cue changes
+
+        bool operator==(const Cue &o) const
+        {
+            return number == o.number && label == o.label && notes == o.notes &&
+                   fadeInMs == o.fadeInMs && fadeOutMs == o.fadeOutMs && followMs == o.followMs &&
+                   delayMs == o.delayMs && values == o.values;
+        }
     };
 
     TheatreCueEngine() = default;

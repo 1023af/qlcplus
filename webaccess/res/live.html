@@ -185,6 +185,18 @@ details.help li { margin: 4px 0; }
 .sd .tags span { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: #1d2633; color: #c8d3e0; }
 .sd .acts { display: flex; gap: 6px; }
 .sd .acts .btn { padding: 8px 10px; min-width: 0; }
+.sd .tt .num { color: var(--dim); font-weight: 600; margin-right: 6px; }
+.sdedit { grid-column: 1 / -1; display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid #2a3442; }
+.sdedit label { display: grid; gap: 4px; font-size: 12px; color: var(--dim); }
+.sdedit .zc { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.sdedit .zsw { width: 44px; height: 44px; border-radius: 8px; border: 2px solid #fff4; cursor: pointer; display: grid; place-items: center; color: #888; font-size: 11px; }
+.sdedit .pal { display: flex; gap: 6px; flex-wrap: wrap; }
+.sdedit .pal button { width: 36px; height: 36px; border-radius: 8px; border: 1px solid #0008; cursor: pointer; color: #999; font-size: 10px; }
+.sdedit .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.sdedit .tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.sdedit .tools .btn { flex: 1; min-width: 0; padding: 10px 6px; }
+#sdZoneBox .zrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; margin-top: 6px; }
+#cueResume { display: none; margin-top: 10px; border-color: var(--accent); color: var(--accent); width: 100%; }
 .sdnow { display: flex; align-items: center; justify-content: center; text-align: center; font-weight: 800; border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
 #sdBar .go, .cv-sd .go { background: #0d4a2a; border-color: var(--on); color: #fff; font-weight: 900; }
 .cv-sd { display: grid; grid-template-columns: 1fr 2fr 1.4fr; gap: 10px; margin-top: 10px; }
@@ -696,6 +708,7 @@ body.emergency #emergBanner { display: block; }
     <div class="card" style="flex:3;min-width:280px">
       <h2>Agora</h2>
       <div style="font-size:30px;font-weight:800" id="cueNow">—</div>
+      <button class="btn" id="cueResume"></button>
       <div class="hint" id="cueNext">Próxima: —</div>
       <div style="height:10px;background:#1d232c;border-radius:6px;margin-top:8px;overflow:hidden">
         <div id="cueBar" style="height:100%;width:0;background:var(--on);transition:width .25s"></div></div>
@@ -835,6 +848,11 @@ body.emergency #emergBanner { display: block; }
       <button class="btn" id="sdAi" style="flex:1" title="Usa a chave da Claude do Assistente de Cenas do QLC+">🤖 COM IA</button>
     </div>
     <div id="sdStatus" class="hint"></div>
+    <details id="sdZones" style="margin-top:8px">
+      <summary class="btn" style="display:block">🗺️ Zonas de luzes <span id="sdZoneSum"></span></summary>
+      <div id="sdZoneBox" style="padding:6px 2px"></div>
+      <div class="hint">Cada zona tem a sua cor em cada cue. Uma luz nova entra na zona 1. "Fora da peça" = as cues não lhe tocam (ex.: luz de frente da sala). Depois carrega em CRIAR NO QLC+.</div>
+    </details>
     <div id="sdList" class="sdlist"></div>
     <div class="row" id="sdBar" style="display:none;margin:8px 0 0">
       <button class="btn" id="sdPrev" style="flex:1">◀ CENA</button>
@@ -1080,8 +1098,18 @@ body.emergency #emergBanner { display: block; }
           for (let i = 3; i + 6 < p.length; i += 7)
             cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5], delay: +(p[i + 6] || 0) });
           renderCues();
+          if (!(cueState.list === p[2] && cueState.index >= 0)) live("cueresume", p[2]);
         }
+      } else if (p[1] === "cueresume") {
+        // QLC+ closed in the middle of the play: offer to go back to that cue
+        const b = $("cueResume");
+        if (p[2] === cueList() && +p[3] >= 0) {
+          b.textContent = "⟲ RETOMAR NA CUE " + p[4] + " — " + p[5] + " (há " + p[6] + " min)";
+          b.onclick = () => { live("cuegoto", p[2], p[3]); b.style.display = "none"; };
+          b.style.display = "block";
+        } else b.style.display = "none";
       } else if (p[1] === "cuestate") {
+        if (+p[3] >= 0) $("cueResume").style.display = "none";
         const changed = cueState.index !== +p[3] || cueState.list !== p[2];
         cueState = { list: p[2], index: +p[3], progress: +p[4] };
         applyCueFlags(p);
@@ -1897,10 +1925,77 @@ body.emergency #emergBanner { display: block; }
   const FX_NAMES = ["sem efeito", "strobe", "respirar", "arco-íris", "vela", "fogo", "relâmpago", "polícia", "saltar cores", "onda de cor"];
   let sdIndex = -1, sdPoll = 0;
   function sdFixtures() { return fixtures.slice().sort((a, b) => a.id - b.id); }
+  // zones: as QLC+ does it (WebAccessLive::designZoneMap)
+  const ZKEYS = ["color", "alt", "color3", "color4"];
+  const SD_PAL = ["ff0000", "ff9900", "ffcc00", "ffff00", "00ff00", "00ffff", "0000ff", "9900ff", "ff00ff", "ffffff", "000000"];
+  function zoneList() {
+    if (script.zones.length) return script.zones.slice(0, 4);
+    // the old rule (every other light) shown as two zones
+    const fs = sdFixtures();
+    return [{ name: "Zona 1", fixtures: fs.filter((f, i) => i % 2 === 0).map((f) => +f.id) },
+            { name: "Zona 2", fixtures: fs.filter((f, i) => i % 2 === 1).map((f) => +f.id) }];
+  }
+  function zoneOf(f, k) {
+    if (script.out.map(Number).includes(+f.id)) return -1;
+    if (!script.zones.length) return k % 2;
+    const z = script.zones.slice(0, 4).findIndex((zz) => (zz.fixtures || []).map(Number).includes(+f.id));
+    return z < 0 ? 0 : z;
+  }
+  function zoneColor(sc, z) { return sc[ZKEYS[z]] !== undefined ? sc[ZKEYS[z]] : sc.color; }
   function sceneFx(sc) {
     const fx = {};
-    sdFixtures().forEach((f, i) => { fx[f.id] = [i % 2 ? sc.alt || sc.color : sc.color, sc.level, sc.effect || 0, sc.speed || 128]; });
+    sdFixtures().forEach((f, k) => {
+      const z = zoneOf(f, k);
+      if (z >= 0) fx[f.id] = [zoneColor(sc, z), sc.level, sc.effect || 0, sc.speed || 128];
+    });
     return fx;
+  }
+  function setZones(zones, out) {
+    script.zones = zones; script.out = out;
+    saveScript(); renderZones(); renderDesign();
+  }
+  function renderZones() {
+    const box = $("sdZoneBox"); if (!box) return;
+    const zones = zoneList();
+    $("sdZoneSum").textContent = "(" + zones.length + ")";
+    box.innerHTML = "";
+    const head = document.createElement("div"); head.className = "zrow";
+    const count = document.createElement("select"); count.className = "inp";
+    for (let n = 1; n <= 4; n++) { const o = document.createElement("option"); o.value = n; o.textContent = n + (n === 1 ? " zona" : " zonas"); count.appendChild(o); }
+    count.value = zones.length;
+    count.onchange = () => {
+      const z = zoneList().map((x) => ({ name: x.name, fixtures: (x.fixtures || []).slice() }));
+      const n = +count.value;
+      while (z.length < n) z.push({ name: "Zona " + (z.length + 1), fixtures: [] });
+      while (z.length > n) { const gone = z.pop(); z[0].fixtures.push(...gone.fixtures); }
+      setZones(z, script.out);
+    };
+    head.append(document.createTextNode("Zonas"), count); box.appendChild(head);
+    zones.forEach((zz, zi) => {
+      const r = document.createElement("div"); r.className = "zrow";
+      const sw = document.createElement("span"); sw.textContent = "Nome da zona " + (zi + 1);
+      const name = document.createElement("input"); name.className = "inp"; name.value = zz.name || "";
+      name.onchange = () => {
+        const z = zoneList().map((x) => ({ name: x.name, fixtures: (x.fixtures || []).slice() }));
+        z[zi].name = name.value.slice(0, 30); setZones(z, script.out);
+      };
+      r.append(sw, name); box.appendChild(r);
+    });
+    sdFixtures().forEach((f, k) => {
+      const r = document.createElement("div"); r.className = "zrow";
+      const n = document.createElement("span"); n.textContent = f.name;
+      const sel = document.createElement("select"); sel.className = "inp";
+      zones.forEach((zz, zi) => { const o = document.createElement("option"); o.value = zi; o.textContent = zz.name; sel.appendChild(o); });
+      const o = document.createElement("option"); o.value = -1; o.textContent = "Fora da peça"; sel.appendChild(o);
+      sel.value = zoneOf(f, k);
+      sel.onchange = () => {
+        const z = zoneList().map((x) => ({ name: x.name, fixtures: (x.fixtures || []).map(Number).filter((id) => id !== +f.id) }));
+        const out = script.out.map(Number).filter((id) => id !== +f.id);
+        if (+sel.value < 0) out.push(+f.id); else z[+sel.value].fixtures.push(+f.id);
+        setZones(z, out);
+      };
+      r.append(n, sel); box.appendChild(r);
+    });
   }
   function goScene(i) {
     const d = script.design;
@@ -1932,19 +2027,26 @@ body.emergency #emergBanner { display: block; }
     renderDesign();
   }
   function renderDesign() {
+    renderZones();
     const d = script.design, box = $("sdList"); box.innerHTML = "";
     $("sdBar").style.display = d.length ? "" : "none";
     $("sdActions").style.display = d.length ? "" : "none";
     $("cvSd").style.display = d.length ? "" : "none";
     const now = d[sdIndex] ? (sdIndex + 1) + "/" + d.length + " · " + d[sdIndex].title : "Pronto: " + d.length + " cenas";
     $("sdNow").textContent = now; $("cvSdNow").textContent = now;
+    const zones = zoneList();
     d.forEach((sc, i) => {
       const row = document.createElement("div"); row.className = "sd" + (i === sdIndex ? " now" : "");
       const sw = document.createElement("div"); sw.className = "sw";
-      sw.style.background = "linear-gradient(135deg, #" + sc.color + " 50%, #" + (sc.alt || sc.color) + " 50%)";
+      const stops = zones.map((zz, z) => "#" + zoneColor(sc, z) + " " + (100 * z / zones.length) + "% " + (100 * (z + 1) / zones.length) + "%");
+      sw.style.background = "linear-gradient(135deg, " + stops.join(", ") + ")";
       sw.style.opacity = 0.35 + 0.65 * (sc.level / 255);
       const mid = document.createElement("div");
-      const tt = document.createElement("div"); tt.className = "tt"; tt.textContent = sc.title;
+      mid.style.cursor = "pointer"; mid.title = "Tocar para editar";
+      mid.onclick = () => { sdOpen = sdOpen === i ? -1 : i; renderDesign(); };
+      const tt = document.createElement("div"); tt.className = "tt";
+      const num = document.createElement("span"); num.className = "num"; num.textContent = (i + 1) + ".";
+      tt.append(num, document.createTextNode(sc.title + (sdOpen === i ? "  ▾" : "  ✎")));
       const why = document.createElement("div"); why.className = "why"; why.textContent = sc.reason || "";
       const tags = document.createElement("div"); tags.className = "tags";
       for (const t of [FX_NAMES[sc.effect] || "", Math.round(sc.level / 2.55) + "%", "fade " + (sc.fade / 1000) + " s"]) {
@@ -1962,8 +2064,79 @@ body.emergency #emergBanner { display: block; }
         saveScript(); renderScript(); renderDesign();
       };
       acts.append(go, del);
-      row.append(sw, mid, acts); box.appendChild(row);
+      row.append(sw, mid, acts);
+      if (sdOpen === i) row.appendChild(cueEditor(sc, i, zones));
+      box.appendChild(row);
     });
+  }
+  let sdOpen = -1, sdPick = null;   // open editor, zone whose colour is being picked
+  function editCue(i, patch) { Object.assign(script.design[i], patch); saveScript(); renderDesign(); }
+  function cueEditor(sc, i, zones) {
+    const ed = document.createElement("div"); ed.className = "sdedit";
+    const field = (label, el) => { const l = document.createElement("label"); l.append(label, el); return l; };
+    const title = document.createElement("input"); title.className = "inp"; title.value = sc.title;
+    title.onchange = () => editCue(i, { title: title.value.slice(0, 40) });
+    const reason = document.createElement("input"); reason.className = "inp"; reason.value = sc.reason || "";
+    reason.placeholder = "Quando carregar no GO (ex.: «Vamos à festa!»)";
+    reason.onchange = () => editCue(i, { reason: reason.value.slice(0, 120) });
+    ed.append(field("Nome", title), field("Deixa", reason));
+
+    // a colour per zone: tap the zone, then a colour (or any colour with the picker)
+    const zc = document.createElement("div"); zc.className = "zc";
+    zones.forEach((zz, z) => {
+      const b = document.createElement("div"); b.className = "zsw"; b.title = zz.name;
+      const c = zoneColor(sc, z);
+      b.style.background = "#" + c; b.textContent = c === "000000" ? "off" : "";
+      if (sdPick && sdPick.cue === i && sdPick.zone === z) b.style.borderColor = "#fff";
+      b.onclick = () => { sdPick = { cue: i, zone: z }; renderDesign(); };
+      const l = document.createElement("label"); l.style.justifyItems = "center"; l.append(b, zz.name);
+      zc.appendChild(l);
+    });
+    ed.appendChild(zc);
+    if (sdPick && sdPick.cue === i) {
+      const pal = document.createElement("div"); pal.className = "pal";
+      const pick = (hex) => { editCue(i, { [ZKEYS[sdPick.zone]]: hex }); };
+      for (const hex of SD_PAL) {
+        const b = document.createElement("button"); b.style.background = "#" + hex; b.textContent = hex === "000000" ? "off" : "";
+        b.onclick = () => pick(hex); pal.appendChild(b);
+      }
+      const any = document.createElement("input"); any.type = "color"; any.value = "#" + zoneColor(sc, sdPick.zone);
+      any.style.width = "44px"; any.style.height = "36px"; any.title = "Outra cor";
+      any.onchange = () => pick(any.value.slice(1));
+      pal.appendChild(any); ed.appendChild(pal);
+    }
+
+    const r3 = document.createElement("div"); r3.className = "row3";
+    const fx = document.createElement("select"); fx.className = "inp";
+    FX_NAMES.forEach((n, k) => { const o = document.createElement("option"); o.value = k; o.textContent = n; fx.appendChild(o); });
+    fx.value = sc.effect || 0; fx.onchange = () => editCue(i, { effect: +fx.value });
+    const lvl = document.createElement("input"); lvl.type = "number"; lvl.className = "inp"; lvl.min = 0; lvl.max = 100;
+    lvl.value = Math.round(sc.level / 2.55); lvl.onchange = () => editCue(i, { level: Math.round(Math.max(0, Math.min(100, +lvl.value)) * 2.55) });
+    const fade = document.createElement("input"); fade.type = "number"; fade.className = "inp"; fade.min = 0; fade.max = 60; fade.step = 0.5;
+    fade.value = (sc.fade || 0) / 1000; fade.onchange = () => editCue(i, { fade: Math.round(Math.max(0, Math.min(60, +fade.value)) * 1000) });
+    r3.append(field("Efeito", fx), field("Nível %", lvl), field("Fade s", fade));
+    ed.appendChild(r3);
+    if (sc.effect) {
+      const sp = document.createElement("input"); sp.type = "range"; sp.min = 0; sp.max = 255; sp.value = sc.speed || 128;
+      sp.onchange = () => editCue(i, { speed: +sp.value });
+      ed.appendChild(field("Velocidade do efeito", sp));
+    }
+
+    const tools = document.createElement("div"); tools.className = "tools";
+    const tool = (label, title, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.title = title; b.onclick = fn; tools.appendChild(b); };
+    const d = script.design;
+    tool("↑", "Subir", () => { if (i > 0) { [d[i - 1], d[i]] = [d[i], d[i - 1]]; sdOpen = i - 1; saveScript(); renderDesign(); } });
+    tool("↓", "Descer", () => { if (i < d.length - 1) { [d[i + 1], d[i]] = [d[i], d[i + 1]]; sdOpen = i + 1; saveScript(); renderDesign(); } });
+    tool("⧉", "Duplicar", () => { const c = Object.assign({}, sc, { title: (sc.title + " (cópia)").slice(0, 40) }); delete c.line; d.splice(i + 1, 0, c); sdOpen = i + 1; saveScript(); renderDesign(); });
+    tool("＋", "Nova cue a seguir", () => { const c = Object.assign({}, sc, { title: "Nova cue", reason: "" }); delete c.line; d.splice(i + 1, 0, c); sdOpen = i + 1; saveScript(); renderDesign(); });
+    tool("📷", "Gravar nesta cue o que está agora no palco", () => {
+      if (!window.confirm("Gravar na cue " + (i + 1) + " as cores e a intensidade que estão agora no palco?")) return;
+      clearTimeout(scriptSaveTimer); live("scriptset", JSON.stringify(script));
+      setTimeout(() => live("designcapture", i), 200);
+      $("sdStatus").textContent = "📷 Cue " + (i + 1) + " gravada com o palco. Carrega em CRIAR NO QLC+ para atualizar as funções.";
+    });
+    ed.appendChild(tools);
+    return ed;
   }
   function askDesign(mode) {
     const text = $("sdPrompt").value.trim().replace(/\|/g, "/");
@@ -2456,12 +2629,14 @@ body.emergency #emergBanner { display: block; }
   $("stClear").addEventListener("click", () => { selGroups.clear(); selFixtures.clear(); applySelection(); renderStage(); });
 
   /* ----------------------------- Script ---------------------------- */
-  let script = { title: "", text: "", notes: [], design: [] };
+  let script = { title: "", text: "", notes: [], design: [], zones: [], out: [] };
   let scriptEditing = false, scriptFont = 19, scriptFollow = true, noteLine = -1, scriptSaveTimer = null;
   function normScript(o) {
     o = o && typeof o === "object" ? o : {};
+    // zones/out are set here or in QLC+ (Guião): keep them, or saving the script would drop them
     return { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [],
-             design: Array.isArray(o.design) ? o.design : [] };
+             design: Array.isArray(o.design) ? o.design : [],
+             zones: Array.isArray(o.zones) ? o.zones : [], out: Array.isArray(o.out) ? o.out : [] };
   }
   function saveScript() {
     clearTimeout(scriptSaveTimer);

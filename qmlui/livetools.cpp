@@ -31,6 +31,7 @@
 #include <QJsonDocument>
 #include "function.h"
 #include "doc.h"
+#include "fixture.h"
 
 #ifdef QLC_MUSIC_REACTIVE
 #include "musicreactive.h"
@@ -686,6 +687,11 @@ QVariantList LiveTools::designScenes() const
         m["reason"] = o.value("reason").toString();
         m["color"] = "#" + o.value("color").toString();
         m["alt"] = "#" + o.value("alt").toString(o.value("color").toString());
+        QVariantList colors;
+        for (const QString &key : WebAccessLive::designZoneKeys())
+            colors << QString("#" + o.value(key).toString(o.value("color").toString()));
+        m["colors"] = colors;
+        m["speed"] = qRound(o.value("speed").toInt(128) / 2.55);
         m["level"] = qRound(o.value("level").toInt(255) / 2.55);
         m["effect"] = o.value("effect").toInt();
         m["fade"] = o.value("fade").toInt(2000) / 1000.0;
@@ -791,7 +797,11 @@ void LiveTools::setDesignValue(int index, const QString &key, const QVariant &va
         o["fade"] = qBound(0, qRound(value.toDouble() * 1000.0), 60000);
     else if (key == "title")
         o["title"] = value.toString().simplified().left(40);
-    else if (key == "color" || key == "alt")
+    else if (key == "reason")
+        o["reason"] = value.toString().simplified().left(120);
+    else if (key == "speed")
+        o["speed"] = qBound(0, qRound(value.toDouble() * 2.55), 255);
+    else if (WebAccessLive::designZoneKeys().contains(key))
     {
         const QColor c(value.toString());
         if (!c.isValid())
@@ -814,6 +824,176 @@ void LiveTools::removeDesignScene(int index)
     emit designChanged();
 }
 
+void LiveTools::moveDesignScene(int index, int delta)
+{
+    const int to = index + delta;
+    if (index < 0 || index >= m_design.count() || to < 0 || to >= m_design.count())
+        return;
+    const QJsonValue v = m_design.at(index);
+    m_design.removeAt(index);
+    m_design.insert(to, v);
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::duplicateDesignScene(int index)
+{
+    if (index < 0 || index >= m_design.count())
+        return;
+    QJsonObject o = m_design.at(index).toObject();
+    o["title"] = (o.value("title").toString() + QString::fromUtf8(" (cópia)")).left(40);
+    o.remove("line");
+    m_design.insert(index + 1, o);
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::insertDesignScene(int index)
+{
+    QJsonObject o;
+    if (index >= 0 && index < m_design.count())
+        o = m_design.at(index).toObject();
+    else
+        o = QJsonObject{ { "color", "ff9900" }, { "alt", "ff0000" }, { "level", 255 }, { "effect", 0 },
+                         { "speed", 128 }, { "fade", 2000 } };
+    o["title"] = QString::fromUtf8("Nova cue");
+    o["reason"] = QString();
+    o.remove("line");
+    m_design.insert(qBound(0, index + 1, int(m_design.count())), o);
+    saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::captureDesignScene(int index)
+{
+    if (index < 0 || index >= m_design.count())
+        return;
+    QJsonObject o = m_design.at(index).toObject();
+    const QJsonObject look = WebAccessLive::captureDesignLook(m_doc, savedScript());
+    for (auto it = look.constBegin(); it != look.constEnd(); ++it)
+        o[it.key()] = it.value();
+    m_design[index] = o;
+    m_designStatus = QString::fromUtf8("Cue %1 gravada com o que está no palco. Carrega em \"Criar no QLC+\" para atualizar as funções.")
+                         .arg(index + 1);
+    saveDesign();
+    emit designChanged();
+}
+
+QJsonObject LiveTools::scriptWithZones() const
+{
+    QJsonObject script = savedScript();
+    if (!script.value("zones").toArray().isEmpty())
+        return script;
+    // the old rule, every other fixture, as two zones the user can change
+    QList<Fixture *> fixtures = m_doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    const QList<int> map = WebAccessLive::designZoneMap(fixtures, script);
+    QJsonArray first, second;
+    for (int k = 0; k < fixtures.count(); k++)
+        if (map.at(k) == 0)
+            first.append(int(fixtures.at(k)->id()));
+        else if (map.at(k) == 1)
+            second.append(int(fixtures.at(k)->id()));
+    script["zones"] = QJsonArray{ QJsonObject{ { "name", "Zona 1" }, { "fixtures", first } },
+                                  QJsonObject{ { "name", "Zona 2" }, { "fixtures", second } } };
+    return script;
+}
+
+void LiveTools::saveScript(const QJsonObject &script)
+{
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    m_doc->setModified();
+    emit designChanged();
+}
+
+QVariantList LiveTools::designZones() const
+{
+    QVariantList list;
+    for (const QJsonValue &z : scriptWithZones().value("zones").toArray())
+    {
+        list << QVariantMap{ { "name", z.toObject().value("name").toString() } };
+        if (list.count() == 4)
+            break;
+    }
+    return list;
+}
+
+QVariantList LiveTools::designFixtures() const
+{
+    QList<Fixture *> fixtures = m_doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    const QList<int> map = WebAccessLive::designZoneMap(fixtures, scriptWithZones());
+    QVariantList list;
+    for (int k = 0; k < fixtures.count(); k++)
+        list << QVariantMap{ { "id", fixtures.at(k)->id() }, { "name", fixtures.at(k)->name() },
+                             { "zone", map.at(k) } };
+    return list;
+}
+
+void LiveTools::setDesignZoneCount(int count)
+{
+    QJsonObject script = scriptWithZones();
+    QJsonArray zones = script.value("zones").toArray();
+    count = qBound(1, count, 4);
+    while (zones.count() < count)
+        zones.append(QJsonObject{ { "name", QString("Zona %1").arg(zones.count() + 1) }, { "fixtures", QJsonArray() } });
+    while (zones.count() > count)
+    {
+        // the fixtures of a zone that goes away go back to zone 1
+        QJsonArray moved = zones.last().toObject().value("fixtures").toArray();
+        zones.removeLast();
+        QJsonObject z1 = zones.at(0).toObject();
+        QJsonArray f1 = z1.value("fixtures").toArray();
+        for (const QJsonValue &v : moved)
+            f1.append(v);
+        z1["fixtures"] = f1;
+        zones[0] = z1;
+    }
+    script["zones"] = zones;
+    saveScript(script);
+}
+
+void LiveTools::setDesignZoneName(int zone, const QString &name)
+{
+    QJsonObject script = scriptWithZones();
+    QJsonArray zones = script.value("zones").toArray();
+    if (zone < 0 || zone >= zones.count())
+        return;
+    QJsonObject z = zones.at(zone).toObject();
+    z["name"] = name.simplified().left(30);
+    zones[zone] = z;
+    script["zones"] = zones;
+    saveScript(script);
+}
+
+void LiveTools::setDesignFixtureZone(quint32 fixtureId, int zone)
+{
+    QJsonObject script = scriptWithZones();
+    QJsonArray zones = script.value("zones").toArray();
+    // out of every zone and out of "out" first
+    for (int z = 0; z < zones.count(); z++)
+    {
+        QJsonObject o = zones.at(z).toObject();
+        QJsonArray kept;
+        for (const QJsonValue &v : o.value("fixtures").toArray())
+            if (quint32(v.toInt(-1)) != fixtureId)
+                kept.append(v);
+        if (z == zone)
+            kept.append(int(fixtureId));
+        o["fixtures"] = kept;
+        zones[z] = o;
+    }
+    QJsonArray out;
+    for (const QJsonValue &v : script.value("out").toArray())
+        if (quint32(v.toInt(-1)) != fixtureId)
+            out.append(v);
+    if (zone < 0)
+        out.append(int(fixtureId));
+    script["zones"] = zones;
+    script["out"] = out;
+    saveScript(script);
+}
+
 void LiveTools::clearDesign()
 {
     m_design = QJsonArray();
@@ -827,7 +1007,7 @@ void LiveTools::createDesignFunctions()
     if (m_designTitle.isEmpty())
         m_designTitle = QString::fromUtf8("Peça");
     int created = 0;
-    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, m_design, m_designTitle, &created);
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, m_design, m_designTitle, &created, savedScript());
     if (id == Function::invalidId())
         m_designStatus = QString::fromUtf8("Nada criado: não há cenas ou não há luzes no projeto.");
     else
