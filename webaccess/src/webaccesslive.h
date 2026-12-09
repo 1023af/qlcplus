@@ -271,6 +271,13 @@ public:
     /** Notes the cue change since the last call (main thread) */
     void trackRehearsal();
 
+    /** What the lights show now and what the next cue of @a fid will show,
+     *  light by light (colour + brightness), for the stage preview */
+    QString cuePreviewMessage(quint32 fid);
+    /** Pre-show check of cue list @a fid: output, cues that change nothing,
+     *  repeated numbers, cue lines missing, Guião out of date, open notes... */
+    QString showCheckMessage(quint32 fid);
+
 private:
     QJsonObject rehearsalData() const;
     void setRehearsalData(const QJsonObject &data);

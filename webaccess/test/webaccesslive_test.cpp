@@ -2272,3 +2272,81 @@ void WebAccessLive_Test::rehearsalAndCueSheet()
     m_doc->setExtraData("live.rehearsal", QString());
     m_doc->setExtraData("live.script", QString());
 }
+
+void WebAccessLive_Test::previewAndShowCheck()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *a = buildCustom(m_doc, 0, chans);
+    Fixture *b = buildCustom(m_doc, 3, chans);
+
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Um","color":"ff0000","alt":"0000ff","level":255,"effect":0,"fade":0,"reason":"Abre o pano"},
+        {"title":"Dois","color":"00ff00","alt":"00ff00","level":128,"effect":0,"fade":0,"reason":""},
+        {"title":"Dois bis","color":"00ff00","alt":"00ff00","level":128,"effect":0,"fade":0,"reason":"Sai a Maria"}
+    ])").array();
+    QJsonObject script{ { "title", "Check" }, { "design", scenes } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Check", nullptr, script);
+    const QString fid = QString::number(id);
+
+    WebAccessLive live(m_doc);
+    // nothing playing: the next cue is the first, red/blue by zone (parity)
+    QString msg = live.handleCommand(QStringList() << "cuepreview" << fid);
+    QVERIFY(msg.startsWith("LIVE|cuepreview|"));
+    QJsonObject o = QJsonDocument::fromJson(msg.mid(16).toUtf8()).object();
+    QCOMPARE(o.value("index").toInt(), -1);
+    QCOMPARE(o.value("nextNumber").toString(), QString("1"));
+    QCOMPARE(o.value("nextCue").toString(), QString("Abre o pano"));
+    QJsonArray lights = o.value("lights").toArray();
+    QCOMPARE(lights.count(), 2);
+    QCOMPARE(lights.at(0).toObject().value("next").toString(), QString("#ff0000"));
+    QCOMPARE(lights.at(1).toObject().value("next").toString(), QString("#0000ff"));
+    QCOMPARE(lights.at(0).toObject().value("nowB").toDouble(), 0.0);
+
+    // after GO: cue 1 is on stage (red), next is cue 2 at half level
+    live.handleCommand(QStringList() << "cuego" << fid);
+    QTest::qWait(200);
+    {
+        QList<Universe*> unis = m_doc->inputOutputMap()->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        m_doc->inputOutputMap()->releaseUniverses(false);
+    }
+    o = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << fid).mid(16).toUtf8()).object();
+    QCOMPARE(o.value("index").toInt(), 0);
+    lights = o.value("lights").toArray();
+    QCOMPARE(lights.at(0).toObject().value("now").toString(), QString("#ff0000"));
+    QVERIFY(lights.at(0).toObject().value("nowB").toDouble() > 0.9);
+    QCOMPARE(lights.at(0).toObject().value("next").toString(), QString("#00ff00"));
+    QVERIFY(qAbs(lights.at(0).toObject().value("nextB").toDouble() - 0.5) < 0.02);
+    live.handleCommand(QStringList() << "cuerelease");
+
+    // pre-show check
+    msg = live.handleCommand(QStringList() << "showcheck" << fid);
+    QVERIFY(msg.startsWith("LIVE|showcheck|"));
+    const QJsonArray items = QJsonDocument::fromJson(msg.mid(15).toUtf8()).array();
+    auto has = [&items](const QString &cue, const QString &part)
+    {
+        for (const QJsonValue &v : items)
+            if (v.toObject().value("cue").toString() == cue && v.toObject().value("text").toString().contains(part))
+                return true;
+        return false;
+    };
+    QVERIFY(has("2", QString::fromUtf8("Sem deixa")));
+    QVERIFY(has("3", QString::fromUtf8("Igual à cue anterior")));
+    QVERIFY(!has("1", QString::fromUtf8("Sem deixa")));
+    QVERIFY(has(QString(), QString::fromUtf8("nenhuma saída")));   // no output patched in the test rig
+    QVERIFY(!has(QString(), QString::fromUtf8("Guião mudou")));
+
+    // the Guião is edited after "Criar no QLC+"
+    QJsonArray edited = scenes;
+    edited.append(QJsonObject{ { "title", "Novo" }, { "color", "ffffff" } });
+    script["design"] = edited;
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    QVERIFY(live.handleCommand(QStringList() << "showcheck" << fid).contains(QString::fromUtf8("Guião mudou")));
+    m_doc->setExtraData("live.script", QString());
+    Q_UNUSED(a) Q_UNUSED(b)
+}

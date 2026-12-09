@@ -272,6 +272,31 @@ body.emergency #emergBanner { display: block; }
 .sheet .opts .btn small { display: block; color: var(--dim); font-size: 11px; }
 
 /* ---------------- cave mode ---------------- */
+/* stage preview: black curtain lit from the floor */
+.backdrop { position: relative; height: 110px; border-radius: 10px; overflow: hidden; background: #050506; border: 1px solid #222; }
+.backdrop .lbl { position: absolute; left: 8px; top: 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #aab; text-shadow: 0 1px 2px #000; z-index: 2; }
+.backdrop .glow { position: absolute; inset: 0; transition: background .5s; }
+.backdrop .folds { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(0,0,0,.35) 0 14px, rgba(255,255,255,.05) 22px, rgba(0,0,0,.35) 30px); mix-blend-mode: multiply; }
+.backdrop .dot { position: absolute; bottom: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 1px solid #556; z-index: 2; }
+.previewRow { display: flex; gap: 8px; margin-top: 10px; }
+.previewRow > div { flex: 1; min-width: 0; }
+#showMode { display: none; position: fixed; inset: 0; z-index: 160; background: #000; color: #fff; padding: 12px; overflow-y: auto;
+  flex-direction: column; gap: 10px; font-family: system-ui, sans-serif; }
+#showMode.open { display: flex; }
+#showMode .top { display: flex; gap: 10px; align-items: center; font-variant-numeric: tabular-nums; color: #aab; font-size: 15px; }
+#showMode .top .sp { flex: 1; }
+#showMode .lblbig { font-size: 12px; font-weight: 800; letter-spacing: .12em; color: #8892a6; }
+#smNow { font-size: clamp(26px, 6vw, 54px); font-weight: 900; line-height: 1.05; }
+#smNextCue { font-size: clamp(22px, 4.6vw, 44px); font-style: italic; line-height: 1.15; color: #ffd36b; }
+#smNextName { font-weight: 800; color: #fff; }
+#showMode .backdrop { height: clamp(90px, 18vh, 200px); }
+#smGo { flex: 3; min-height: clamp(110px, 22vh, 220px); font-size: clamp(48px, 10vw, 96px); font-weight: 900; border-radius: 18px;
+  background: #0f3a24; border: 3px solid var(--on); color: #fff; }
+#smGo:active { background: #1d6b40; }
+#showMode .smb { flex: 1; font-size: 20px; font-weight: 800; border-radius: 14px; background: #1a1f27; color: #fff; border: 2px solid #333; min-height: 64px; }
+#showMode .smb.red { border-color: var(--danger, #d33); }
+#showMode .smb.on { background: #5a1414; }
+#smExit { background: #1a1f27; color: #aab; border: 1px solid #333; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 #cave { display: none; position: fixed; inset: 0; z-index: 150; background: #000; color: #fff; overflow-y: auto;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
 #cave.open { display: block; }
@@ -714,7 +739,20 @@ body.emergency #emergBanner { display: block; }
         <div id="cueBar" style="height:100%;width:0;background:var(--on);transition:width .25s"></div></div>
       <div class="hint" id="cueNotes"></div>
       <div class="hint" id="cueClock" style="font-variant-numeric:tabular-nums;margin-top:6px">Espetáculo 00:00 · Nesta cue 00:00</div>
+      <div class="previewRow">
+        <div><div class="backdrop" id="bdNow"><span class="lbl">AGORA</span></div></div>
+        <div><div class="backdrop" id="bdNext"><span class="lbl">A SEGUIR</span></div></div>
+      </div>
+      <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
     </div>
+  </div>
+  <div class="row">
+    <button class="btn big" id="showModeBtn" style="flex:2;border-color:var(--on)">🎬 MODO ESPETÁCULO</button>
+    <button class="btn big" id="showCheckBtn" style="flex:1">✅ VERIFICAR PEÇA</button>
+  </div>
+  <div class="card" id="showCheckCard" style="display:none;margin-bottom:12px">
+    <h2>Verificação antes da peça</h2>
+    <div id="showCheckList"></div>
   </div>
   <div class="row">
     <button class="btn huge" id="go" style="background:#0f3a24;border-color:var(--on)">GO</button>
@@ -984,6 +1022,27 @@ body.emergency #emergBanner { display: block; }
   </div>
 </div>
 
+<div id="showMode">
+  <div class="top">
+    <span id="smClock">00:00</span><span id="smPos"></span><span id="smReh" style="color:var(--warn)"></span>
+    <span class="sp"></span><button id="smExit">Sair (manter carregado)</button>
+  </div>
+  <div><div class="lblbig">AGORA</div><div id="smNow">—</div></div>
+  <div class="previewRow" style="margin:0">
+    <div><div class="backdrop" id="smBdNow"><span class="lbl">AGORA</span></div></div>
+    <div><div class="backdrop" id="smBdNext"><span class="lbl">A SEGUIR</span></div></div>
+  </div>
+  <div><div class="lblbig">PRÓXIMA · <span id="smNextName">—</span> <span id="smNextMeta" style="font-weight:400"></span></div>
+    <div id="smNextCue"></div></div>
+  <div style="display:flex;gap:10px;margin-top:auto">
+    <button class="smb" id="smBack">◀ BACK</button>
+    <button id="smGo">GO</button>
+  </div>
+  <div style="display:flex;gap:10px">
+    <button class="smb" id="smHold">HOLD</button>
+    <button class="smb red" id="smBlackout">BLACKOUT</button>
+  </div>
+</div>
 <div id="cave">
   <div class="cv-top">
     <button class="btn red" id="cvBlackout">BLACKOUT</button>
@@ -1120,6 +1179,10 @@ body.emergency #emergBanner { display: block; }
           if (!(cueState.list === p[2] && cueState.index >= 0)) live("cueresume", p[2]);
           live("rehearsal", "get", p[2]);
         }
+      } else if (p[1] === "cuepreview") {
+        try { onPreview(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
+      } else if (p[1] === "showcheck") {
+        try { onShowCheck(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
       } else if (p[1] === "rehearsal") {
         try { onRehearsal(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
       } else if (p[1] === "cueresume") {
@@ -1221,7 +1284,7 @@ body.emergency #emergBanner { display: block; }
     $("heldBar").classList.toggle("show", state.held > 0);
     $("heldTxt").textContent = state.held === 1 ? "Telemóvel a controlar 1 luz"
                                                 : "Telemóvel a controlar " + state.held + " luzes";
-    for (const id of ["blackout", "blackout2", "hdrBlackout"]) $(id).classList.toggle("on", !!state.blackout);
+    for (const id of ["blackout", "blackout2", "hdrBlackout", "smBlackout"]) $(id).classList.toggle("on", !!state.blackout);
     $("strobeLatch").classList.toggle("on", !!state.strobe);
     $("blinderHold").classList.toggle("on", !!state.blinder);
     if (!dragging.gm) { $("gm").value = state.gm; }
@@ -1338,7 +1401,7 @@ body.emergency #emergBanner { display: block; }
   $("strobeLatch").addEventListener("click", () => live("strobe", state.strobe ? 0 : 1, $("speed").value));
   hold($("blinderHold"), () => live("blinder", 1), () => live("blinder", 0));
 
-  for (const id of ["blackout", "blackout2", "hdrBlackout"])
+  for (const id of ["blackout", "blackout2", "hdrBlackout", "smBlackout"])
     $(id).addEventListener("click", () => live("blackoutToggle"));
   $("releaseAll").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); });
   $("stopAll").addEventListener("click", () => live("stopAll"));
@@ -1719,6 +1782,107 @@ body.emergency #emergBanner { display: block; }
   });
   // fade progress and follow cues move by themselves: poll while visible
   setInterval(() => { if ($("tab-theatre").classList.contains("active") || $("tab-script").classList.contains("active")) live("cuestate"); }, 400);
+
+  /* Stage preview (now / next), show mode, pre-show check */
+  let preview = null;
+  function drawBackdrop(el, key) {
+    if (!el) return;
+    let glow = el.querySelector(".glow");
+    if (!glow) { el.insertAdjacentHTML("beforeend", '<div class="glow"></div><div class="folds"></div>'); glow = el.querySelector(".glow"); }
+    el.querySelectorAll(".dot").forEach((d) => d.remove());
+    const lights = (preview && preview.lights || []).slice();
+    // left to right as placed in the Palco tab, else by id
+    const px = (l) => (stage.fixtures[l.id] ? stage.fixtures[l.id].x : null);
+    if (lights.every((l) => px(l) !== null)) lights.sort((a, b) => px(a) - px(b));
+    const layers = [];
+    lights.forEach((l, i) => {
+      const x = lights.length === 1 ? 50 : 12 + i * (76 / (lights.length - 1));
+      const hex = l[key] || "#000000", b = Math.max(0, Math.min(1, +l[key + "B"] || 0));
+      const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16);
+      if (b > 0.01) layers.push(`radial-gradient(ellipse ${Math.round(150 / lights.length + 10)}% 125% at ${x}% 100%, rgba(${r},${g},${bl},${(0.25 + 0.75 * b).toFixed(2)}) 0%, rgba(${r},${g},${bl},${(0.12 * b).toFixed(2)}) 55%, transparent 75%)`);
+      const d = document.createElement("div"); d.className = "dot"; d.style.left = x + "%"; d.title = l.name;
+      d.style.background = b > 0.01 ? hex : "#111"; el.appendChild(d);
+    });
+    glow.style.background = layers.length ? layers.join(",") : "none";
+  }
+  function onPreview(o) {
+    if (String(o.list) !== cueList()) return;
+    preview = o;
+    drawBackdrop($("bdNow"), "now"); drawBackdrop($("bdNext"), "next");
+    drawBackdrop($("smBdNow"), "now"); drawBackdrop($("smBdNext"), "next");
+    const meta = [];
+    if (o.nextNumber !== undefined) {
+      meta.push("fade " + Math.round((+o.nextFade || 0) / 100) / 10 + " s");
+      if (o.nextFx) meta.push(o.nextFx);
+    }
+    $("nextCueLine").textContent = o.nextNumber !== undefined
+      ? "A seguir " + o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") + (o.nextCue ? " · deixa: " + o.nextCue : "") + " (" + meta.join(" · ") + ")"
+      : (o.count ? "Última cue: a seguir não há mais." : "");
+    $("smNextName").textContent = o.nextNumber !== undefined ? o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") : "FIM";
+    $("smNextMeta").textContent = meta.length ? "· " + meta.join(" · ") : "";
+    $("smNextCue").textContent = o.nextNumber !== undefined ? (o.nextCue || "(sem deixa)") : "Fim da peça 🎉";
+    $("smPos").textContent = o.count ? "· cue " + (o.index + 1) + " / " + o.count : "";
+  }
+  setInterval(() => {
+    const visible = $("tab-theatre").classList.contains("active") || $("showMode").classList.contains("open");
+    if (visible && cueList()) live("cuepreview", cueList());
+  }, 600);
+
+  let smLock = null;
+  function renderShowMode() {
+    if (!$("showMode").classList.contains("open")) return;
+    $("smNow").textContent = $("cueNow").textContent;
+    $("smClock").textContent = $("cueClock").textContent;
+    $("smReh").textContent = reh.on ? "· 🎭 ENSAIO" + (reh.quick ? " (fades rápidos)" : "") : "";
+    $("smHold").classList.toggle("on", $("cueHold").classList.contains("on")); $("smHold").textContent = $("cueHold").textContent;
+  }
+  setInterval(renderShowMode, 250);
+  async function openShowMode() {
+    if (!cueList()) return;
+    $("showMode").classList.add("open"); renderShowMode(); live("cuepreview", cueList());
+    try { if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen(); } catch (e) {}
+    try { if (navigator.wakeLock) smLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+  function closeShowMode() {
+    $("showMode").classList.remove("open");
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    try { if (smLock) smLock.release(); } catch (e) {}
+    smLock = null;
+  }
+  $("showModeBtn").addEventListener("click", openShowMode);
+  $("smGo").addEventListener("click", go);
+  $("smBack").addEventListener("click", back);
+  $("smHold").addEventListener("click", () => $("cueHold").click());
+  $("smBlackout").addEventListener("click", () => live("blackoutToggle"));
+  // leaving needs a 1 s hold: no accidental exit in the middle of the play
+  let smExitTimer = null;
+  const smExitStart = (e) => { e.preventDefault(); $("smExit").textContent = "A sair…"; smExitTimer = setTimeout(closeShowMode, 1000); };
+  const smExitStop = () => { clearTimeout(smExitTimer); $("smExit").textContent = "Sair (manter carregado)"; };
+  $("smExit").addEventListener("pointerdown", smExitStart);
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) $("smExit").addEventListener(ev, smExitStop);
+
+  function onShowCheck(items) {
+    const box = $("showCheckList"); box.innerHTML = "";
+    const icon = { error: "⛔", warning: "⚠️", info: "ℹ️", ok: "✅" };
+    const order = { error: 0, warning: 1, info: 2, ok: 3 };
+    items.sort((a, b) => (order[a.level] ?? 2) - (order[b.level] ?? 2));
+    for (const it of items) {
+      const line = document.createElement("div");
+      line.style.cssText = "padding:5px 0;border-top:1px solid var(--line)";
+      line.textContent = (icon[it.level] || "•") + " " + (it.cue ? "Cue " + it.cue + ": " : "") + it.text;
+      if (it.level === "error") line.style.color = "var(--danger, #f66)";
+      if (it.cue && cues.findIndex((c) => c.number === it.cue) >= 0) {
+        line.style.cursor = "pointer"; line.title = "Mostrar a cue na tabela";
+        line.onclick = () => { const i = cues.findIndex((c) => c.number === it.cue); const tr = $("cueTable").children[i]; if (tr) { tr.scrollIntoView({ block: "center" }); tr.style.outline = "2px solid var(--warn)"; setTimeout(() => tr.style.outline = "", 2500); } };
+      }
+      box.appendChild(line);
+    }
+    const errs = items.filter((i) => i.level === "error").length, warns = items.filter((i) => i.level === "warning").length;
+    const sum = [errs ? errs + " erro(s)" : "", warns ? warns + " aviso(s)" : ""].filter(Boolean).join(" · ") || "tudo ok";
+    $("showCheckCard").querySelector("h2").textContent = "Verificação antes da peça · " + sum;
+    $("showCheckCard").style.display = "";
+  }
+  $("showCheckBtn").addEventListener("click", () => { if (cueList()) live("showcheck", cueList()); });
 
   /* ----------------------------- Test ------------------------------ */
   let fixtures = [];

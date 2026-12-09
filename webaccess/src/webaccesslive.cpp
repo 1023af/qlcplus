@@ -2322,6 +2322,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setBlinder(arg(1).toInt() != 0);
     else if (cmd == "color")
         setColor(arg(1));
+    else if (cmd == "cuepreview")
+        return cuePreviewMessage(arg(1).toUInt());
     else if (cmd.startsWith("cue"))
     {
         QString reply = cueCommand(cmd, args);
@@ -2330,6 +2332,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     }
     else if (cmd == "rehearsal")
         return rehearsalCommand(args);
+    else if (cmd == "showcheck")
+        return showCheckMessage(arg(1).toUInt());
     else if (cmd == "stageget" || cmd == "scriptget" || cmd == "memget" || cmd == "execget")
     {
         // stage plot / script notes / memories / executor pages, stored in the project as JSON
@@ -3332,6 +3336,31 @@ QString colourName(const QString &hex)
     return QString::fromUtf8(names[best].name);
 }
 
+QString fxName(int fx)
+{
+    static const char *names[] = { "", "strobe", "respirar", "arco-íris", "vela", "fogo", "relâmpago",
+                                   "polícia", "saltar cores", "onda de cor" };
+    return fx > 0 && fx < int(sizeof(names) / sizeof(names[0])) ? QString::fromUtf8(names[fx]) : QString();
+}
+
+/** The Guião scenes of @a chaser when the list was made from them, else empty */
+QJsonArray designOfList(Doc *doc, const Chaser *chaser, QJsonObject *script = nullptr)
+{
+    if (chaser == nullptr)
+        return QJsonArray();
+    const QJsonObject sc = QJsonDocument::fromJson(doc->extraData("live.script").toUtf8()).object();
+    QString name = sc.value("title").toString().simplified();
+    name.replace('/', '-');
+    if (name.isEmpty())
+        name = QObject::tr("Peça");
+    const QJsonArray design = sc.value("design").toArray();
+    if (chaser->name() != QString::fromUtf8("🎬 ") + name || design.count() != chaser->stepsCount())
+        return QJsonArray();
+    if (script)
+        *script = sc;
+    return design;
+}
+
 QString secsText(double secs)
 {
     if (secs <= 0)
@@ -3343,8 +3372,6 @@ QString secsText(double secs)
 
 QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
 {
-    static const char *fxNames[] = { "", "strobe", "respirar", "arco-íris", "vela", "fogo", "relâmpago",
-                                     "polícia", "saltar cores", "onda de cor" };
     Chaser *chaser = qobject_cast<Chaser*>(doc->function(fid));
     const QJsonObject script = QJsonDocument::fromJson(doc->extraData("live.script").toUtf8()).object();
     const QJsonObject reh = QJsonDocument::fromJson(doc->extraData("live.rehearsal").toUtf8()).object()
@@ -3476,7 +3503,7 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
                 h += QString::fromUtf8("<small>nível %1%</small>").arg(qRound(level * 100.0 / 255));
             h += "</td>";
             const int fx = sc.value("effect").toInt();
-            h += "<td>" + (fx > 0 && fx < int(sizeof(fxNames) / sizeof(fxNames[0])) ? QString::fromUtf8(fxNames[fx]) : QString()) + "</td>";
+            h += "<td>" + fxName(fx) + "</td>";
         }
         QString fade = steps.at(i).fadeIn > 0 && steps.at(i).fadeIn != Function::infiniteSpeed()
                        ? QString("%1 s").arg(steps.at(i).fadeIn / 1000.0, 0, 'g', 3) : QString("0");
@@ -3700,4 +3727,204 @@ QString WebAccessLive::rehearsalCommand(const QStringList &args)
         setRehearsalData(data);
     }
     return rehearsalMessage(fid);
+}
+
+/*********************************************************************
+ * Stage preview (now / next) and pre-show check
+ *********************************************************************/
+QString WebAccessLive::cuePreviewMessage(quint32 fid)
+{
+    QList<Fixture *> fixtures = m_doc->fixtures();
+    std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+
+    QList<QByteArray> output;
+    for (Universe *u : m_doc->inputOutputMap()->claimUniverses())
+        output << u->lastOutputValues();
+    m_doc->inputOutputMap()->releaseUniverses(false);
+
+    int current = -1;
+    {
+        QMutexLocker locker(&m_mutex);
+        if (m_cueChaser == fid)
+            current = m_cueEngine.currentIndex();
+    }
+    const QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+    const int next = current + 1;
+    const Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    QJsonObject script;
+    const QJsonArray design = designOfList(m_doc, chaser, &script);
+
+    // the next look: the Guião colours of its zones, or the cue values on
+    // top of what is on stage now (cues only carry what they change)
+    QList<QByteArray> nextOut = output;
+    QList<int> zoneMap;
+    QJsonObject nextScene;
+    if (next < cues.count())
+    {
+        if (!design.isEmpty())
+        {
+            nextScene = design.at(next).toObject();
+            zoneMap = designZoneMap(fixtures, script);
+        }
+        else
+        {
+            for (auto it = cues.at(next).values.cbegin(); it != cues.at(next).values.cend(); ++it)
+            {
+                const Fixture *fxi = m_doc->fixture(it.key().first);
+                if (fxi == nullptr || int(fxi->universe()) >= nextOut.count())
+                    continue;
+                const int addr = int(fxi->address() + it.key().second);
+                QByteArray &u = nextOut[int(fxi->universe())];
+                if (addr < u.size())
+                    u[addr] = char(it.value());
+            }
+        }
+    }
+
+    QJsonArray lights;
+    for (int k = 0; k < fixtures.count(); k++)
+    {
+        const Fixture *fxi = fixtures.at(k);
+        if (int(fxi->universe()) >= output.count())
+            continue;
+        double nowB = 0, nextB = 0;
+        const QColor now = fixtureOutputColor(fxi, output.at(int(fxi->universe())), &nowB);
+        QColor nx(0, 0, 0);
+        if (next < cues.count())
+        {
+            if (!nextScene.isEmpty())
+            {
+                const int z = zoneMap.value(k, -1);
+                if (z < 0)
+                {
+                    nx = now;   // out of the play: the cue list does not touch it
+                    nextB = nowB;
+                }
+                else
+                {
+                    QString hex = nextScene.value(designZoneKeys().at(qMin(z, 3))).toString();
+                    if (hex.isEmpty())
+                        hex = nextScene.value("color").toString();
+                    nx = QColor(QString("#") + hex.remove('#'));
+                    const double v = qMax(nx.redF(), qMax(nx.greenF(), nx.blueF()));
+                    nextB = nx.isValid() ? v * nextScene.value("level").toInt(255) / 255.0 : 0;
+                    if (!nx.isValid() || v <= 0.004)
+                        nx = QColor(0, 0, 0);
+                    else
+                        nx = QColor::fromRgbF(nx.redF() / v, nx.greenF() / v, nx.blueF() / v);
+                }
+            }
+            else
+                nx = fixtureOutputColor(fxi, nextOut.at(int(fxi->universe())), &nextB);
+        }
+        lights.append(QJsonObject{ { "id", int(fxi->id()) }, { "name", fxi->name() },
+                                   { "now", now.name() }, { "nowB", qRound(nowB * 100) / 100.0 },
+                                   { "next", nx.name() }, { "nextB", qRound(nextB * 100) / 100.0 } });
+    }
+
+    QJsonObject o{ { "list", double(fid) }, { "index", current }, { "count", int(cues.count()) }, { "lights", lights } };
+    if (next < cues.count())
+    {
+        o["nextNumber"] = cues.at(next).number;
+        o["nextLabel"] = cues.at(next).label;
+        o["nextCue"] = design.isEmpty() ? cues.at(next).notes : nextScene.value("reason").toString();
+        o["nextFx"] = fxName(nextScene.value("effect").toInt());
+        o["nextFade"] = cues.at(next).fadeInMs;
+    }
+    if (current >= 0 && current < cues.count() && !design.isEmpty())
+        o["nowFx"] = fxName(design.at(current).toObject().value("effect").toInt());
+    return "LIVE|cuepreview|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+QString WebAccessLive::showCheckMessage(quint32 fid)
+{
+    QJsonArray items;
+    auto add = [&items](const QString &level, const QString &cue, const QString &text)
+    {
+        items.append(QJsonObject{ { "level", level }, { "cue", cue }, { "text", text } });
+    };
+
+    // the rig: outputs, addresses, blackout, grand master
+    const QJsonObject diag = QJsonDocument::fromJson(diagnosticsMessage().mid(10).toUtf8()).object();
+    for (const QJsonValue &p : diag.value("problems").toArray())
+        add(p.toObject().value("level").toString(), QString(), p.toObject().value("text").toString());
+
+    const Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(fid));
+    if (chaser == nullptr)
+    {
+        add("error", QString(), QString::fromUtf8("Escolhe uma cue list."));
+        return "LIVE|showcheck|" + QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Compact));
+    }
+    const QVector<TheatreCueEngine::Cue> cues = loadCues(fid);
+    if (cues.isEmpty())
+        add("error", QString(), QString::fromUtf8("A cue list não tem cues."));
+
+    QJsonObject script;
+    const QJsonArray design = designOfList(m_doc, chaser, &script);
+    {
+        // the Guião changed after the last "Criar no QLC+"?
+        const QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+        QString name = saved.value("title").toString().simplified();
+        name.replace('/', '-');
+        if (chaser->name() == QString::fromUtf8("🎬 ") + (name.isEmpty() ? QObject::tr("Peça") : name))
+        {
+            const QJsonArray sd = saved.value("design").toArray();
+            bool differs = sd.count() != cues.count();
+            for (int i = 0; !differs && i < sd.count(); i++)
+            {
+                QString t = sd.at(i).toObject().value("title").toString().simplified();
+                t.remove(QRegularExpression(QString::fromUtf8("^\\d+\\s*[·.:-](?![ºª])\\s*")));
+                differs = !t.left(40).startsWith(cues.at(i).label.left(20));
+            }
+            if (differs)
+                add("warning", QString(), QString::fromUtf8("O Guião mudou depois do último «Criar no QLC+»: "
+                                                            "carrega em Criar no QLC+ para as cues ficarem iguais ao guião."));
+        }
+    }
+
+    QSet<QString> numbers;
+    const QList<ChaserStep> steps = chaser->steps();
+    for (int i = 0; i < cues.count(); i++)
+    {
+        const TheatreCueEngine::Cue &c = cues.at(i);
+        const QString n = c.number;
+        if (numbers.contains(n))
+            add("error", n, QString::fromUtf8("Número de cue repetido: o «IR para» pode ir para a cue errada."));
+        numbers.insert(n);
+
+        const Function *f = i < steps.count() ? m_doc->function(steps.at(i).fid) : nullptr;
+        const bool plainScene = f == nullptr || f->type() == Function::SceneType;
+        if (c.values.isEmpty() && plainScene)
+            add("warning", n, QString::fromUtf8("Cue vazia: o GO não muda nenhuma luz."));
+        else if (i > 0 && plainScene && c.values == cues.at(i - 1).values &&
+                 (design.isEmpty() || design.at(i).toObject().value("effect").toInt() ==
+                                      design.at(i - 1).toObject().value("effect").toInt()))
+            add("info", n, QString::fromUtf8("Igual à cue anterior: no GO as luzes não mudam (se é para marcar o sítio, ok)."));
+        if (c.fadeInMs > 15000)
+            add("info", n, QString::fromUtf8("Fade muito longo (%1 s).").arg(c.fadeInMs / 1000.0, 0, 'g', 3));
+        if (c.followMs >= 0 && i == cues.count() - 1)
+            add("info", n, QString::fromUtf8("A última cue tem follow, mas não há cue a seguir."));
+        if (!design.isEmpty() && design.at(i).toObject().value("reason").toString().trimmed().isEmpty())
+            add("warning", n, QString::fromUtf8("Sem deixa: escreve quando é o GO."));
+        if (!design.isEmpty())
+        {
+            const QJsonObject sc = design.at(i).toObject();
+            if (sc.value("effect").toInt() == 1 && sc.value("speed").toDouble() > 8)
+                add("warning", n, QString::fromUtf8("Strobe rápido: avisa o público (fotossensibilidade)."));
+        }
+    }
+
+    // rehearsal notes still open
+    const QJsonObject reh = rehearsalData().value(chaser->name()).toObject().value("cues").toObject();
+    for (auto it = reh.constBegin(); it != reh.constEnd(); ++it)
+        for (const QJsonValue &nv : it.value().toObject().value("notes").toArray())
+            if (!nv.toObject().value("done").toBool())
+                add("warning", it.key(), QString::fromUtf8("Nota de ensaio por resolver: «%1»").arg(nv.toObject().value("t").toString()));
+
+    if (m_doc->isModified())
+        add("warning", QString(), QString::fromUtf8("O projeto tem alterações por gravar: grava no QLC+ (Ctrl+S) antes da peça."));
+
+    if (items.isEmpty())
+        add("ok", QString(), QString::fromUtf8("Tudo certo. Bom espetáculo!"));
+    return "LIVE|showcheck|" + QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Compact));
 }
