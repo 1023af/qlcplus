@@ -2181,3 +2181,94 @@ void WebAccessLive_Test::designZonesCaptureAndResume()
 }
 
 QTEST_MAIN(WebAccessLive_Test)
+
+void WebAccessLive_Test::rehearsalAndCueSheet()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *a = buildCustom(m_doc, 0, chans);
+    Fixture *b = buildCustom(m_doc, 3, chans);
+    a->setName("BT270 Esquerda");
+    b->setName("Amazon centro");
+
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Abertura","color":"ff0000","alt":"0000ff","level":255,"effect":0,"fade":3000,"reason":"Entram os anjos"},
+        {"title":"Neve","color":"ffffff","alt":"00ffff","level":128,"effect":2,"fade":0,"reason":"Começa a música"},
+        {"title":"3.º ano – Final","color":"ffcc00","alt":"ffcc00","level":255,"effect":0,"fade":1000,"reason":"Vénia"}
+    ])").array();
+    QJsonObject script{ { "title", "Natal" }, { "design", scenes },
+                        { "zones", QJsonArray{ QJsonObject{ { "name", "Fundo lados" }, { "fixtures", QJsonArray{ int(a->id()) } } },
+                                               QJsonObject{ { "name", "Fundo centro" }, { "fixtures", QJsonArray{ int(b->id()) } } } } } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Natal", nullptr, script);
+    QVERIFY(id != Function::invalidId());
+    const QString fid = QString::number(id);
+
+    {
+        WebAccessLive live(m_doc);
+        QString msg = live.handleCommand(QStringList() << "rehearsal" << "on" << fid);
+        QVERIFY(msg.startsWith("LIVE|rehearsal|"));
+        QJsonObject o = QJsonDocument::fromJson(msg.mid(15).toUtf8()).object();
+        QCOMPARE(o.value("on").toBool(), true);
+
+        // quick fades: the 3 s cue is on stage at once
+        live.handleCommand(QStringList() << "rehearsal" << "quick" << fid << "1");
+        QVERIFY(live.handleCommand(QStringList() << "cuestate").endsWith("|1|1"));
+        live.handleCommand(QStringList() << "cuego" << fid);
+        QTest::qWait(50);
+        QVERIFY(live.handleCommand(QStringList() << "cuestate").contains(QString("|%1|0|100|").arg(id)));
+
+        // cue 1 on stage ~0.7 s, then GO: its time is kept
+        QTest::qWait(700);
+        live.handleCommand(QStringList() << "cuego" << fid);
+        live.handleCommand(QStringList() << "rehearsal" << "note" << fid << "-1" << "mais azul|já");
+        // a jump back does not count as a time
+        QTest::qWait(600);
+        live.handleCommand(QStringList() << "cueback" << fid);
+        msg = live.handleCommand(QStringList() << "rehearsal" << "get" << fid);
+        o = QJsonDocument::fromJson(msg.mid(15).toUtf8()).object();
+        const QJsonObject cs = o.value("data").toObject().value("cues").toObject();
+        QVERIFY(cs.value("1").toObject().value("last").toDouble() >= 0.6);
+        QVERIFY(cs.value("1").toObject().value("last").toDouble() < 1.5);
+        QCOMPARE(cs.value("1").toObject().value("n").toInt(), 1);
+        QVERIFY(!cs.value("2").toObject().contains("last"));
+        QCOMPARE(cs.value("2").toObject().value("notes").toArray().at(0).toObject().value("t").toString(),
+                 QString("mais azul|já"));
+
+        live.handleCommand(QStringList() << "rehearsal" << "done" << fid << "2" << "0" << "1");
+        live.handleCommand(QStringList() << "rehearsal" << "off" << fid);
+        QVERIFY(live.handleCommand(QStringList() << "cuestate").endsWith("|0|0"));   // the show keeps its fades
+        live.handleCommand(QStringList() << "cuerelease");
+    }
+
+    // stored in the project
+    const QJsonObject stored = QJsonDocument::fromJson(m_doc->extraData("live.rehearsal").toUtf8()).object()
+                                   .value(QString::fromUtf8("🎬 Natal")).toObject();
+    QCOMPARE(stored.value("runs").toArray().count(), 1);
+    QCOMPARE(stored.value("cues").toObject().value("2").toObject().value("notes").toArray().at(0).toObject()
+                 .value("done").toBool(), true);
+
+    // the printable sheet
+    const QString html = WebAccessLive::cueSheetHtml(m_doc, id);
+    QVERIFY(html.startsWith("<!DOCTYPE html>"));
+    QVERIFY(html.contains("<h1>Natal</h1>"));
+    QVERIFY(html.contains("Fundo lados"));
+    QVERIFY(html.contains("BT270 Esquerda"));
+    QVERIFY(html.contains("Entram os anjos"));
+    QVERIFY(html.contains(QString::fromUtf8("<b>3.º ano – Final</b>")));   // the ordinal keeps its number
+    QVERIFY(html.contains(QString::fromUtf8("vermelho")));
+    QVERIFY(html.contains(QString::fromUtf8("âmbar")));
+    QVERIFY(html.contains(QString::fromUtf8("respirar")));
+    QVERIFY(html.contains(QString::fromUtf8("nível 50%")));
+    QVERIFY(html.contains("3 s"));
+    QVERIFY(html.contains("mais azul|j"));
+    QVERIFY(html.contains("note done"));
+    QVERIFY(!html.contains("<script"));
+    // a list not made from the Guião still prints, without colours
+    QVERIFY(!WebAccessLive::cueSheetHtml(m_doc, 99999).contains("<th>Cores</th>"));
+
+    m_doc->setExtraData("live.rehearsal", QString());
+    m_doc->setExtraData("live.script", QString());
+}

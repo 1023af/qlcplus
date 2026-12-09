@@ -546,6 +546,14 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = QString::fromUtf8(page.readAll());
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl.startsWith("/cuesheet/"))
+    {
+        // printable cue sheet of a cue list (opened from the Teatro / Guião tabs)
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        content = WebAccessLive::cueSheetHtml(m_doc, reqUrl.mid(10).toUInt());
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl == "/player")
     {
         // the music player of the sound PC: the lights follow it

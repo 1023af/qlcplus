@@ -108,7 +108,7 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 1. **Confirmar o Music Reactive no PC real** com o build novo: ler a linha Diagnostic, corrigir a causa que ela mostrar.
 2. **Executores, 2.ª parte**: Swop/Temp, masters de grupo e velocidade, executores no QLC+ 5 nativo, MIDI e OSC para os faders.
 3. **Caverna, 2.ª parte**: grupos rápidos e escolher a peça dentro do modo (BPM/TAP e cores já feitos).
-4. **Teatro** (§6): imprimir a folha de cues, importar o guião de DOCX/PDF, aviso de cue sem tempo ou vazia, modo ensaio, part cues e prioridades.
+4. **Teatro** (§6): importar o guião de DOCX/PDF, aviso de cue sem tempo ou vazia, part cues e prioridades (folha de cues e modo ensaio: feitos).
 5. **Efeitos** (§5): editor com fase, espalhamento, asas, blocos, direção e curvas, sobre os efeitos por luz e o `dimfx` atuais, com gravação e associação a executores.
 6. **Protocolos** (§8): OSC de entrada para a linha de comandos (Companion/TouchOSC), MIDI para executores. Art-Net e sACN já existem no QLC+: validar e documentar.
 7. **Scene Assistant** (§12): cues e paletas a partir de texto, sempre com aprovação antes de ir para palco.
@@ -116,4 +116,4 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 
 ## Próxima tarefa
 
-Prioridade 1 assim que o utilizador tiver o build novo instalado. Depois: folha de cues para imprimir (prioridade 4) e executores, 2.ª parte.
+Prioridade 1 assim que o utilizador tiver o build novo instalado. Depois: executores, 2.ª parte.

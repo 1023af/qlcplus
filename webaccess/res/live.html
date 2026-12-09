@@ -706,7 +706,7 @@ body.emergency #emergBanner { display: block; }
       </div>
     </div>
     <div class="card" style="flex:3;min-width:280px">
-      <h2>Agora</h2>
+      <h2>Agora <span id="rehBadge" style="display:none;color:var(--warn)">· 🎭 ENSAIO</span></h2>
       <div style="font-size:30px;font-weight:800" id="cueNow">—</div>
       <button class="btn" id="cueResume"></button>
       <div class="hint" id="cueNext">Próxima: —</div>
@@ -745,12 +745,30 @@ body.emergency #emergBanner { display: block; }
       <button class="btn red" id="workLight" style="width:100%">LUZ DE SERVIÇO</button>
     </div>
   </div>
+  <div class="card" id="rehCard" style="margin-bottom:12px">
+    <h2>Modo ensaio</h2>
+    <div class="row" style="margin:0">
+      <button class="btn" id="rehOn" style="flex:1">🎭 ENSAIO: NÃO</button>
+      <button class="btn" id="rehQuick" style="flex:1" disabled>FADES RÁPIDOS: NÃO</button>
+      <button class="btn" id="cueSheet" style="flex:1">🖨 FOLHA DE CUES</button>
+    </div>
+    <div class="hint" id="rehInfo" style="margin-top:6px"></div>
+    <div class="row" style="margin:6px 0 0">
+      <input id="rehNote" class="inp" style="flex:1" maxlength="200" placeholder="Nota para a cue em palco (ex.: «entrar 2 s mais cedo», «mais azul»)">
+      <button class="btn" id="rehNoteAdd">📝 NOTA</button>
+    </div>
+    <div id="rehNotes" style="margin-top:6px"></div>
+    <div class="row" style="margin:6px 0 0;justify-content:flex-end">
+      <button class="btn red" id="rehClear" style="min-width:0">APAGAR TEMPOS E NOTAS</button>
+    </div>
+  </div>
+
   <div class="hint hide-phone" style="margin-bottom:12px">Teclado: Espaço = GO · ← ou Backspace = BACK · Esc = release · B = blackout</div>
 
   <div class="card" style="margin-bottom:12px">
     <h2>Folha de cues</h2>
-    <table><thead><tr><th>Cue</th><th>Nome</th><th>In</th><th>Out</th><th>Delay</th><th>Follow</th><th></th></tr></thead>
-      <tbody id="cueTable"><tr><td colspan="7" class="empty">Sem cues.</td></tr></tbody></table>
+    <table><thead><tr><th>Cue</th><th>Nome</th><th>In</th><th>Out</th><th>Delay</th><th>Follow</th><th>Ensaio</th><th></th></tr></thead>
+      <tbody id="cueTable"><tr><td colspan="8" class="empty">Sem cues.</td></tr></tbody></table>
   </div>
 
   <div class="card" id="blindCard" style="margin-bottom:12px;display:none">
@@ -861,6 +879,7 @@ body.emergency #emergBanner { display: block; }
     </div>
     <div class="row" id="sdActions" style="display:none;margin:8px 0 0">
       <button class="btn" id="sdQlc" style="flex:2;border-color:var(--accent);color:var(--accent)">🎛️ CRIAR NO QLC+</button>
+      <button class="btn" id="sdSheet" style="flex:1.4">🖨 FOLHA</button>
       <button class="btn" id="sdSave" style="flex:2">💾 GUARDAR COMO MEMÓRIAS</button>
       <button class="btn red" id="sdClear" style="flex:1">LIMPAR</button>
     </div>
@@ -1099,7 +1118,10 @@ body.emergency #emergBanner { display: block; }
             cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5], delay: +(p[i + 6] || 0) });
           renderCues();
           if (!(cueState.list === p[2] && cueState.index >= 0)) live("cueresume", p[2]);
+          live("rehearsal", "get", p[2]);
         }
+      } else if (p[1] === "rehearsal") {
+        try { onRehearsal(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
       } else if (p[1] === "cueresume") {
         // QLC+ closed in the middle of the play: offer to go back to that cue
         const b = $("cueResume");
@@ -1490,12 +1512,15 @@ body.emergency #emergBanner { display: block; }
 
   function renderCues() {
     const tb = $("cueTable"); tb.innerHTML = "";
-    if (!cues.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">Sem cues. Monta um look no Live e grava a cue 1.</td></tr>'; }
+    if (!cues.length) { tb.innerHTML = '<tr><td colspan="8" class="empty">Sem cues. Monta um look no Live e grava a cue 1.</td></tr>'; }
     const playing = cueState.list === cueList();
     cues.forEach((c, i) => {
       const tr = document.createElement("tr");
       if (playing && i === cueState.index) tr.className = "cur";
-      for (const t of [c.number, c.label + (c.notes ? " — " + c.notes : ""), sec(c.in), sec(c.out), c.delay ? sec(c.delay) : "—", c.follow < 0 ? "—" : sec(c.follow)]) {
+      const rc = (reh.data.cues || {})[c.number] || {};
+      const open = (rc.notes || []).filter((n) => !n.done).length;
+      const rt = (rc.last ? fmtSecs(rc.last) + (rc.n > 1 ? " (média " + fmtSecs(rc.avg) + ")" : "") : "") + (open ? " 📝" + open : "");
+      for (const t of [c.number, c.label + (c.notes ? " — " + c.notes : ""), sec(c.in), sec(c.out), c.delay ? sec(c.delay) : "—", c.follow < 0 ? "—" : sec(c.follow), rt || "—"]) {
         const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
       }
       const act = document.createElement("td"); act.style.whiteSpace = "nowrap";
@@ -1514,7 +1539,81 @@ body.emergency #emergBanner { display: block; }
     $("cueNotes").textContent = cur && cur.notes ? cur.notes : "";
     $("cueBar").style.width = (cur ? cueState.progress : 0) + "%";
     if (editing < 0) $("fNum").placeholder = suggestNumber();
+    renderRehearsal();
   }
+
+  /* Rehearsal: times per cue, quick notes, instant fades */
+  let reh = { on: false, quick: false, run: 0, at: 0, data: { cues: {}, runs: [] } };
+  const fmtSecs = (s) => { s = Math.round(+s || 0); return s >= 60 ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : s + " s"; };
+  function onRehearsal(o) {
+    reh = { on: !!o.on, quick: !!o.quick, run: +o.run || 0, at: Date.now(), data: o.data || {} };
+    reh.data.cues = reh.data.cues || {}; reh.data.runs = reh.data.runs || [];
+    if (String(o.list) === cueList()) renderCues();
+  }
+  function renderRehearsal() {
+    $("rehOn").classList.toggle("on", reh.on); $("rehOn").textContent = "🎭 ENSAIO: " + (reh.on ? "SIM" : "NÃO");
+    $("rehQuick").classList.toggle("on", reh.quick); $("rehQuick").textContent = "FADES RÁPIDOS: " + (reh.quick ? "SIM" : "NÃO");
+    $("rehQuick").disabled = !reh.on;
+    $("rehBadge").style.display = reh.on ? "" : "none";
+    $("rehCard").style.borderColor = reh.on ? "var(--warn)" : "";
+    const timed = Object.values(reh.data.cues).filter((c) => c.last).length;
+    const runs = reh.data.runs, last = runs[runs.length - 1];
+    let info = reh.on ? "A cronometrar: ensaio " + mmss((reh.run * 1000) + (Date.now() - reh.at)) + ". Conta o tempo de cada cue até ao GO seguinte (saltos e BACK não contam)."
+                      : "Liga no ensaio geral: cronometra cada cue e tomas notas sem parar a peça. Fades rápidos salta sem fade para chegar depressa a uma cena.";
+    if (timed) info += " · " + timed + " cues com tempo";
+    if (last) info += " · último ensaio " + fmtSecs(last.secs) + " (" + last.at + ")";
+    $("rehInfo").textContent = info;
+    // notes: the open ones first, every cue
+    const box = $("rehNotes"); box.innerHTML = "";
+    const playing = cueState.list === cueList();
+    const curNum = playing && cues[cueState.index] ? cues[cueState.index].number : null;
+    const list = [];
+    for (const c of cues) {
+      const rc = reh.data.cues[c.number];
+      (rc && rc.notes || []).forEach((n, i) => list.push({ num: c.number, label: c.label, n, i }));
+    }
+    list.sort((a, b) => (a.n.done - b.n.done));
+    for (const it of list) {
+      const line = document.createElement("div");
+      line.style.cssText = "display:flex;gap:6px;align-items:center;padding:3px 0;border-top:1px solid var(--line)";
+      if (it.num === curNum) line.style.color = "var(--warn)";
+      const t = document.createElement("div"); t.style.flex = "1";
+      t.textContent = "Cue " + it.num + " · " + it.n.t + "  (" + it.n.at + ")";
+      if (it.n.done) { t.style.textDecoration = "line-through"; t.style.opacity = ".55"; }
+      const ok = document.createElement("button"); ok.className = "btn"; ok.style.cssText = "padding:4px 10px;min-width:0";
+      ok.textContent = it.n.done ? "↺" : "✓"; ok.title = it.n.done ? "Reabrir" : "Resolvida";
+      ok.onclick = () => live("rehearsal", "done", cueList(), it.num, it.i, it.n.done ? 0 : 1);
+      const del = document.createElement("button"); del.className = "btn"; del.style.cssText = "padding:4px 10px;min-width:0";
+      del.textContent = "🗑"; del.onclick = () => live("rehearsal", "del", cueList(), it.num, it.i);
+      line.append(t, ok, del); box.appendChild(line);
+    }
+    $("rehClear").style.display = list.length || timed || runs.length ? "" : "none";
+  }
+  $("rehOn").addEventListener("click", () => { if (cueList()) live("rehearsal", reh.on ? "off" : "on", cueList()); });
+  $("rehQuick").addEventListener("click", () => live("rehearsal", "quick", cueList(), reh.quick ? 0 : 1));
+  const addNote = () => {
+    const t = $("rehNote").value.trim();
+    if (!t || !cueList()) return;
+    if (!(cueState.list === cueList() && cueState.index >= 0)) { $("rehInfo").textContent = "A nota vai para a cue em palco: dá GO primeiro (ou toca em IR numa cue)."; return; }
+    live("rehearsal", "note", cueList(), -1, clean(t)); $("rehNote").value = "";
+  };
+  $("rehNoteAdd").addEventListener("click", addNote);
+  $("rehNote").addEventListener("keydown", (e) => { if (e.key === "Enter") addNote(); });
+  $("rehClear").addEventListener("click", () => {
+    if (cueList() && window.confirm("Apagar os tempos, as notas e o histórico de ensaios desta peça?")) live("rehearsal", "clear", cueList());
+  });
+  const openSheet = (id) => window.open("/cuesheet/" + id, "_blank");
+  $("sdSheet").addEventListener("click", () => {
+    const name = (script.title || "").trim().replace(/\//g, "-") || "Peça";
+    const o = [...$("cueSelect").options].find((x) => x.textContent === "🎬 " + name);
+    if (o) openSheet(o.value);
+    else $("sdStatus").textContent = "🖨 Primeiro carrega em CRIAR NO QLC+: a folha sai da cue list 🎬 " + name + ".";
+  });
+  $("cueSheet").addEventListener("click", () => { if (cueList()) openSheet(cueList()); });
+  setInterval(() => {
+    if (!$("tab-theatre").classList.contains("active")) return;
+    if (reh.on) renderRehearsal();
+  }, 1000);
   function suggestNumber() {
     const nums = cues.map((c) => parseFloat(c.number)).filter((n) => !isNaN(n));
     return String(nums.length ? Math.floor(Math.max(...nums)) + 1 : 1);
@@ -1581,6 +1680,8 @@ body.emergency #emergBanner { display: block; }
     $("manualFader").disabled = !manualActive;
     if (!manualActive && document.activeElement !== $("manualFader")) $("manualFader").value = 0;
     $("workLight").classList.toggle("on", workLight);
+    if (p.length > 10 && ((p[9] === "1") !== reh.on || (p[10] === "1") !== reh.quick || +p[3] !== lastIndex) && cueList())
+      live("rehearsal", "get", cueList());
     const idx = +p[3];
     if (idx !== lastIndex) {
       if (idx >= 0 && lastIndex < 0 && !showStart) showStart = Date.now();

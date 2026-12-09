@@ -496,6 +496,18 @@ CustomPopupDialog
                 Item { Layout.fillWidth: true }
                 GenericButton
                 {
+                    width: UISettings.bigItemHeight * 2.2
+                    height: UISettings.listItemHeight
+                    label: "🖨 Folha de cues"
+                    enabled: liveTools.designScenes.length > 0
+                    onClicked:
+                    {
+                        liveTools.designTitle = titleEdit.text
+                        liveTools.printCueSheet()
+                    }
+                }
+                GenericButton
+                {
                     width: UISettings.bigItemHeight * 2.4
                     height: UISettings.listItemHeight
                     label: "🎛️ Criar no QLC+"

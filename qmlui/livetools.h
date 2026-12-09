@@ -182,6 +182,8 @@ public:
     Q_INVOKABLE void clearDesign();
     /** The scenes as QLC+ functions + a cue list in the folder Guião/<title> */
     Q_INVOKABLE void createDesignFunctions();
+    /** Printable cue sheet of the play (HTML next to the project, opened in the browser) */
+    Q_INVOKABLE void printCueSheet();
     Q_INVOKABLE QVariantList designEffects() const;
     Q_INVOKABLE void reloadDesign();
 

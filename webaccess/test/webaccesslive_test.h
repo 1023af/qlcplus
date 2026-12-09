@@ -81,6 +81,7 @@ private slots:
     void autopilotAndDrop();
     void releasedStrobeGoesBack();
     void designZonesCaptureAndResume();
+    void rehearsalAndCueSheet();
 
 private:
     Fixture *buildLed(quint32 address);

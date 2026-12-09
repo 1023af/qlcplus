@@ -21,6 +21,12 @@
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QSettings>
+#include <QDesktopServices>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QDir>
+#include <QFile>
+#include <QUrl>
 #include <QDebug>
 #include <algorithm>
 #include <cmath>
@@ -999,6 +1005,44 @@ void LiveTools::clearDesign()
     m_design = QJsonArray();
     m_designStatus.clear();
     saveDesign();
+    emit designChanged();
+}
+
+void LiveTools::printCueSheet()
+{
+    QString name = m_designTitle.simplified();
+    name.replace('/', '-');
+    if (name.isEmpty())
+        name = QString::fromUtf8("Peça");
+    quint32 fid = Function::invalidId();
+    for (const Function *f : m_doc->functions())
+        if (f->type() == Function::ChaserType && f->name() == QString::fromUtf8("🎬 ") + name)
+            fid = f->id();
+    if (fid == Function::invalidId())
+    {
+        m_designStatus = QString::fromUtf8("Primeiro carrega em Criar no QLC+: a folha sai da cue list \"🎬 %1\".").arg(name);
+        emit designChanged();
+        return;
+    }
+
+    QString dir = m_doc->workspacePath();
+    if (dir.isEmpty() || !QDir(dir).exists())
+        dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString fileName = name;
+    fileName.remove(QRegularExpression("[\\\\:*?\"<>|]"));
+    const QString path = QDir(dir).filePath(fileName + QString::fromUtf8(" - folha de cues.html"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    {
+        m_designStatus = QString::fromUtf8("Não consegui gravar a folha em %1").arg(QDir::toNativeSeparators(path));
+        emit designChanged();
+        return;
+    }
+    file.write(WebAccessLive::cueSheetHtml(m_doc, fid).toUtf8());
+    file.close();
+    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    m_designStatus = QString::fromUtf8("Folha de cues gravada em %1 e aberta no browser: imprime ou guarda em PDF.")
+                         .arg(QDir::toNativeSeparators(path));
     emit designChanged();
 }
 

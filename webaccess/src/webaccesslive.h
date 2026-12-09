@@ -259,6 +259,29 @@ public:
      *  there is nothing to resume on the cue list @a fid */
     QString resumeMessage(quint32 fid) const;
 
+    /** Printable cue sheet of cue list @a fid (HTML page): cue, name, cue
+     *  line, colour per zone, effect, fade, rehearsal times and notes.
+     *  Uses the Guião of the project when the list was made from it */
+    static QString cueSheetHtml(Doc *doc, quint32 fid);
+
+    /** Rehearsal mode: real time of every cue between GOs, quick notes
+     *  per cue, optional instant fades. Stored in the project */
+    QString rehearsalCommand(const QStringList &args);
+    QString rehearsalMessage(quint32 fid);
+    /** Notes the cue change since the last call (main thread) */
+    void trackRehearsal();
+
+private:
+    QJsonObject rehearsalData() const;
+    void setRehearsalData(const QJsonObject &data);
+
+    bool m_rehOn = false;
+    quint32 m_rehList = 0xFFFFFFFF;
+    qint64 m_rehRunStart = 0;
+    int m_rehIndex = -1;
+    qint64 m_rehCueStart = 0;
+    int m_rehAdvanced = 0;
+
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);
     QString cuesMessage(quint32 fid) const;

@@ -85,8 +85,10 @@ void TheatreCueEngine::startTransition(int target, qint64 nowMs, int inMs, int o
     m_to = trackedState(target);
     m_current = target;
     m_startMs = nowMs;
-    m_inMs = qMax(0, inMs);
-    m_outMs = qMax(0, outMs);
+    m_inMs = m_quick ? 0 : qMax(0, inMs);
+    m_outMs = m_quick ? 0 : qMax(0, outMs);
+    if (m_quick)
+        m_delayMs = 0;
 }
 
 int TheatreCueEngine::transitionLength() const

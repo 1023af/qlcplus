@@ -90,6 +90,13 @@ public:
     int manualLevel() const { return m_manualLevel; }
     bool isManual() const { return m_manual; }
 
+    /** Rehearsal: every cue change is instant (no fades, no delays).
+     *  Follows still wait their own time */
+    void setQuickFades(bool on) { m_quick = on; }
+    bool quickFades() const { return m_quick; }
+    /** Time (engine clock) the current cue was started */
+    qint64 currentStartMs() const { return m_startMs; }
+
     /** Output at @a nowMs. Also fires follow cues */
     Values tick(qint64 nowMs);
 
@@ -132,6 +139,7 @@ private:
     bool m_manualMode = false;
     bool m_manual = false;    //! this transition follows the fader
     int m_manualLevel = 0;
+    bool m_quick = false;
     qint64 elapsedAt(qint64 nowMs) const;
 };
 
