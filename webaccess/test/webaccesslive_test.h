@@ -86,6 +86,7 @@ private slots:
     void manualGoIntervalAndShowLog();
     void panicSneakAndGotoTime();
     void startPlayCueViewAndCascade();
+    void gotoTimeInput();
 
 private:
     Fixture *buildLed(quint32 address);

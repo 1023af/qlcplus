@@ -1207,6 +1207,10 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     ws.onopen = () => {
       retry = 0; setStatus("ligado", "ok");
       live("state"); live("functions"); live("fixtures"); live("groups"); live("stageget"); live("scriptget"); live("looks"); live("memget"); live("execget"); live("exstate");
+      // after a reconnect (QLC+ restarted) the play already chosen is loaded
+      // again: its cues, and the RESUME button if QLC+ stopped in the middle
+      cueState.index = -1;   // unknown until QLC+ says: the old state is from before the reconnect
+      if (cueList()) live("cues", cueList());
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -1274,6 +1278,8 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
         } else b.style.display = "none";
       } else if (p[1] === "cuestate") {
         if (+p[3] >= 0) $("cueResume").style.display = "none";
+        // the play stopped (QLC+ restarted, another phone...): is there a cue to resume?
+        else if (cueState.index >= 0 && p[2] === cueList()) live("cueresume", p[2]);
         const changed = cueState.index !== +p[3] || cueState.list !== p[2];
         cueState = { list: p[2], index: +p[3], progress: +p[4] };
         applyCueFlags(p);

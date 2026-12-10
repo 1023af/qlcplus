@@ -789,8 +789,25 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
     for (const Function *f : doc->functions())
         if (f->path(true) == folder)
             old << f->id();
+    // a running function must be stopped (and the master timer done with it)
+    // before it is deleted, or the timer thread uses freed memory
     for (quint32 id : std::as_const(old))
+    {
+        Function *f = doc->function(id);
+        if (f && f->isRunning())
+            f->stopAndWait();
+    }
+    for (quint32 id : std::as_const(old))
+    {
+        Function *f = doc->function(id);
+        if (f && f->isRunning())
+        {
+            qWarning() << "[Live] function" << id << "still running, not deleted";
+            f->setPath(QString());   // out of the play folder: the new run does not clash with it
+            continue;
+        }
         doc->deleteFunction(id);
+    }
 
     int count = 0;
     auto add = [doc, &folder, &count](Function *f, const QString &fname) -> bool
@@ -3283,11 +3300,34 @@ QString WebAccessLive::cueStateMessage() const
                                              : QString());
 }
 
+namespace
+{
+/** "go to cue in N s": empty, invalid or negative = the cue's own fade */
+int gotoFadeMs(const QString &text)
+{
+    bool ok = false;
+    const double secs = text.trimmed().replace(',', '.').toDouble(&ok);
+    if (!ok || secs < 0 || secs != secs)
+        return -1;
+    return int(qMin(secs, 600.0) * 1000);
+}
+}
+
 QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
 {
     auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
     const quint32 fid = arg(1).toUInt();
     const qint64 now = m_cueClock.elapsed();
+
+    // the operator took over during the "Começar peça" countdown: it must not
+    // jump back to cue 1 afterwards
+    if (m_startGoAt != 0 && (cmd == "cuego" || cmd == "cueback" || cmd == "cuegoto" ||
+                             cmd == "cuegotonum" || cmd == "cuerelease"))
+    {
+        m_startGoAt = 0;
+        if (m_startTimer)
+            m_startTimer->stop();
+    }
 
     if (cmd == "cuenew")
     {
@@ -3382,7 +3422,8 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
             bool usedElsewhere = false;
             for (const ChaserStep &other : chaser->steps())
                 usedElsewhere |= other.fid == step.fid;
-            if (scene && !usedElsewhere && scene->name().startsWith("Cue "))
+            if (scene && !usedElsewhere && scene->name().startsWith("Cue ") &&
+                (!scene->isRunning() || scene->stopAndWait()))
                 m_doc->deleteFunction(scene->id());
         }
         else
@@ -3461,13 +3502,12 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
             int index = m_cueEngine.indexOf(arg(2).trimmed());
             if (index < 0)
                 return QString("LIVE|cueerror|%1").arg(fid);
-            m_cueEngine.gotoCue(index, now, args.count() > 3 && !arg(3).trimmed().isEmpty()
-                                            ? int(arg(3).toDouble() * 1000) : -1);
+            m_cueEngine.gotoCue(index, now, gotoFadeMs(arg(3)));
         }
         else if (cmd == "cueback")
             m_cueEngine.back(now);
         else if (cmd == "cuegoto")
-            m_cueEngine.gotoCue(arg(2).toInt(), now, args.count() > 3 && !arg(3).isEmpty() ? int(arg(3).toDouble() * 1000) : -1);
+            m_cueEngine.gotoCue(arg(2).toInt(), now, gotoFadeMs(arg(3)));
         else if (cmd != "cueselect")
             return QString();
         const int at = m_cueEngine.currentIndex();

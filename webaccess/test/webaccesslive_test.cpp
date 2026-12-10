@@ -2541,6 +2541,15 @@ void WebAccessLive_Test::startPlayCueViewAndCascade()
     QCOMPARE(v.value("now").toObject().value("n").toString(), QString("1"));
     QCOMPARE(v.value("next").toArray().at(0).toObject().value("cue").toString(), QString::fromUtf8("Vénia"));
 
+    // GO by hand during the countdown wins: no jump back to cue 1 afterwards
+    live.handleCommand(QStringList() << "cuerelease");
+    live.handleCommand(QStringList() << "cuestart" << fid << "0" << "0.8");
+    live.handleCommand(QStringList() << "cuego" << fid);
+    QTest::qWait(450);
+    live.handleCommand(QStringList() << "cuego" << fid);
+    QTest::qWait(700);                                         // past the countdown
+    QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(3), QString("1"));
+
     // pressed twice = cancelled
     live.handleCommand(QStringList() << "cuerelease");
     live.handleCommand(QStringList() << "cuestart" << fid << "0" << "0.3");
@@ -2548,4 +2557,29 @@ void WebAccessLive_Test::startPlayCueViewAndCascade()
     QTest::qWait(500);
     QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(3), QString("-1"));
     m_doc->setExtraData("live.script", QString());
+}
+
+void WebAccessLive_Test::gotoTimeInput()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour);
+    buildCustom(m_doc, 0, chans);
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"A","color":"ffffff","level":255,"fade":4000},
+        {"title":"B","color":"ff0000","level":255,"fade":4000}
+    ])").array();
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Goto", nullptr, QJsonObject());
+    const QString fid = QString::number(id);
+    WebAccessLive live(m_doc);
+    auto progress = [&live]() { return live.handleCommand(QStringList() << "cuestate").split('|').at(4).toInt(); };
+
+    live.handleCommand(QStringList() << "cuegotonum" << fid << "1" << "0");     // 0 s: at once
+    QCOMPARE(progress(), 100);
+    live.handleCommand(QStringList() << "cuegotonum" << fid << "2" << "abc");   // invalid: the cue's 4 s fade
+    QVERIFY(progress() < 50);
+    live.handleCommand(QStringList() << "cuegotonum" << fid << "1" << "-3");    // negative: the cue's fade
+    QVERIFY(progress() < 50);
+    live.handleCommand(QStringList() << "cuegotonum" << fid << "2" << "0,0");   // decimal comma: 0 s
+    QCOMPARE(progress(), 100);
+    live.handleCommand(QStringList() << "cuerelease");
 }
