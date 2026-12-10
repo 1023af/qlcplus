@@ -472,9 +472,11 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   <button class="btn red" id="hdrBlackout">BLACKOUT</button>
   <button class="btn emerg" id="emergBtn" title="Luz de sala: todas as luzes a branco 100%">🚨 SALA</button>
   <button class="btn" id="caveBtn" title="Modo Caverna: ecrã cheio para o espetáculo">🦇 CAVERNA</button>
+  <button class="btn" id="lockBtn" title="Bloquear o ecrã com um PIN">🔒</button>
   <div id="heldBar">
     <span>📱 <b id="heldTxt">O telemóvel está a controlar luzes</b><small>O QLC+ não consegue mudar a cor/efeito delas enquanto não as devolveres</small></span>
     <button class="btn" id="giveBack">↩ DEVOLVER AO QLC</button>
+    <button class="btn" id="giveBackSlow" title="Devolve devagar: as luzes vão a fade para o que o espetáculo manda">↩ DEVAGAR</button>
   </div>
 </div>
 <div id="emergBanner">🚨 LUZ DE SALA LIGADA: todas as luzes a 100% · toca aqui para desligar</div>
@@ -672,6 +674,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       </div>
       <div class="row" style="margin:0">
         <button class="btn" id="releaseAll" style="flex:1">RELEASE</button>
+        <button class="btn" id="sneakBtn" style="flex:1" title="Sneak: as luzes vão a fade para o que o espetáculo manda">SNEAK ↩</button>
         <button class="btn" id="stopAll" style="flex:1">STOP ALL</button>
       </div>
       <button class="btn" id="store" style="width:100%;border-color:var(--accent);color:var(--accent)">STORE → CENA</button>
@@ -800,7 +803,9 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <div class="card" style="flex:1;min-width:220px">
       <h2>Ir para cue</h2>
       <div class="row" style="margin:0"><input id="gotoNum" class="inp" style="flex:1" placeholder="nº" inputmode="decimal">
+        <input id="gotoTime" class="inp" style="width:70px" placeholder="em s" inputmode="decimal" title="Tempo do fade (vazio = o da cue)">
         <button class="btn" id="gotoBtn">IR</button></div>
+      <div class="hint">Tempo vazio: usa o fade da cue. 0 = salta logo.</div>
     </div>
     <div class="card" style="flex:2;min-width:260px">
       <h2>GO à mão (fader)</h2>
@@ -813,6 +818,11 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <div class="card" style="flex:1;min-width:220px">
       <h2>Segurança</h2>
       <button class="btn" id="cueUpdate" style="width:100%;margin-bottom:6px">UPDATE CUE ATUAL</button>
+      <div class="row" style="margin:0 0 6px">
+        <button class="btn red" id="panicBtn" style="flex:2">⤵ FADE A PRETO</button>
+        <select id="panicSecs" class="inp" style="flex:1" title="Tempo do fade a preto"><option value="1">1 s</option><option value="3" selected>3 s</option><option value="5">5 s</option><option value="8">8 s</option></select>
+      </div>
+      <button class="btn" id="cueSneak" style="width:100%;margin-bottom:6px">↩ DEVOLVER LUZES À CUE (devagar)</button>
       <button class="btn red" id="workLight" style="width:100%">LUZ DE SERVIÇO</button>
     </div>
   </div>
@@ -1055,6 +1065,13 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   </div>
 </div>
 
+<div id="lockScreen" style="display:none;position:fixed;inset:0;z-index:300;background:#05060a;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px">
+  <div style="font-size:42px">🔒</div>
+  <div id="lockTitle" style="font-size:20px;font-weight:800;text-align:center">Bloqueado</div>
+  <div id="lockDots" style="font-size:30px;letter-spacing:12px;min-height:40px">····</div>
+  <div id="lockPad" style="display:grid;grid-template-columns:repeat(3,78px);gap:10px"></div>
+  <div class="hint" id="lockHint" style="text-align:center;max-width:320px"></div>
+</div>
 <div id="showMode">
   <div class="top">
     <span id="smClock">00:00</span><span id="smPos"></span><span id="smReh" style="color:var(--warn)"></span>
@@ -1080,6 +1097,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   </div>
   <div style="display:flex;gap:10px">
     <button class="smb" id="smHold">HOLD</button>
+    <button class="smb red" id="smPanic">⤵ PRETO</button>
     <button class="smb red" id="smBlackout">BLACKOUT</button>
   </div>
 </div>
@@ -1764,7 +1782,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
 
   let manualMode = false, workLight = false, showStart = 0, cueStart = 0, lastIndex = -1;
   $("cueHold").addEventListener("click", () => live("cuehold"));
-  $("gotoBtn").addEventListener("click", () => { const n = $("gotoNum").value.trim(); if (n && cueList()) live("cuegotonum", cueList(), n); });
+  $("gotoBtn").addEventListener("click", () => { const n = $("gotoNum").value.trim(); if (n && cueList()) live("cuegotonum", cueList(), n, $("gotoTime").value.trim().replace(",", ".")); });
   $("gotoNum").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gotoBtn").click(); });
   $("manualMode").addEventListener("click", () => live("cuemanualmode", manualMode ? 0 : 1));
   // GO à mão: the first move starts the next cue, the fader drives it to the end
@@ -1942,6 +1960,79 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     $("showCheckCard").style.display = "";
   }
   $("showCheckBtn").addEventListener("click", () => { if (cueList()) live("showcheck", cueList()); });
+
+  /* Gentle panic (QLab): fade to black, again = black now. Sneak (Eos): hand the lights back slowly */
+  try { const ps = localStorage.getItem("live.panicSecs"); if (ps) $("panicSecs").value = ps; } catch (e) {}
+  $("panicSecs").addEventListener("change", () => { try { localStorage.setItem("live.panicSecs", $("panicSecs").value); } catch (e) {} });
+  let panicUntil = 0;
+  function panic() {
+    const secs = +$("panicSecs").value || 3;
+    if (Date.now() < panicUntil) { panicUntil = 0; live("panic"); paintPanic(); return; }   // second press: black now
+    panicUntil = 0;
+    if (state.blackout) return;
+    panicUntil = Date.now() + secs * 1000; live("panic", secs); paintPanic();
+  }
+  let panicWas = false;
+  function paintPanic() {
+    const on = Date.now() < panicUntil;
+    if (panicWas && !on) setTimeout(() => live("state"), 150);   // show the blackout at once
+    panicWas = on;
+    $("panicBtn").textContent = on ? "A ESCURECER… (toca = já)" : "⤵ FADE A PRETO";
+    $("smPanic").textContent = on ? "A ESCURECER…" : "⤵ PRETO";
+    $("panicBtn").classList.toggle("on", on); $("smPanic").classList.toggle("on", on);
+  }
+  setInterval(paintPanic, 300);
+  $("panicBtn").addEventListener("click", panic);
+  $("smPanic").addEventListener("click", panic);
+  const sneak = () => live("sneak", 3);
+  $("sneakBtn").addEventListener("click", () => { highlighted.clear(); sneak(); renderFixtureButtons(); });
+  $("giveBackSlow").addEventListener("click", () => { highlighted.clear(); sneak(); renderFixtureButtons(); });
+  $("cueSneak").addEventListener("click", sneak);
+
+  /* Screen lock with a PIN (the phone stays on the table during the interval) */
+  let lockPin = "", lockEntry = "", lockSetting = false;
+  function lockPaint() {
+    $("lockDots").textContent = lockEntry.padEnd(4, "·").replace(/[0-9]/g, "●");
+    $("lockTitle").textContent = lockSetting ? (lockPin ? "Repete o PIN" : "Escolhe um PIN de 4 números") : "Bloqueado";
+    $("lockHint").textContent = lockSetting ? "Sem PIN ninguém mexe nas luzes neste ecrã. O QLC+ e os outros telemóveis continuam a funcionar."
+                                            : "Escreve o PIN para desbloquear. (Esqueceste? Abre a página como /live?desbloquear)";
+  }
+  function lockShow(on) {
+    $("lockScreen").style.display = on ? "flex" : "none";
+    try { on && !lockSetting ? localStorage.setItem("live.lock", lockPin) : localStorage.removeItem("live.lock"); } catch (e) {}
+  }
+  function lockKey(k) {
+    if (k === "⌫") lockEntry = lockEntry.slice(0, -1);
+    else if (k === "✕") { if (lockSetting) { lockSetting = false; lockPin = ""; lockEntry = ""; lockShow(false); } return; }
+    else if (lockEntry.length < 4) lockEntry += k;
+    lockPaint();
+    if (lockEntry.length < 4) return;
+    setTimeout(() => {
+      if (lockSetting && !lockPin) { lockPin = lockEntry; lockEntry = ""; lockPaint(); return; }
+      if (lockSetting) {
+        if (lockEntry === lockPin) { lockSetting = false; lockEntry = ""; lockPaint(); lockShow(true); }
+        else { lockPin = ""; lockEntry = ""; lockPaint(); $("lockHint").textContent = "Os PINs não eram iguais. Escolhe outra vez."; }
+        return;
+      }
+      if (lockEntry === lockPin) { lockEntry = ""; lockPin = ""; lockShow(false); }
+      else { lockEntry = ""; lockPaint(); $("lockHint").textContent = "PIN errado."; try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} }
+    }, 120);
+  }
+  for (const k of ["1","2","3","4","5","6","7","8","9","✕","0","⌫"]) {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = k;
+    b.style.cssText = "height:64px;font-size:26px;font-weight:800";
+    b.addEventListener("click", () => lockKey(k));
+    $("lockPad").appendChild(b);
+  }
+  $("lockBtn").addEventListener("click", () => { lockSetting = true; lockPin = ""; lockEntry = ""; lockPaint(); $("lockScreen").style.display = "flex"; });
+  // forgot the PIN: open the page as /live?desbloquear
+  try { if (/desbloquear/.test(location.search)) localStorage.removeItem("live.lock"); } catch (e) {}
+  try { const saved = localStorage.getItem("live.lock"); if (saved && /^\d{4}$/.test(saved)) { lockPin = saved; lockSetting = false; lockPaint(); lockShow(true); } } catch (e) {}
+  document.addEventListener("keydown", (e) => {
+    if ($("lockScreen").style.display !== "flex") return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (/^[0-9]$/.test(e.key)) lockKey(e.key); else if (e.key === "Backspace") lockKey("⌫");
+  }, true);
 
   /* Interval / countdown */
   let intEnd = 0, intTotal = 0, intWarned = 0;

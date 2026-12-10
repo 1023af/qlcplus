@@ -73,7 +73,9 @@ public:
     /** Previous cue, with @a backFadeMs fade */
     bool back(qint64 nowMs, int backFadeMs = 1000);
     /** Jump to cue @a index with its own times */
-    bool gotoCue(int index, qint64 nowMs);
+    /** Jump to @a index; @a fadeMs >= 0 overrides the cue's own fade
+     *  ("go to cue 12 in 2 s", as on Eos) */
+    bool gotoCue(int index, qint64 nowMs, int fadeMs = -1);
     /** Stop playback: the cue stack stops sending values */
     void release();
 

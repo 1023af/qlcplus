@@ -2436,3 +2436,58 @@ void WebAccessLive_Test::manualGoIntervalAndShowLog()
     m_doc->setExtraData("live.showlog", QString());
     m_doc->setExtraData("live.script", QString());
 }
+
+void WebAccessLive_Test::panicSneakAndGotoTime()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour);
+    Fixture *f = buildCustom(m_doc, 0, chans);
+    InputOutputMap *io = m_doc->inputOutputMap();
+    io->setBlackout(false);
+    io->setGrandMasterValue(255);
+    WebAccessLive live(m_doc);
+    auto frame = [&]()
+    {
+        QList<Universe*> unis = io->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        const uchar v = uchar(unis.at(0)->preGMValue(0));
+        io->releaseUniverses(false);
+        return int(v);
+    };
+
+    // gentle panic: the grand master goes down, then blackout with the master back up
+    live.handleCommand(QStringList() << "panic" << "0.4");
+    QTest::qWait(150);
+    QVERIFY(io->grandMasterValue() < 255 && io->grandMasterValue() > 0);
+    QVERIFY(!io->blackout());
+    QTest::qWait(450);
+    QVERIFY(io->blackout());
+    QCOMPARE(int(io->grandMasterValue()), 255);
+    io->setBlackout(false);
+    // pressed again during the fade: black at once
+    live.handleCommand(QStringList() << "panic" << "5");
+    QTest::qWait(60);
+    live.handleCommand(QStringList() << "panic");
+    QVERIFY(io->blackout());
+    QCOMPARE(int(io->grandMasterValue()), 255);
+    // BLACKOUT during the fade cancels it, the lights stay on
+    io->setBlackout(false);
+    live.handleCommand(QStringList() << "panic" << "5");
+    QTest::qWait(60);
+    live.handleCommand(QStringList() << "blackoutToggle");
+    QVERIFY(!io->blackout());
+    QCOMPARE(int(io->grandMasterValue()), 255);
+
+    // sneak: the phone's full light fades out instead of snapping
+    live.handleCommand(QStringList() << "highlight" << QString::number(f->id()) << "1");
+    QCOMPARE(frame(), 255);
+    live.handleCommand(QStringList() << "sneak" << "0.6");
+    QTest::qWait(280);
+    const int mid = frame();
+    QVERIFY2(mid > 40 && mid < 215, qPrintable(QString::number(mid)));
+    QTest::qWait(450);
+    QCOMPARE(frame(), 0);
+    frame();
+    QCOMPARE(frame(), 0);
+}

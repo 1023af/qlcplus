@@ -314,6 +314,18 @@ private:
     bool m_intPrevWorkLight = false;
     qint64 m_intStartMs = 0;       //! epoch ms
 
+    // sneak: the phone's own looks fade back to the show instead of snapping
+    QMap<QPair<quint32, quint32>, uchar> m_sneakFrom;
+    qint64 m_sneakStart = 0;
+    int m_sneakMs = 0;
+
+    // gentle panic: grand master fades to black, then blackout
+    QTimer *m_panicTimer = nullptr;
+    int m_panicFromGm = 255;
+    qint64 m_panicStart = 0;
+    int m_panicMs = 0;
+    void stopPanic(bool toBlack);
+
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);
     QString cuesMessage(quint32 fid) const;

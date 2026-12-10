@@ -84,6 +84,7 @@ private slots:
     void rehearsalAndCueSheet();
     void previewAndShowCheck();
     void manualGoIntervalAndShowLog();
+    void panicSneakAndGotoTime();
 
 private:
     Fixture *buildLed(quint32 address);

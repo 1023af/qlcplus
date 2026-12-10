@@ -132,6 +132,7 @@ WebAccessLive::WebAccessLive(Doc *doc)
 WebAccessLive::~WebAccessLive()
 {
     delete m_autoTimer;
+    delete m_panicTimer;
     delete m_buildTimer;
     delete m_dropTimer;
     delete m_designJob;
@@ -1912,7 +1913,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
 
     QMutexLocker locker(&m_mutex);
     if (m_dirty == false && m_softStrobeKeys.isEmpty() && m_dynamic == false &&
-        m_cueEngine.isActive() == false)
+        m_cueEngine.isActive() == false && m_sneakFrom.isEmpty())
         return;
 
     auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value, bool merge = false)
@@ -2000,6 +2001,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
 
     // theatre cues sit under the Live overrides; a cue that plays a function
     // (a looping Sequence...) leaves the channels to that function
+    TheatreCueEngine::Values cueValues;
     if (m_cueEngine.isActive() && currentCueIsFunction())
     {
         if (!m_lastCueKeys.isEmpty())
@@ -2011,6 +2013,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
     else if (m_cueEngine.isActive())
     {
         TheatreCueEngine::Values cues = m_cueEngine.tick(m_cueClock.elapsed());
+        cueValues = cues;
         QSet<QPair<quint32, quint32> > keys;
         for (auto cit = cues.cbegin(); cit != cues.cend(); ++cit)
         {
@@ -2053,6 +2056,31 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         uchar value = softStrobeLit(m_softStrobeClock.elapsed(), m_softStrobeSpeed) ? 255 : 0;
         for (const QPair<quint32, quint32> &key : std::as_const(m_softStrobeKeys))
             write(key.first, key.second, value);
+    }
+
+    // sneak: what the phone was showing fades into what the show (the cue on
+    // stage) wants, then the channels are handed back
+    if (!m_sneakFrom.isEmpty())
+    {
+        const double t = m_sneakMs <= 0 ? 1.0
+                       : qBound(0.0, double(m_cueClock.elapsed() - m_sneakStart) / m_sneakMs, 1.0);
+        for (auto it = m_sneakFrom.cbegin(); it != m_sneakFrom.cend(); ++it)
+        {
+            if (m_values.contains(it.key()))
+                continue;   // the phone took it again
+            const Fixture *fxi = m_doc->fixture(it.key().first);
+            const QLCChannel *ch = fxi ? fxi->channel(it.key().second) : nullptr;
+            if (ch == nullptr)
+                continue;
+            const int target = cueValues.contains(it.key()) ? cueValues.value(it.key())
+                             : ch->group() == QLCChannel::Intensity ? 0 : ch->defaultValue();
+            write(it.key().first, it.key().second, uchar(qRound(it.value() + (target - it.value()) * t)));
+        }
+        if (t >= 1.0)
+        {
+            m_sneakFrom.clear();
+            m_dirty = true;
+        }
     }
 }
 
@@ -2303,9 +2331,73 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     if (cmd == "state")
         return stateMessage();
     else if (cmd == "blackout")
+    {
+        stopPanic(false);
         io->setBlackout(arg(1).toInt() != 0);
+    }
     else if (cmd == "blackoutToggle")
-        io->toggleBlackout();
+    {
+        if (m_panicTimer && m_panicTimer->isActive())
+            stopPanic(false);   // the panic is cancelled, the lights stay as they are
+        else
+            io->toggleBlackout();
+    }
+    else if (cmd == "panic")
+    {
+        // QLab-style panic: a gentle fade to black; pressed again = black now
+        if (m_panicTimer && m_panicTimer->isActive())
+            stopPanic(true);
+        else if (!io->blackout())
+        {
+            m_panicMs = qBound(0, int(arg(1).toDouble() * 1000), 30000);
+            m_panicFromGm = io->grandMasterValue();
+            m_panicStart = m_cueClock.elapsed();
+            if (m_panicMs == 0)
+                stopPanic(true);
+            else
+            {
+                if (m_panicTimer == nullptr)
+                {
+                    m_panicTimer = new QTimer();
+                    m_panicTimer->setInterval(25);
+                    QObject::connect(m_panicTimer, &QTimer::timeout, [this]()
+                    {
+                        const double t = double(m_cueClock.elapsed() - m_panicStart) / qMax(1, m_panicMs);
+                        if (t >= 1.0)
+                            stopPanic(true);
+                        else   // quadratic: the end of the fade is gentle
+                            m_doc->inputOutputMap()->setGrandMasterValue(uchar(qRound(m_panicFromGm * (1 - t) * (1 - t))));
+                    });
+                }
+                m_panicTimer->start();
+            }
+        }
+        return stateMessage();
+    }
+    else if (cmd == "sneak")
+    {
+        // Eos-style sneak: the phone's looks fade back to the show in N s
+        QMap<QPair<quint32, quint32>, uchar> from;
+        {
+            QMutexLocker locker(&m_mutex);
+            from = m_values;
+            // a sneak during a sneak starts from where it is now
+            for (auto it = m_sneakFrom.cbegin(); it != m_sneakFrom.cend(); ++it)
+                if (!from.contains(it.key()))
+                    from.insert(it.key(), it.value());
+        }
+        const bool workLight = m_workLight;
+        releaseAll();
+        QMutexLocker locker(&m_mutex);
+        if (workLight)
+            for (const QPair<quint32, quint32> &k : m_values.keys())
+                from.remove(k);
+        m_sneakFrom = from;
+        m_sneakStart = m_cueClock.elapsed();
+        m_sneakMs = qBound(0, int(arg(1).toDouble() * 1000), 60000);
+        locker.unlock();
+        return stateMessage();
+    }
     else if (cmd == "gm")
         io->setGrandMasterValue(uchar(qBound(0, arg(1).toInt(), 255)));
     else if (cmd == "bpm")
@@ -3289,12 +3381,13 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
             int index = m_cueEngine.indexOf(arg(2).trimmed());
             if (index < 0)
                 return QString("LIVE|cueerror|%1").arg(fid);
-            m_cueEngine.gotoCue(index, now);
+            m_cueEngine.gotoCue(index, now, args.count() > 3 && !arg(3).trimmed().isEmpty()
+                                            ? int(arg(3).toDouble() * 1000) : -1);
         }
         else if (cmd == "cueback")
             m_cueEngine.back(now);
         else if (cmd == "cuegoto")
-            m_cueEngine.gotoCue(arg(2).toInt(), now);
+            m_cueEngine.gotoCue(arg(2).toInt(), now, args.count() > 3 && !arg(3).isEmpty() ? int(arg(3).toDouble() * 1000) : -1);
         else if (cmd != "cueselect")
             return QString();
         const int at = m_cueEngine.currentIndex();
@@ -4357,4 +4450,16 @@ QString WebAccessLive::intervalCommand(const QStringList &args)
         m_intLight = false;
     }
     return cueStateMessage();
+}
+
+void WebAccessLive::stopPanic(bool toBlack)
+{
+    if (m_panicTimer == nullptr || !m_panicTimer->isActive())
+        return;
+    m_panicTimer->stop();
+    InputOutputMap *io = m_doc->inputOutputMap();
+    if (toBlack)
+        io->setBlackout(true);
+    // the grand master goes back up behind the blackout: BLACKOUT off brings the show back
+    io->setGrandMasterValue(uchar(m_panicFromGm));
 }

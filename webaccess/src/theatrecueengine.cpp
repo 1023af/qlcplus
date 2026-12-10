@@ -114,11 +114,14 @@ bool TheatreCueEngine::back(qint64 nowMs, int backFadeMs)
     return true;
 }
 
-bool TheatreCueEngine::gotoCue(int index, qint64 nowMs)
+bool TheatreCueEngine::gotoCue(int index, qint64 nowMs, int fadeMs)
 {
     if (index < 0 || index >= m_cues.count())
         return false;
-    startTransition(index, nowMs, m_cues[index].fadeInMs, m_cues[index].fadeOutMs);
+    startTransition(index, nowMs, fadeMs >= 0 ? fadeMs : m_cues[index].fadeInMs,
+                    fadeMs >= 0 ? fadeMs : m_cues[index].fadeOutMs);
+    if (fadeMs >= 0)
+        m_delayMs = 0;
     return true;
 }
 
