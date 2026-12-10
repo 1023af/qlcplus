@@ -127,10 +127,17 @@ WebAccessLive::WebAccessLive(Doc *doc)
     m_cmdline.reset(new LiveCommandLine(doc, this));
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
+
+    // the agenda checks the clock every few seconds (pre-show look at 20:45...)
+    m_agendaTimer = new QTimer();
+    m_agendaTimer->setInterval(5000);
+    QObject::connect(m_agendaTimer, &QTimer::timeout, [this]() { agendaTick(); });
+    m_agendaTimer->start();
 }
 
 WebAccessLive::~WebAccessLive()
 {
+    delete m_agendaTimer;
     delete m_autoTimer;
     delete m_panicTimer;
     delete m_startTimer;
@@ -1945,7 +1952,7 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
 
     QMutexLocker locker(&m_mutex);
     if (m_dirty == false && m_softStrobeKeys.isEmpty() && m_dynamic == false &&
-        m_cueEngine.isActive() == false && m_sneakFrom.isEmpty())
+        m_cueEngine.isActive() == false && m_sneakFrom.isEmpty() && m_preValues.isEmpty())
         return;
 
     auto write = [this, &universes](quint32 fxiId, quint32 channelIndex, uchar value, bool merge = false)
@@ -2088,6 +2095,34 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
         uchar value = softStrobeLit(m_softStrobeClock.elapsed(), m_softStrobeSpeed) ? 255 : 0;
         for (const QPair<quint32, quint32> &key : std::as_const(m_softStrobeKeys))
             write(key.first, key.second, value);
+    }
+
+    // pre-show look: blended over what the show (the cue on stage) wants, so
+    // fading it out reveals the cue instead of going through black
+    if (!m_preValues.isEmpty())
+    {
+        const double alpha = preshowAlpha(m_cueClock.elapsed());
+        for (auto it = m_preValues.cbegin(); it != m_preValues.cend(); ++it)
+        {
+            if (m_values.contains(it.key()))
+                continue;   // the phone controls it
+            const Fixture *fxi = m_doc->fixture(it.key().first);
+            const QLCChannel *ch = fxi ? fxi->channel(it.key().second) : nullptr;
+            if (ch == nullptr)
+                continue;
+            const int under = cueValues.contains(it.key()) ? cueValues.value(it.key())
+                            : ch->group() == QLCChannel::Intensity ? 0 : ch->defaultValue();
+            // only the light fades; a mode/shutter channel switches at once
+            const bool fades = ch->group() == QLCChannel::Intensity;
+            const int v = fades ? qRound(under + (it.value() - under) * alpha)
+                                : (alpha > 0.001 ? it.value() : under);
+            write(it.key().first, it.key().second, uchar(qBound(0, v, 255)));
+        }
+        if (!m_preTarget && alpha <= 0.0)
+        {
+            m_preValues.clear();
+            m_dirty = true;
+        }
     }
 
     // sneak: what the phone was showing fades into what the show (the cue on
@@ -2484,6 +2519,45 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         trackRehearsal();
         return QString();
     }
+    else if (cmd == "preshow")
+    {
+        // preshow|on|#color|level|fadeSecs   preshow|off|fadeSecs
+        if (arg(1) == "on")
+            setPreshow(true, arg(2), arg(3).isEmpty() ? m_preLevel : arg(3).toInt(),
+                       int(qBound(0.0, arg(4).toDouble(), 120.0) * 1000));
+        else
+            setPreshow(false, QString(), 0, int(qBound(0.0, arg(2).isEmpty() ? 3.0 : arg(2).toDouble(), 120.0) * 1000));
+        return agendaMessage();
+    }
+    else if (cmd == "agenda")
+    {
+        // agenda|get   agenda|set|<json array of {time,action,color,level,fade,enabled}>
+        if (arg(1) == "set")
+        {
+            const QJsonArray in = QJsonDocument::fromJson(args.mid(2).join("|").toUtf8()).array();
+            QJsonArray out;
+            static const QRegularExpression hhmm("^([01]\\d|2[0-3]):[0-5]\\d$");
+            for (const QJsonValue &v : in)
+            {
+                const QJsonObject o = v.toObject();
+                const QString time = o.value("time").toString().trimmed();
+                const QString action = o.value("action").toString();
+                if (!hhmm.match(time).hasMatch() || (action != "on" && action != "off"))
+                    continue;
+                const QColor c(o.value("color").toString());
+                out.append(QJsonObject{ { "time", time }, { "action", action },
+                                        { "color", c.isValid() ? c.name() : QString("#1a3cff") },
+                                        { "level", qBound(0, o.value("level").toInt(100), 255) },
+                                        { "fade", qBound(0.0, o.value("fade").toDouble(5), 120.0) },
+                                        { "enabled", o.value("enabled").toBool() } });
+                if (out.count() >= 10)
+                    break;
+            }
+            m_doc->setExtraData("live.agenda", out.isEmpty() ? QString()
+                                : QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+        }
+        return agendaMessage();
+    }
     else if (cmd == "cueview")
         return cueViewMessage();
     else if (cmd == "cuestart")
@@ -2521,6 +2595,11 @@ QString WebAccessLive::handleCommand(const QStringList &args)
                 m_sneakFrom.insert(it.key(), it.value());
             m_sneakStart = m_cueClock.elapsed();
             m_sneakMs = fadeMs;
+            lead = fadeMs;
+        }
+        if (m_preTarget)
+        {
+            setPreshow(false, QString(), 0, fadeMs);
             lead = fadeMs;
         }
         m_startList = fid;
@@ -3297,7 +3376,8 @@ QString WebAccessLive::cueStateMessage() const
             + QString("|%1|%2|%3").arg(m_intEndMs ? QString::number(intervalLeft()) : QString())
                                    .arg(m_intTotal).arg(m_intLight ? 1 : 0)
             + QString("|%1").arg(m_startGoAt ? QString::number(qMax<qint64>(0, (m_startGoAt - m_cueClock.elapsed() + 999) / 1000))
-                                             : QString());
+                                             : QString())
+            + QString("|%1").arg(m_preTarget ? 1 : 0);
 }
 
 namespace
@@ -3321,6 +3401,10 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
 
     // the operator took over during the "Começar peça" countdown: it must not
     // jump back to cue 1 afterwards
+    // the play starts: the pre-show look gives way to the cue
+    if (m_preTarget && (cmd == "cuego" || cmd == "cuegoto" || cmd == "cuegotonum"))
+        setPreshow(false, QString(), 0, 3000);
+
     if (m_startGoAt != 0 && (cmd == "cuego" || cmd == "cueback" || cmd == "cuegoto" ||
                              cmd == "cuegotonum" || cmd == "cuerelease"))
     {
@@ -4623,6 +4707,7 @@ QString WebAccessLive::cueViewMessage()
     QJsonObject o;
     o["blackout"] = m_doc->inputOutputMap()->blackout();
     o["rehearsal"] = m_rehOn;
+    o["preshow"] = m_preTarget;
     o["interval"] = m_intEndMs ? intervalLeft() : QJsonValue();
     o["startIn"] = m_startGoAt ? double(qMax<qint64>(0, (m_startGoAt - m_cueClock.elapsed() + 999) / 1000)) : QJsonValue();
     if (chaser == nullptr)
@@ -4655,4 +4740,92 @@ QString WebAccessLive::cueViewMessage()
         next.append(cueAt(i));
     o["next"] = next;
     return "LIVE|cueview|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+/*********************************************************************
+ * Pre-show look and agenda
+ *********************************************************************/
+double WebAccessLive::preshowAlpha(qint64 now) const
+{
+    const double target = m_preTarget ? 1.0 : 0.0;
+    if (m_preFadeMs <= 0)
+        return target;
+    const double t = qBound(0.0, double(now - m_preT0) / m_preFadeMs, 1.0);
+    return m_preFrom + (target - m_preFrom) * t;
+}
+
+void WebAccessLive::setPreshow(bool on, const QString &color, int level, int fadeMs)
+{
+    QMutexLocker locker(&m_mutex);
+    const qint64 now = m_cueClock.elapsed();
+    if (!on && m_preValues.isEmpty())
+        return;
+    m_preFrom = m_preValues.isEmpty() ? 0.0 : preshowAlpha(now);
+    if (on)
+    {
+        const QColor c(color.startsWith('#') ? color : "#" + color);
+        if (c.isValid())
+            m_preColor = c.name();
+        m_preLevel = qBound(0, level, 255);
+        // the lights of the play: not the ones set "out of the play" in the Guião
+        QList<Fixture *> fixtures = m_doc->fixtures();
+        std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+        const QJsonObject script = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+        const QList<int> zones = designZoneMap(fixtures, script);
+        QMap<QPair<quint32, quint32>, uchar> values;
+        for (int k = 0; k < fixtures.count(); k++)
+            if (zones.value(k, 0) >= 0)
+                applyLook(fixtures.at(k), QColor(m_preColor), true, m_preLevel, values);
+        m_preValues = values;
+    }
+    m_preTarget = on;
+    m_preT0 = now;
+    m_preFadeMs = qMax(0, fadeMs);
+}
+
+void WebAccessLive::agendaTick()
+{
+    const QJsonArray items = QJsonDocument::fromJson(m_doc->extraData("live.agenda").toUtf8()).array();
+    if (items.isEmpty())
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString hhmm = now.toString("HH:mm");
+    for (int i = 0; i < items.count(); i++)
+    {
+        const QJsonObject o = items.at(i).toObject();
+        if (!o.value("enabled").toBool() || o.value("time").toString() != hhmm)
+            continue;
+        const QString key = QString("%1|%2|%3").arg(i).arg(o.value("action").toString(), now.toString("yyyy-MM-dd HH:mm"));
+        if (m_agendaFired.contains(key))
+            continue;
+        m_agendaFired.insert(key);
+        const int fadeMs = int(o.value("fade").toDouble(5) * 1000);
+        if (o.value("action").toString() == "on")
+        {
+            // never over a play already running: the pre-show is for before it
+            bool playing;
+            {
+                QMutexLocker locker(&m_mutex);
+                playing = m_cueEngine.currentIndex() >= 0;
+            }
+            if (!playing)
+                setPreshow(true, o.value("color").toString(), o.value("level").toInt(100), fadeMs);
+        }
+        else
+            setPreshow(false, QString(), 0, fadeMs);
+    }
+}
+
+QString WebAccessLive::agendaMessage()
+{
+    QJsonObject o;
+    o["items"] = QJsonDocument::fromJson(m_doc->extraData("live.agenda").toUtf8()).array();
+    {
+        QMutexLocker locker(&m_mutex);
+        o["on"] = m_preTarget;
+        o["color"] = m_preColor;
+        o["level"] = m_preLevel;
+    }
+    o["now"] = QTime::currentTime().toString("HH:mm:ss");
+    return "LIVE|agenda|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

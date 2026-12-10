@@ -335,6 +335,24 @@ private:
     qint64 m_startGoAt = 0;        //! engine clock of the GO; 0 = not counting
     quint32 m_startList = 0xFFFFFFFF;
 
+    // pre-show look (audience coming in): a colour on the lights of the play,
+    // switched on/off by hand or at a time of the day (agenda)
+    QMap<QPair<quint32, quint32>, uchar> m_preValues;
+    QString m_preColor = "#1a3cff";
+    int m_preLevel = 100;
+    bool m_preTarget = false;       //! on (fading in / on) or off (fading out / off)
+    double m_preFrom = 0;           //! alpha when the last change started
+    qint64 m_preT0 = 0;
+    int m_preFadeMs = 0;
+    QTimer *m_agendaTimer = nullptr;
+    QSet<QString> m_agendaFired;
+    double preshowAlpha(qint64 now) const;
+    void setPreshow(bool on, const QString &color, int level, int fadeMs);
+    void agendaTick();
+public:
+    QString agendaMessage();
+private:
+
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);
     QString cuesMessage(quint32 fid) const;

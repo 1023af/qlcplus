@@ -760,14 +760,31 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
     </div>
   </div>
+  <div class="card" id="preCard" style="margin-bottom:12px">
+    <h2>🕗 Pré-peça (público a entrar)</h2>
+    <div class="row" style="margin:0;align-items:center;flex-wrap:wrap" id="preSwatches"></div>
+    <div class="row" style="margin:6px 0 0;align-items:center;flex-wrap:wrap">
+      <label style="display:flex;gap:6px;align-items:center;flex:1;min-width:180px">nível <input type="range" id="preLevel" min="5" max="100" value="40" style="flex:1"> <b id="preLevelTxt">40%</b></label>
+      <label style="display:flex;gap:6px;align-items:center">fade <input id="preFade" class="inp" type="number" min="0" max="120" step="1" value="5" style="width:60px"> s</label>
+    </div>
+    <div class="row" style="margin:6px 0 0">
+      <button class="btn big" id="preOn" style="flex:2">💡 ACENDER AGORA</button>
+      <button class="btn big" id="preOff" style="flex:1">APAGAR</button>
+    </div>
+    <div class="row" style="margin:8px 0 0;align-items:center;flex-wrap:wrap;gap:8px">
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="agOnEn"> acender às <input type="time" id="agOnTime" class="inp" value="20:45"></label>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="agOffEn"> apagar às <input type="time" id="agOffTime" class="inp" value="21:00"></label>
+    </div>
+    <div class="hint" id="preInfo">Acende o fundo numa cor suave enquanto o público entra. «Começar peça» ou um GO apagam-na em fade e entra a cue. As luzes «Fora da peça» não acendem.</div>
+  </div>
   <div class="card" style="margin-bottom:12px">
     <h2>▶ Começar peça</h2>
     <div class="row" style="margin:0;align-items:center;flex-wrap:wrap">
       <button class="btn big" id="startBtn" style="flex:2;min-width:200px;border-color:var(--on)">▶ COMEÇAR PEÇA</button>
-      <label style="display:flex;gap:6px;align-items:center">luz de serviço sai em <input id="startFade" class="inp" type="number" min="0" max="30" step="0.5" value="3" style="width:64px"> s</label>
+      <label style="display:flex;gap:6px;align-items:center">luzes saem em <input id="startFade" class="inp" type="number" min="0" max="30" step="0.5" value="3" style="width:64px"> s</label>
       <label style="display:flex;gap:6px;align-items:center">espera <input id="startWait" class="inp" type="number" min="0" max="60" step="0.5" value="2" style="width:64px"> s</label>
     </div>
-    <div class="hint" id="startInfo">Um toque: a luz de serviço apaga devagar (se estiver ligada), espera e dá a cue 1. Para o intervalo se estiver a contar. Tocar outra vez durante a contagem cancela.</div>
+    <div class="hint" id="startInfo">Um toque: a luz de serviço e a pré-peça apagam devagar (se estiverem acesas), espera e dá a cue 1. Para o intervalo se estiver a contar. Tocar outra vez durante a contagem cancela.</div>
   </div>
   <div class="card" style="margin-bottom:12px">
     <h2>🔊 Ecrã de deixas para o som</h2>
@@ -1211,6 +1228,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       // again: its cues, and the RESUME button if QLC+ stopped in the middle
       cueState.index = -1;   // unknown until QLC+ says: the old state is from before the reconnect
       if (cueList()) live("cues", cueList());
+      live("agenda", "get");
     };
     ws.onclose = () => {
       setStatus("desligado — a tentar…", "bad");
@@ -1260,6 +1278,8 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
           if (!(cueState.list === p[2] && cueState.index >= 0)) live("cueresume", p[2]);
           live("rehearsal", "get", p[2]); live("showlog", p[2]);
         }
+      } else if (p[1] === "agenda") {
+        try { onAgenda(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
       } else if (p[1] === "showlog") {
         try { onShowLog(p[2], JSON.parse(p.slice(3).join("|"))); } catch (e) {}
       } else if (p[1] === "cuepreview") {
@@ -1845,6 +1865,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     $("manualFader").goFaderSync(); $("smFader").goFaderSync();
     onIntervalState(p);
     onStartState(p);
+    if (p.length > 15 && (p[15] === "1") !== preState.on) live("agenda", "get");
     if (+p[3] !== lastIndex && +p[3] < 0 && cueList()) setTimeout(() => live("showlog", cueList()), 300);
     $("workLight").classList.toggle("on", workLight);
     if (p.length > 10 && ((p[9] === "1") !== reh.on || (p[10] === "1") !== reh.quick || +p[3] !== lastIndex) && cueList())
@@ -2059,6 +2080,69 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     e.stopImmediatePropagation(); e.preventDefault();
     if (/^[0-9]$/.test(e.key)) lockKey(e.key); else if (e.key === "Backspace") lockKey("⌫");
   }, true);
+
+  /* Pre-show look + agenda */
+  let preState = { on: false, color: "#1a3cff", level: 100, items: [] }, preColor = "#1a3cff", preLoaded = false;
+  const PRE_COLORS = [["#1a3cff", "azul"], ["#5a2cff", "roxo"], ["#00a0ff", "ciano"], ["#ffb040", "âmbar"], ["#ff6a20", "laranja"], ["#ffd9a0", "branco quente"], ["#ff3c8c", "rosa"]];
+  for (const [hex, name] of PRE_COLORS) {
+    const b = document.createElement("button"); b.className = "btn"; b.title = name; b.dataset.hex = hex;
+    b.style.cssText = "width:42px;height:42px;min-width:0;padding:0;border-radius:50%;background:" + hex;
+    b.onclick = () => { preColor = hex; paintPre(); saveAgenda(); if (preState.on) preApply(); };
+    $("preSwatches").appendChild(b);
+  }
+  const pick = document.createElement("input"); pick.type = "color"; pick.id = "preCustom"; pick.title = "Outra cor";
+  pick.style.cssText = "width:42px;height:42px;border:none;background:none;padding:0";
+  pick.oninput = () => { preColor = pick.value; paintPre(); };
+  pick.onchange = () => { saveAgenda(); if (preState.on) preApply(); };
+  $("preSwatches").appendChild(pick);
+  const preLevel255 = () => Math.round(+$("preLevel").value * 2.55);
+  const preApply = () => live("preshow", "on", preColor, preLevel255(), String(+$("preFade").value || 0));
+  $("preOn").addEventListener("click", preApply);
+  $("preOff").addEventListener("click", () => live("preshow", "off", String(+$("preFade").value || 0)));
+  $("preLevel").addEventListener("input", () => { $("preLevelTxt").textContent = $("preLevel").value + "%"; });
+  $("preLevel").addEventListener("change", () => { saveAgenda(); if (preState.on) live("preshow", "on", preColor, preLevel255(), "1"); });
+  $("preFade").addEventListener("change", saveAgenda);
+  for (const id of ["agOnEn", "agOnTime", "agOffEn", "agOffTime"]) $(id).addEventListener("change", saveAgenda);
+  function saveAgenda() {
+    if (!preLoaded) return;
+    const common = { color: preColor, level: preLevel255(), fade: +$("preFade").value || 0 };
+    live("agenda", "set", JSON.stringify([
+      Object.assign({ time: $("agOnTime").value, action: "on", enabled: $("agOnEn").checked }, common),
+      Object.assign({ time: $("agOffTime").value, action: "off", enabled: $("agOffEn").checked }, common)]));
+  }
+  function onAgenda(o) {
+    preState = { on: !!o.on, color: o.color, level: o.level, items: o.items || [] };
+    if (!preLoaded) {
+      // the saved agenda fills the card once; afterwards the card is the editor
+      const on = preState.items.find((i) => i.action === "on"), off = preState.items.find((i) => i.action === "off");
+      const src = on || off;
+      preColor = (src && src.color) || o.color || preColor;
+      if (src) { $("preLevel").value = Math.max(5, Math.round(src.level / 2.55)); $("preFade").value = src.fade; }
+      $("preLevelTxt").textContent = $("preLevel").value + "%";
+      if (on) { $("agOnTime").value = on.time; $("agOnEn").checked = !!on.enabled; }
+      if (off) { $("agOffTime").value = off.time; $("agOffEn").checked = !!off.enabled; }
+      preLoaded = true;
+    }
+    paintPre();
+  }
+  function untilText(hhmm) {
+    const [h, m] = hhmm.split(":").map(Number), now = new Date(), t = new Date(now);
+    t.setHours(h, m, 0, 0); if (t <= now) t.setDate(t.getDate() + 1);
+    const mins = Math.round((t - now) / 60000);
+    return mins >= 60 ? Math.floor(mins / 60) + " h " + (mins % 60) + " min" : mins + " min";
+  }
+  function paintPre() {
+    document.querySelectorAll("#preSwatches [data-hex]").forEach((b) => b.style.outline = b.dataset.hex === preColor ? "3px solid #fff" : "none");
+    $("preCustom").value = preColor;
+    $("preOn").classList.toggle("on", preState.on);
+    $("preOn").textContent = preState.on ? "💡 PRÉ-PEÇA ACESA" : "💡 ACENDER AGORA";
+    const parts = [];
+    if ($("agOnEn").checked) parts.push("acende às " + $("agOnTime").value + " (daqui a " + untilText($("agOnTime").value) + ")");
+    if ($("agOffEn").checked) parts.push("apaga às " + $("agOffTime").value);
+    $("preInfo").textContent = (parts.length ? "Agenda: " + parts.join(" · ") + ". O QLC+ tem de estar aberto com este projeto. " : "") +
+      "«Começar peça» ou um GO apagam a pré-peça em fade e entra a cue. As luzes «Fora da peça» não acendem.";
+  }
+  setInterval(() => { if ($("tab-theatre").classList.contains("active") && preLoaded) paintPre(); }, 30000);
 
   /* Começar peça */
   let startIn = null, startAt = 0;

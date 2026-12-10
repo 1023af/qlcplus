@@ -2583,3 +2583,65 @@ void WebAccessLive_Test::gotoTimeInput()
     QCOMPARE(progress(), 100);
     live.handleCommand(QStringList() << "cuerelease");
 }
+
+void WebAccessLive_Test::preshowAndAgenda()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *a = buildCustom(m_doc, 0, chans);
+    Fixture *out = buildCustom(m_doc, 3, chans);     // set "out of the play" in the Guião
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([{"title":"Abre","color":"ff0000","level":255,"fade":0}])").array();
+    QJsonObject script{ { "title", "Pre" }, { "design", scenes },
+                        { "zones", QJsonArray{ QJsonObject{ { "name", "Fundo" }, { "fixtures", QJsonArray{ int(a->id()) } } } } },
+                        { "out", QJsonArray{ int(out->id()) } } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Pre", nullptr, script);
+    InputOutputMap *io = m_doc->inputOutputMap();
+    WebAccessLive live(m_doc);
+    auto frame = [&](int ch)
+    {
+        QList<Universe*> unis = io->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        const int v = uchar(unis.at(0)->preGMValue(ch));
+        io->releaseUniverses(false);
+        return v;
+    };
+
+    // blue at 50%, fading in over 0.4 s; the light out of the play stays dark
+    QString msg = live.handleCommand(QStringList() << "preshow" << "on" << "#0000ff" << "128" << "0.4");
+    QVERIFY(msg.startsWith("LIVE|agenda|"));
+    QTest::qWait(200);
+    const int mid = frame(2);
+    QVERIFY2(mid > 20 && mid < 110, qPrintable(QString::number(mid)));
+    QTest::qWait(350);
+    QCOMPARE(frame(2), 128);
+    QCOMPARE(frame(0), 0);
+    QCOMPARE(frame(5), 0);                                      // "Fora da peça"
+    QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(15), QString("1"));
+
+    // GO: the pre-show gives way to cue 1 (red), crossfading, never through black
+    live.handleCommand(QStringList() << "cuego" << QString::number(id));
+    QTest::qWait(1500);
+    QVERIFY(frame(0) > 60 && frame(2) > 10);                    // half way: both
+    QTest::qWait(1700);
+    QCOMPARE(frame(0), 255);
+    QCOMPARE(frame(2), 0);
+    QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(15), QString("0"));
+    live.handleCommand(QStringList() << "cuerelease");
+
+    // agenda: invalid times / actions are dropped, at most 10
+    const QString items = R"([{"time":"20:45","action":"on","color":"#ffb040","level":90,"fade":5,"enabled":true},
+                             {"time":"25:00","action":"on"},{"time":"21:00","action":"dance"},
+                             {"time":"21:05","action":"off","fade":-3,"enabled":false}])";
+    msg = live.handleCommand(QStringList() << "agenda" << "set" << items);
+    const QJsonArray got = QJsonDocument::fromJson(msg.mid(12).toUtf8()).object().value("items").toArray();
+    QCOMPARE(got.count(), 2);
+    QCOMPARE(got.at(0).toObject().value("color").toString(), QString("#ffb040"));
+    QCOMPARE(got.at(1).toObject().value("fade").toDouble(), 0.0);
+    QVERIFY(m_doc->extraData("live.agenda").contains("20:45"));
+    m_doc->setExtraData("live.agenda", QString());
+    m_doc->setExtraData("live.script", QString());
+}

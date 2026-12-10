@@ -86,6 +86,7 @@
     $("pos").textContent = o.count ? (o.index >= 0 ? "cue " + (o.index + 1) + " / " + o.count : o.count + " cues") : "";
     const tags = [];
     if (o.rehearsal) tags.push('<span class="pill warn">ENSAIO</span>');
+    if (o.preshow) tags.push('<span class="pill">PRÉ-PEÇA</span>');
     if (o.blackout) tags.push('<span class="pill bad">BLACKOUT</span>');
     if (o.paused) tags.push('<span class="pill warn">HOLD</span>');
     $("tags").innerHTML = tags.join(" ");
