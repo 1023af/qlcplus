@@ -133,6 +133,7 @@ WebAccessLive::~WebAccessLive()
 {
     delete m_autoTimer;
     delete m_panicTimer;
+    delete m_startTimer;
     delete m_buildTimer;
     delete m_dropTimer;
     delete m_designJob;
@@ -964,6 +965,20 @@ quint32 WebAccessLive::createDesignFunctions(Doc *doc, const QJsonArray &scenes,
         info.notes = sc.value("reason").toString().simplified().left(120);
         info.label.replace('|', '/');
         info.notes.replace('|', '/');
+        // cascade: the zones come in one after another (negative: last zone first)
+        const double cascade = qBound(-10.0, sc.value("cascade").toDouble(), 10.0);
+        if (still && qAbs(cascade) >= 0.05)
+        {
+            int zoneCount = 1;
+            for (int z : std::as_const(zones))
+                zoneCount = qMax(zoneCount, z + 1);
+            for (int k = 0; k < fixtures.count(); k++)
+            {
+                const int order = cascade > 0 ? zones.at(k) : zoneCount - 1 - zones.at(k);
+                if (order > 0)
+                    info.fixtureDelayMs.insert(fixtures.at(k)->id(), qRound(order * qAbs(cascade) * 1000));
+            }
+        }
         cue.note = TheatreCueEngine::packNote(info);
         cues->addStep(cue);
     }
@@ -2452,6 +2467,64 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         trackRehearsal();
         return QString();
     }
+    else if (cmd == "cueview")
+        return cueViewMessage();
+    else if (cmd == "cuestart")
+    {
+        // cuestart|fid|fadeSecs|waitSecs: pressed again while counting = cancel
+        if (m_startGoAt != 0)
+        {
+            if (m_startTimer)
+                m_startTimer->stop();
+            m_startGoAt = 0;
+            return cueStateMessage();
+        }
+        const quint32 fid = arg(1).toUInt();
+        if (qobject_cast<Chaser*>(m_doc->function(fid)) == nullptr)
+            return QString();
+        const int fadeMs = qBound(0, int(arg(2).toDouble() * 1000), 30000);
+        const int waitMs = qBound(0, int(arg(3).toDouble() * 1000), 60000);
+        if (m_intEndMs != 0)
+            intervalCommand(QStringList() << "interval" << "stop");
+        int lead = 0;
+        if (m_workLight)
+        {
+            // the work light fades out (a sneak of just its channels)
+            QMap<QPair<quint32, quint32>, uchar> from;
+            {
+                QMutexLocker locker(&m_mutex);
+                from = m_values;
+            }
+            m_workLight = false;
+            rebuild();
+            QMutexLocker locker(&m_mutex);
+            for (const QPair<quint32, quint32> &k : m_values.keys())
+                from.remove(k);
+            for (auto it = from.cbegin(); it != from.cend(); ++it)
+                m_sneakFrom.insert(it.key(), it.value());
+            m_sneakStart = m_cueClock.elapsed();
+            m_sneakMs = fadeMs;
+            lead = fadeMs;
+        }
+        m_startList = fid;
+        m_startGoAt = m_cueClock.elapsed() + lead + waitMs;
+        if (m_startTimer == nullptr)
+        {
+            m_startTimer = new QTimer();
+            m_startTimer->setSingleShot(true);
+            QObject::connect(m_startTimer, &QTimer::timeout, [this]()
+            {
+                if (m_startGoAt == 0)
+                    return;
+                m_startGoAt = 0;
+                m_doc->inputOutputMap()->setBlackout(false);
+                cueCommand("cuegoto", QStringList() << "cuegoto" << QString::number(m_startList) << "0");
+                trackRehearsal();
+            });
+        }
+        m_startTimer->start(lead + waitMs);
+        return cueStateMessage();
+    }
     else if (cmd == "interval")
         return intervalCommand(args);
     else if (cmd == "showlog")
@@ -3205,7 +3278,9 @@ QString WebAccessLive::cueStateMessage() const
             .arg(m_rehOn ? 1 : 0)
             .arg(m_cueEngine.quickFades() ? 1 : 0)
             + QString("|%1|%2|%3").arg(m_intEndMs ? QString::number(intervalLeft()) : QString())
-                                   .arg(m_intTotal).arg(m_intLight ? 1 : 0);
+                                   .arg(m_intTotal).arg(m_intLight ? 1 : 0)
+            + QString("|%1").arg(m_startGoAt ? QString::number(qMax<qint64>(0, (m_startGoAt - m_cueClock.elapsed() + 999) / 1000))
+                                             : QString());
 }
 
 QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
@@ -3314,6 +3389,11 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
         {
             // cueedit|fid|index|number|label|inMs|outMs|followMs|notes
             TheatreCueEngine::Cue cue;
+            {
+                TheatreCueEngine::Cue old;   // the cascade made by the Guião stays
+                TheatreCueEngine::unpackNote(step.note, index, old);
+                cue.fixtureDelayMs = old.fixtureDelayMs;
+            }
             cue.number = arg(3).trimmed().isEmpty() ? QString::number(index + 1) : arg(3).trimmed();
             cue.label = arg(4);
             cue.notes = arg(8);
@@ -3644,6 +3724,8 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
         }
         QString fade = steps.at(i).fadeIn > 0 && steps.at(i).fadeIn != Function::infiniteSpeed()
                        ? QString("%1 s").arg(steps.at(i).fadeIn / 1000.0, 0, 'g', 3) : QString("0");
+        if (!design.isEmpty() && qAbs(sc.value("cascade").toDouble()) >= 0.05)
+            fade += QString::fromUtf8("<br><small>cascata %1 s</small>").arg(sc.value("cascade").toDouble(), 0, 'g', 3);
         if (steps.at(i).hold != Function::infiniteSpeed())
             fade += QString::fromUtf8("<br><small>segue %1 s</small>").arg(steps.at(i).hold / 1000.0, 0, 'g', 3);
         h += "<td>" + fade + "</td>";
@@ -4462,4 +4544,75 @@ void WebAccessLive::stopPanic(bool toBlack)
         io->setBlackout(true);
     // the grand master goes back up behind the blackout: BLACKOUT off brings the show back
     io->setGrandMasterValue(uchar(m_panicFromGm));
+}
+
+/*********************************************************************
+ * Cue view for the sound operator
+ *********************************************************************/
+QString WebAccessLive::cueViewMessage()
+{
+    trackRehearsal();
+    int index;
+    int progress;
+    quint32 list;
+    qint64 cueStart;
+    bool paused;
+    {
+        QMutexLocker locker(&m_mutex);
+        index = m_cueEngine.currentIndex();
+        list = m_cueChaser;
+        progress = m_cueEngine.progress(m_cueClock.elapsed());
+        cueStart = m_cueEngine.currentStartMs();
+        paused = m_cueEngine.isPaused();
+    }
+    Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(list));
+    if (chaser == nullptr)
+    {
+        // nothing loaded yet: the list of the Guião
+        const QJsonObject sc = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+        QString name = sc.value("title").toString().simplified();
+        name.replace('/', '-');
+        if (name.isEmpty())
+            name = QObject::tr("Peça");
+        for (Function *f : m_doc->functions())
+            if (f->type() == Function::ChaserType && f->name() == QString::fromUtf8("🎬 ") + name)
+                chaser = qobject_cast<Chaser*>(f);
+        index = -1;
+        list = chaser ? chaser->id() : 0xFFFFFFFF;
+    }
+    QJsonObject o;
+    o["blackout"] = m_doc->inputOutputMap()->blackout();
+    o["rehearsal"] = m_rehOn;
+    o["interval"] = m_intEndMs ? intervalLeft() : QJsonValue();
+    o["startIn"] = m_startGoAt ? double(qMax<qint64>(0, (m_startGoAt - m_cueClock.elapsed() + 999) / 1000)) : QJsonValue();
+    if (chaser == nullptr)
+        return "LIVE|cueview|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+
+    const QVector<TheatreCueEngine::Cue> cues = loadCues(list);
+    const QJsonArray design = designOfList(m_doc, chaser);
+    QString title = chaser->name();
+    title.remove(QString::fromUtf8("🎬 "));
+    o["title"] = title;
+    o["index"] = index;
+    o["count"] = int(cues.count());
+    o["progress"] = index >= 0 ? progress : 0;
+    o["paused"] = paused;
+    o["inCue"] = index >= 0 ? double(qMax<qint64>(0, m_cueClock.elapsed() - cueStart) / 1000) : 0;
+    o["show"] = (!m_show.isEmpty() && m_showList == list) ? double((m_cueClock.elapsed() - m_showStartMs) / 1000) : 0;
+    auto cueAt = [&](int i)
+    {
+        QJsonObject c;
+        if (i < 0 || i >= cues.count())
+            return c;
+        c["n"] = cues.at(i).number;
+        c["label"] = cues.at(i).label;
+        c["cue"] = design.isEmpty() ? cues.at(i).notes : design.at(i).toObject().value("reason").toString();
+        return c;
+    };
+    o["now"] = cueAt(index);
+    QJsonArray next;
+    for (int i = index + 1; i < cues.count() && i <= index + 3; i++)
+        next.append(cueAt(i));
+    o["next"] = next;
+    return "LIVE|cueview|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

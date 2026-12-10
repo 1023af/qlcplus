@@ -546,6 +546,17 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = QString::fromUtf8(page.readAll());
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl == "/deixas")
+    {
+        // read-only cue view for the sound operator
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        QFile page(":/webaccess/deixas.html");
+        if (!page.open(QIODevice::ReadOnly))
+            return CommonRequestResult::NotHandled;
+        content = QString::fromUtf8(page.readAll());
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl.startsWith("/cuesheet/"))
     {
         // printable cue sheet of a cue list (opened from the Teatro / Guião tabs)

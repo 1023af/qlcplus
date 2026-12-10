@@ -760,6 +760,24 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
     </div>
   </div>
+  <div class="card" style="margin-bottom:12px">
+    <h2>▶ Começar peça</h2>
+    <div class="row" style="margin:0;align-items:center;flex-wrap:wrap">
+      <button class="btn big" id="startBtn" style="flex:2;min-width:200px;border-color:var(--on)">▶ COMEÇAR PEÇA</button>
+      <label style="display:flex;gap:6px;align-items:center">luz de serviço sai em <input id="startFade" class="inp" type="number" min="0" max="30" step="0.5" value="3" style="width:64px"> s</label>
+      <label style="display:flex;gap:6px;align-items:center">espera <input id="startWait" class="inp" type="number" min="0" max="60" step="0.5" value="2" style="width:64px"> s</label>
+    </div>
+    <div class="hint" id="startInfo">Um toque: a luz de serviço apaga devagar (se estiver ligada), espera e dá a cue 1. Para o intervalo se estiver a contar. Tocar outra vez durante a contagem cancela.</div>
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <h2>🔊 Ecrã de deixas para o som</h2>
+    <div class="row" style="margin:0;align-items:center;flex-wrap:wrap">
+      <code id="deixasUrl" style="flex:1;font-size:16px;word-break:break-all"></code>
+      <button class="btn" id="deixasCopy">COPIAR</button>
+      <button class="btn" id="deixasOpen">ABRIR</button>
+    </div>
+    <div class="hint">Abre este endereço no PC do som (mesma rede): mostra a cue atual, a próxima deixa em grande, os relógios e o intervalo. Só para ver, não mexe nas luzes.</div>
+  </div>
   <div class="row">
     <button class="btn big" id="showModeBtn" style="flex:2;border-color:var(--on)">🎬 MODO ESPETÁCULO</button>
     <button class="btn big" id="showCheckBtn" style="flex:1">✅ VERIFICAR PEÇA</button>
@@ -1080,6 +1098,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   </div>
   <div id="smInt"><span id="smIntLabel" style="font-weight:800;color:#ffd36b">INTERVALO</span><span class="t" id="smIntT">15:00</span>
     <button id="smIntPlus">+1 min</button><button id="smIntStop">PARAR</button></div>
+  <button id="smStart" style="display:none;min-height:56px;border-radius:14px;background:#0f3a24;border:2px solid var(--on);color:#fff;font-size:22px;font-weight:900">▶ COMEÇAR PEÇA</button>
   <div><div class="lblbig">AGORA</div><div id="smNow">—</div></div>
   <div class="previewRow" style="margin:0">
     <div><div class="backdrop" id="smBdNow"><span class="lbl">AGORA</span></div></div>
@@ -1819,6 +1838,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     $("manualMode").classList.toggle("on", mode); $("manualMode").textContent = "FADE MANUAL: " + (mode ? "SIM" : "NÃO");
     $("manualFader").goFaderSync(); $("smFader").goFaderSync();
     onIntervalState(p);
+    onStartState(p);
     if (+p[3] !== lastIndex && +p[3] < 0 && cueList()) setTimeout(() => live("showlog", cueList()), 300);
     $("workLight").classList.toggle("on", workLight);
     if (p.length > 10 && ((p[9] === "1") !== reh.on || (p[10] === "1") !== reh.quick || +p[3] !== lastIndex) && cueList())
@@ -2033,6 +2053,38 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     e.stopImmediatePropagation(); e.preventDefault();
     if (/^[0-9]$/.test(e.key)) lockKey(e.key); else if (e.key === "Backspace") lockKey("⌫");
   }, true);
+
+  /* Começar peça */
+  let startIn = null, startAt = 0;
+  try { const f = localStorage.getItem("live.startFade"), w = localStorage.getItem("live.startWait"); if (f) $("startFade").value = f; if (w) $("startWait").value = w; } catch (e) {}
+  const saveStart = () => { try { localStorage.setItem("live.startFade", $("startFade").value); localStorage.setItem("live.startWait", $("startWait").value); } catch (e) {} };
+  $("startFade").addEventListener("change", saveStart); $("startWait").addEventListener("change", saveStart);
+  function startPlay() {
+    if (!cueList()) return;
+    live("cuestart", cueList(), String(+$("startFade").value || 0), String(+$("startWait").value || 0));
+  }
+  $("startBtn").addEventListener("click", startPlay);
+  $("smStart").addEventListener("click", startPlay);
+  function onStartState(p) {
+    startIn = p.length > 14 && p[14] !== "" ? +p[14] : null; startAt = Date.now(); paintStart();
+  }
+  function paintStart() {
+    const counting = startIn !== null;
+    const left = counting ? Math.max(0, Math.ceil(startIn - (Date.now() - startAt) / 1000)) : 0;
+    const txt = counting ? "Cue 1 em " + left + " s… (toca = cancelar)" : "▶ COMEÇAR PEÇA";
+    $("startBtn").textContent = txt; $("smStart").textContent = txt;
+    const notStarted = !(cueState.list === cueList() && cueState.index >= 0);
+    $("smStart").style.display = counting || notStarted ? "" : "none";
+  }
+  setInterval(paintStart, 250);
+  const deixasUrl = location.protocol + "//" + location.host + "/deixas";
+  $("deixasUrl").textContent = deixasUrl;
+  $("deixasOpen").addEventListener("click", () => window.open("/deixas", "_blank"));
+  $("deixasCopy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(deixasUrl); $("deixasCopy").textContent = "COPIADO ✓"; }
+    catch (e) { const r = document.createRange(); r.selectNodeContents($("deixasUrl")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $("deixasCopy").textContent = "SELECIONADO"; }
+    setTimeout(() => $("deixasCopy").textContent = "COPIAR", 1500);
+  });
 
   /* Interval / countdown */
   let intEnd = 0, intTotal = 0, intWarned = 0;
@@ -2523,7 +2575,8 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       tt.append(num, document.createTextNode(sc.title + (sdOpen === i ? "  ▾" : "  ✎")));
       const why = document.createElement("div"); why.className = "why"; why.textContent = sc.reason || "";
       const tags = document.createElement("div"); tags.className = "tags";
-      for (const t of [FX_NAMES[sc.effect] || "", Math.round(sc.level / 2.55) + "%", "fade " + (sc.fade / 1000) + " s"]) {
+      for (const t of [FX_NAMES[sc.effect] || "", Math.round(sc.level / 2.55) + "%", "fade " + (sc.fade / 1000) + " s", sc.cascade ? "cascata " + sc.cascade + " s" : ""]) {
+        if (!t) continue;
         const sp = document.createElement("span"); sp.textContent = t; tags.appendChild(sp);
       }
       mid.append(tt, why, tags);
@@ -2588,7 +2641,10 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     lvl.value = Math.round(sc.level / 2.55); lvl.onchange = () => editCue(i, { level: Math.round(Math.max(0, Math.min(100, +lvl.value)) * 2.55) });
     const fade = document.createElement("input"); fade.type = "number"; fade.className = "inp"; fade.min = 0; fade.max = 60; fade.step = 0.5;
     fade.value = (sc.fade || 0) / 1000; fade.onchange = () => editCue(i, { fade: Math.round(Math.max(0, Math.min(60, +fade.value)) * 1000) });
-    r3.append(field("Efeito", fx), field("Nível %", lvl), field("Fade s", fade));
+    const cas = document.createElement("input"); cas.type = "number"; cas.className = "inp"; cas.min = -5; cas.max = 5; cas.step = 0.5;
+    cas.title = "As zonas entram uma de cada vez, com este tempo entre elas (negativo: da última zona para a primeira). Só no Teatro.";
+    cas.value = sc.cascade || 0; cas.onchange = () => editCue(i, { cascade: Math.round(Math.max(-5, Math.min(5, +cas.value || 0)) * 10) / 10 });
+    r3.append(field("Efeito", fx), field("Nível %", lvl), field("Fade s", fade), field("Cascata s", cas));
     ed.appendChild(r3);
     if (sc.effect) {
       const sp = document.createElement("input"); sp.type = "range"; sp.min = 0; sp.max = 255; sp.value = sc.speed || 128;

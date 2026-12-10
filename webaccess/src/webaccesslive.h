@@ -284,6 +284,10 @@ public:
     QString showLogMessage(quint32 fid);
     static QString showLogHtml(Doc *doc, quint32 fid, int which);
 
+    /** Read-only cue view for the sound operator (/deixas): where the play
+     *  is, the cue line of the next cues, clocks */
+    QString cueViewMessage();
+
     /** Interval / countdown timer: @a secs to go, optional work light */
     QString intervalCommand(const QStringList &args);
     /** Seconds left (negative: overtime), or INT_MIN when not running */
@@ -325,6 +329,11 @@ private:
     qint64 m_panicStart = 0;
     int m_panicMs = 0;
     void stopPanic(bool toBlack);
+
+    // "Começar peça": work light fades out, a wait, then cue 1
+    QTimer *m_startTimer = nullptr;
+    qint64 m_startGoAt = 0;        //! engine clock of the GO; 0 = not counting
+    quint32 m_startList = 0xFFFFFFFF;
 
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);

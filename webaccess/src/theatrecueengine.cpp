@@ -89,11 +89,16 @@ void TheatreCueEngine::startTransition(int target, qint64 nowMs, int inMs, int o
     m_outMs = m_quick ? 0 : qMax(0, outMs);
     if (m_quick)
         m_delayMs = 0;
+    m_fxDelay = (!m_quick && target >= 0 && target < m_cues.count()) ? m_cues[target].fixtureDelayMs
+                                                                    : QHash<quint32, int>();
+    m_fxDelayMax = 0;
+    for (int d : std::as_const(m_fxDelay))
+        m_fxDelayMax = qMax(m_fxDelayMax, d);
 }
 
 int TheatreCueEngine::transitionLength() const
 {
-    return m_delayMs + qMax(m_inMs, m_outMs);
+    return m_delayMs + m_fxDelayMax + qMax(m_inMs, m_outMs);
 }
 
 bool TheatreCueEngine::go(qint64 nowMs)
@@ -111,6 +116,8 @@ bool TheatreCueEngine::back(qint64 nowMs, int backFadeMs)
         return false;
     startTransition(m_current - 1, nowMs, backFadeMs, backFadeMs);
     m_delayMs = 0;   // going back is never delayed
+    m_fxDelay.clear();
+    m_fxDelayMax = 0;
     return true;
 }
 
@@ -152,9 +159,7 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
     if (m_current < 0)
         return Values();
 
-    const qint64 elapsed = elapsedAt(nowMs);
-    // the delay holds the previous look, then the fade runs
-    const qint64 fadeElapsed = qMax(qint64(0), elapsed - m_delayMs);
+    const qint64 cueElapsed = elapsedAt(nowMs);
     Values out;
 
     // every channel of the target state, plus channels that must fade out
@@ -170,6 +175,10 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
         const int to = inTarget ? m_to.value(key) : 0;
 
         const int time = to >= from ? m_inMs : m_outMs;
+        // the delay holds the previous look, then the fade runs; a cascade
+        // adds a wait of its own to every light
+        const qint64 elapsed = cueElapsed - m_fxDelay.value(key.first, 0);
+        const qint64 fadeElapsed = qMax(qint64(0), elapsed - m_delayMs);
         int value = to;
         bool done;
         if (m_manual)
@@ -196,7 +205,7 @@ TheatreCueEngine::Values TheatreCueEngine::tick(qint64 nowMs)
     // follow: fire the next cue by itself
     const Cue &cue = m_cues[m_current];
     if (cue.followMs >= 0 && m_current + 1 < m_cues.count() && !m_paused &&
-        !m_manual && elapsed >= qint64(transitionLength()) + cue.followMs)
+        !m_manual && cueElapsed >= qint64(transitionLength()) + cue.followMs)
     {
         // follow cues always run on their own times, even in manual mode
         int next = m_current + 1;
@@ -243,6 +252,15 @@ QString TheatreCueEngine::packNote(const Cue &cue)
     QString note = clean(cue.number) + '|' + clean(cue.label) + '|' + clean(cue.notes);
     if (cue.delayMs > 0)
         note += QString("|delay=%1").arg(cue.delayMs);
+    if (!cue.fixtureDelayMs.isEmpty())
+    {
+        QList<quint32> ids = cue.fixtureDelayMs.keys();
+        std::sort(ids.begin(), ids.end());
+        QStringList parts;
+        for (quint32 id : ids)
+            parts << QString("%1:%2").arg(id).arg(cue.fixtureDelayMs.value(id));
+        note += "|cascade=" + parts.join(',');
+    }
     return note;
 }
 
@@ -254,8 +272,16 @@ void TheatreCueEngine::unpackNote(const QString &note, int index, Cue &cue)
         cue.number = parts.at(0).trimmed();
         cue.label = parts.at(1);
         // optional "key=value" fields after the notes
-        while (parts.count() > 3 && parts.last().startsWith("delay="))
-            cue.delayMs = qMax(0, parts.takeLast().mid(6).toInt());
+        while (parts.count() > 3 && (parts.last().startsWith("delay=") || parts.last().startsWith("cascade=")))
+        {
+            const QString field = parts.takeLast();
+            if (field.startsWith("delay="))
+                cue.delayMs = qMax(0, field.mid(6).toInt());
+            else
+                for (const QString &p : field.mid(8).split(',', Qt::SkipEmptyParts))
+                    if (p.contains(':'))
+                        cue.fixtureDelayMs.insert(p.section(':', 0, 0).toUInt(), qMax(0, p.section(':', 1).toInt()));
+        }
         cue.notes = parts.mid(2).join('/');
     }
     else

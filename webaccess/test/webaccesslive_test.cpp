@@ -2491,3 +2491,61 @@ void WebAccessLive_Test::panicSneakAndGotoTime()
     frame();
     QCOMPARE(frame(), 0);
 }
+
+void WebAccessLive_Test::startPlayCueViewAndCascade()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *a = buildCustom(m_doc, 0, chans);
+    Fixture *b = buildCustom(m_doc, 3, chans);
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Abre","color":"ff0000","alt":"0000ff","level":255,"effect":0,"fade":0,"reason":"Entra o coro","cascade":1.5},
+        {"title":"Fecha","color":"00ff00","level":255,"effect":0,"fade":0,"reason":"Vénia","cascade":-1}
+    ])").array();
+    QJsonObject script{ { "title", "Abertura" }, { "design", scenes } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Abertura", nullptr, script);
+    const QString fid = QString::number(id);
+
+    // the cascade is in the cues: zone 2 (b) 1.5 s after zone 1; reversed in cue 2
+    const Chaser *chaser = qobject_cast<Chaser*>(m_doc->function(id));
+    TheatreCueEngine::Cue c1, c2;
+    TheatreCueEngine::unpackNote(chaser->steps().at(0).note, 0, c1);
+    TheatreCueEngine::unpackNote(chaser->steps().at(1).note, 1, c2);
+    QCOMPARE(c1.fixtureDelayMs.value(b->id()), 1500);
+    QVERIFY(!c1.fixtureDelayMs.contains(a->id()));
+    QCOMPARE(c2.fixtureDelayMs.value(a->id()), 1000);
+    QVERIFY(!c2.fixtureDelayMs.contains(b->id()));
+    QVERIFY(WebAccessLive::cueSheetHtml(m_doc, id).contains("cascata 1.5 s"));
+
+    WebAccessLive live(m_doc);
+    // the sound screen before the play: the Guião list, nothing on stage
+    QJsonObject v = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cueview").mid(13).toUtf8()).object();
+    QCOMPARE(v.value("title").toString(), QString("Abertura"));
+    QCOMPARE(v.value("index").toInt(), -1);
+    QCOMPARE(v.value("next").toArray().at(0).toObject().value("cue").toString(), QString("Entra o coro"));
+
+    // "Começar peça" with the work light on: it fades, then cue 1
+    live.handleCommand(QStringList() << "cueworklight" << "1");
+    QStringList st = live.handleCommand(QStringList() << "cuestart" << fid << "0.3" << "0.2").split('|');
+    QCOMPARE(st.at(8), QString("0"));                          // work light off (fading)
+    QVERIFY(st.at(14).toInt() >= 1);                           // counting down to the GO
+    QCOMPARE(st.at(3), QString("-1"));
+    QTest::qWait(800);
+    st = live.handleCommand(QStringList() << "cuestate").split('|');
+    QCOMPARE(st.at(3), QString("0"));
+    QCOMPARE(st.at(14), QString());
+    v = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cueview").mid(13).toUtf8()).object();
+    QCOMPARE(v.value("now").toObject().value("n").toString(), QString("1"));
+    QCOMPARE(v.value("next").toArray().at(0).toObject().value("cue").toString(), QString::fromUtf8("Vénia"));
+
+    // pressed twice = cancelled
+    live.handleCommand(QStringList() << "cuerelease");
+    live.handleCommand(QStringList() << "cuestart" << fid << "0" << "0.3");
+    live.handleCommand(QStringList() << "cuestart" << fid);
+    QTest::qWait(500);
+    QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(3), QString("-1"));
+    m_doc->setExtraData("live.script", QString());
+}

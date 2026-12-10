@@ -21,6 +21,7 @@
 #include <QVector>
 #include <QString>
 #include <QMap>
+#include <QHash>
 #include <QPair>
 
 /**
@@ -49,13 +50,14 @@ public:
         int fadeOutMs = 3000;
         int followMs = -1;    //! < 0: manual GO
         int delayMs = 0;      //! wait before the fade starts
+        QHash<quint32, int> fixtureDelayMs;   //! cascade: extra wait per light
         Values values;        //! only the channels this cue changes
 
         bool operator==(const Cue &o) const
         {
             return number == o.number && label == o.label && notes == o.notes &&
                    fadeInMs == o.fadeInMs && fadeOutMs == o.fadeOutMs && followMs == o.followMs &&
-                   delayMs == o.delayMs && values == o.values;
+                   delayMs == o.delayMs && fixtureDelayMs == o.fixtureDelayMs && values == o.values;
         }
     };
 
@@ -136,6 +138,8 @@ private:
     int m_inMs = 0;
     int m_outMs = 0;
     int m_delayMs = 0;
+    QHash<quint32, int> m_fxDelay;   //! cascade of the running transition
+    int m_fxDelayMax = 0;
     bool m_paused = false;
     qint64 m_pausedAt = 0;
     bool m_manualMode = false;

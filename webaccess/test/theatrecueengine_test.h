@@ -26,6 +26,7 @@ class TheatreCueEngine_Test final : public QObject
 
 private slots:
     void tracking();
+    void cascade();
     void splitFade();
     void goBackGotoRelease();
     void follow();

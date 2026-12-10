@@ -240,3 +240,33 @@ void TheatreCueEngine_Test::manualCrossfade()
 }
 
 QTEST_APPLESS_MAIN(TheatreCueEngine_Test)
+
+void TheatreCueEngine_Test::cascade()
+{
+    TheatreCueEngine::Cue c = cue("1", 1000, 1000, {{Key(1, 0), 200}, {Key(2, 0), 200}});
+    c.fixtureDelayMs.insert(2, 1000);      // light 2 comes in 1 s after light 1
+    TheatreCueEngine e;
+    e.setCues({ c });
+    QVERIFY(e.go(0));
+    QMap<Key, uchar> out = e.tick(500);
+    QCOMPARE(out.value(Key(1, 0)), uchar(100));
+    QCOMPARE(out.value(Key(2, 0)), uchar(0));
+    out = e.tick(1500);
+    QCOMPARE(out.value(Key(1, 0)), uchar(200));
+    QCOMPARE(out.value(Key(2, 0)), uchar(100));
+    QCOMPARE(e.progress(1000), 50);          // the cue lasts 2 s
+    out = e.tick(2100);
+    QCOMPARE(out.value(Key(2, 0)), uchar(200));
+
+    // stored in the step note and read back
+    TheatreCueEngine::Cue back;
+    TheatreCueEngine::unpackNote(TheatreCueEngine::packNote(c), 0, back);
+    QCOMPARE(back.fixtureDelayMs.value(2), 1000);
+    QCOMPARE(back.label, c.label);
+
+    // quick fades (rehearsal) skip the cascade
+    e.release();
+    e.setQuickFades(true);
+    e.go(0);
+    QCOMPARE(e.tick(1).value(Key(2, 0)), uchar(200));
+}

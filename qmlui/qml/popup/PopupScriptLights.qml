@@ -420,6 +420,18 @@ CustomPopupDialog
                                     realValue: cueRow.cue.fade
                                     onRealValueChanged: if (Math.abs(realValue - cueRow.cue.fade) > 0.01) liveTools.setDesignValue(cueRow.cueIndex, "fade", realValue)
                                 }
+
+                                RobotoText { label: "Cascata" }   // the zones come in one after another (negative: last zone first)
+                                CustomDoubleSpinBox
+                                {
+                                    realFrom: -5
+                                    realTo: 5
+                                    realStep: 0.5
+                                    decimals: 1
+                                    suffix: "s"
+                                    realValue: cueRow.cue.cascade
+                                    onRealValueChanged: if (Math.abs(realValue - cueRow.cue.cascade) > 0.01) liveTools.setDesignValue(cueRow.cueIndex, "cascade", realValue)
+                                }
                             }
 
                             RowLayout

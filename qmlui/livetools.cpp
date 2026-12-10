@@ -701,6 +701,7 @@ QVariantList LiveTools::designScenes() const
         m["level"] = qRound(o.value("level").toInt(255) / 2.55);
         m["effect"] = o.value("effect").toInt();
         m["fade"] = o.value("fade").toInt(2000) / 1000.0;
+        m["cascade"] = o.value("cascade").toDouble();
         m["line"] = o.value("line").toInt(-1);
         list << m;
     }
@@ -807,6 +808,14 @@ void LiveTools::setDesignValue(int index, const QString &key, const QVariant &va
         o["reason"] = value.toString().simplified().left(120);
     else if (key == "speed")
         o["speed"] = qBound(0, qRound(value.toDouble() * 2.55), 255);
+    else if (key == "cascade")
+    {
+        const double c = qRound(qBound(-10.0, value.toDouble(), 10.0) * 10) / 10.0;
+        if (qAbs(c) < 0.05)
+            o.remove("cascade");
+        else
+            o["cascade"] = c;
+    }
     else if (WebAccessLive::designZoneKeys().contains(key))
     {
         const QColor c(value.toString());

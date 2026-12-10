@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Deixas · QLC+</title>
+<style>
+  :root { --warn: #ffd36b; --on: #33d17a; --line: #222831; --dim: #8892a6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; padding: 14px 18px; gap: 12px; }
+  .top { display: flex; gap: 14px; align-items: center; color: var(--dim); font-size: 16px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+  .top b { color: #fff; }
+  .sp { flex: 1; }
+  .pill { padding: 3px 10px; border-radius: 999px; border: 1px solid #333; font-weight: 700; }
+  .pill.warn { color: #000; background: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: #fff; background: #b3261e; border-color: #b3261e; }
+  .lbl { font-size: 13px; font-weight: 800; letter-spacing: .14em; color: var(--dim); }
+  #now { border-radius: 16px; padding: 14px 16px; background: #0c1118; border: 2px solid #1d2733; transition: background .4s, border-color .4s; }
+  #now.flash { background: #123d26; border-color: var(--on); }
+  #nowName { font-size: clamp(28px, 6vw, 64px); font-weight: 900; line-height: 1.05; margin-top: 4px; }
+  #nowCue { color: var(--dim); font-size: clamp(16px, 2.4vw, 24px); margin-top: 6px; }
+  .bar { height: 6px; border-radius: 3px; background: #1a1f27; margin-top: 10px; overflow: hidden; }
+  .bar div { height: 100%; width: 0; background: var(--on); transition: width .4s linear; }
+  #next { border-radius: 16px; padding: 14px 16px; background: #1b1606; border: 2px solid #4a3c10; }
+  #nextName { font-size: clamp(20px, 3.6vw, 36px); font-weight: 800; margin-top: 4px; }
+  #nextCue { font-size: clamp(30px, 7vw, 76px); font-style: italic; font-weight: 700; color: var(--warn); line-height: 1.1; margin-top: 6px; }
+  #later { display: flex; flex-direction: column; gap: 6px; }
+  #later div { color: var(--dim); font-size: clamp(15px, 2.2vw, 22px); border-top: 1px solid var(--line); padding-top: 6px; }
+  #later b { color: #ccd; margin-right: 6px; }
+  #banner { display: none; text-align: center; font-size: clamp(26px, 6vw, 60px); font-weight: 900; border-radius: 16px; padding: 12px; }
+  #banner.int { display: block; background: #2a2208; border: 2px solid var(--warn); color: var(--warn); }
+  #banner.over { display: block; background: #3a0c0c; border: 2px solid #ff3b3b; color: #fff; animation: blink 1s steps(2) infinite; }
+  #banner.start { display: block; background: #0f3a24; border: 2px solid var(--on); }
+  @keyframes blink { 50% { background: #000; } }
+  .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <span id="title"><b>—</b></span>
+    <span id="pos"></span>
+    <span class="sp"></span>
+    <span id="tags"></span>
+    <span>Peça <b id="showClock">00:00</b></span>
+    <span>Nesta cue <b id="cueClock">00:00</b></span>
+    <span id="conn" class="pill">a ligar…</span>
+  </div>
+  <div id="banner"></div>
+  <div id="now">
+    <div class="lbl">AGORA</div>
+    <div id="nowName">—</div>
+    <div id="nowCue"></div>
+    <div class="bar"><div id="bar"></div></div>
+  </div>
+  <div id="next">
+    <div class="lbl">PRÓXIMA · <span id="nextName" style="color:#fff">—</span></div>
+    <div id="nextCue"></div>
+  </div>
+  <div id="later"></div>
+  <div class="foot">Só para ver: esta página não mexe nas luzes.</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let ws = null, retry = 0, lastKey = null, base = null;
+  const fmt = (s) => { s = Math.max(0, Math.round(s)); return (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : String(Math.floor(s / 60)).padStart(2, "0")) + ":" + String(s % 60).padStart(2, "0"); };
+  const fmtSigned = (s) => (s < 0 ? "+" : "") + fmt(Math.abs(s));
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    ws = new WebSocket(proto + location.host + "/qlcplusWS");
+    ws.onopen = () => { retry = 0; $("conn").textContent = "ligado"; $("conn").className = "pill"; ask(); };
+    ws.onclose = () => { $("conn").textContent = "desligado"; $("conn").className = "pill bad"; setTimeout(connect, Math.min(5000, 500 * ++retry)); };
+    ws.onmessage = (ev) => {
+      const m = String(ev.data);
+      if (!m.startsWith("LIVE|cueview|")) return;
+      try { render(JSON.parse(m.slice(13))); } catch (e) {}
+    };
+  }
+  // read only: the page only ever asks for the view
+  function ask() { if (ws && ws.readyState === 1) ws.send("QLC+LIVE|cueview"); }
+  setInterval(ask, 500);
+  function render(o) {
+    base = { o, at: Date.now() };
+    $("title").innerHTML = ""; const b = document.createElement("b"); b.textContent = o.title || "Sem peça carregada"; $("title").appendChild(b);
+    $("pos").textContent = o.count ? (o.index >= 0 ? "cue " + (o.index + 1) + " / " + o.count : o.count + " cues") : "";
+    const tags = [];
+    if (o.rehearsal) tags.push('<span class="pill warn">ENSAIO</span>');
+    if (o.blackout) tags.push('<span class="pill bad">BLACKOUT</span>');
+    if (o.paused) tags.push('<span class="pill warn">HOLD</span>');
+    $("tags").innerHTML = tags.join(" ");
+    const now = o.now || {};
+    $("nowName").textContent = now.n !== undefined ? now.n + " — " + (now.label || "") : "Ainda não começou";
+    $("nowCue").textContent = now.cue ? "deixa: " + now.cue : "";
+    $("bar").style.width = (o.progress || 0) + "%";
+    const next = (o.next || [])[0];
+    $("nextName").textContent = next ? next.n + " — " + (next.label || "") : "FIM";
+    $("nextCue").textContent = next ? (next.cue || "(sem deixa)") : "Fim da peça";
+    $("later").innerHTML = "";
+    for (const c of (o.next || []).slice(1)) {
+      const d = document.createElement("div"); const bb = document.createElement("b"); bb.textContent = c.n;
+      d.append(bb, (c.label || "") + (c.cue ? " · " + c.cue : "")); $("later").appendChild(d);
+    }
+    // a new cue on stage: flash
+    const key = (o.title || "") + "#" + o.index;
+    if (lastKey !== null && key !== lastKey) { $("now").classList.add("flash"); setTimeout(() => $("now").classList.remove("flash"), 1200); }
+    lastKey = key;
+    clocks();
+  }
+  function clocks() {
+    if (!base) return;
+    const o = base.o, dt = (Date.now() - base.at) / 1000;
+    $("showClock").textContent = fmt((o.show || 0) + (o.show ? dt : 0));
+    $("cueClock").textContent = fmt(o.index >= 0 ? (o.inCue || 0) + dt : 0);
+    const bn = $("banner");
+    if (typeof o.startIn === "number") { bn.className = "start"; bn.textContent = "A peça começa em " + Math.max(0, Math.ceil(o.startIn - dt)) + " s"; }
+    else if (typeof o.interval === "number") {
+      const left = o.interval - dt;
+      bn.className = left > 0 ? "int" : "over";
+      bn.textContent = left > 0 ? "INTERVALO " + fmt(left) : "INTERVALO ACABOU " + fmtSigned(left);
+    } else bn.className = "";
+  }
+  setInterval(clocks, 250);
+  connect();
+})();
+</script>
+</body>
+</html>
