@@ -2322,6 +2322,48 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         setBlinder(arg(1).toInt() != 0);
     else if (cmd == "color")
         setColor(arg(1));
+    else if (cmd == "cuemanualgo")
+    {
+        // GO by hand: the first move of the fader starts the next cue waiting
+        // for it, then the fader drives the crossfade up to 100%
+        const qint64 now = m_cueClock.elapsed();
+        const int level = qBound(0, arg(2).toInt(), 100);
+        bool manual;
+        {
+            QMutexLocker locker(&m_mutex);
+            manual = m_cueEngine.isManual();
+        }
+        if (!manual)
+        {
+            if (level > 20)
+                return QString();   // a finished drag, not a new one
+            bool previous;
+            {
+                QMutexLocker locker(&m_mutex);
+                previous = m_cueEngine.manualMode();
+                m_cueEngine.setManualMode(true);
+            }
+            const QString reply = cueCommand("cuego", QStringList() << "cuego" << arg(1));
+            {
+                QMutexLocker locker(&m_mutex);
+                m_cueEngine.setManualMode(previous);
+                manual = m_cueEngine.isManual();
+            }
+            trackRehearsal();
+            if (!manual)
+                return reply;
+        }
+        {
+            QMutexLocker locker(&m_mutex);
+            m_cueEngine.setManualLevel(level, now);
+        }
+        trackRehearsal();
+        return QString();
+    }
+    else if (cmd == "interval")
+        return intervalCommand(args);
+    else if (cmd == "showlog")
+        return showLogMessage(arg(1).toUInt());
     else if (cmd == "cuepreview")
         return cuePreviewMessage(arg(1).toUInt());
     else if (cmd.startsWith("cue"))
@@ -3069,7 +3111,9 @@ QString WebAccessLive::cueStateMessage() const
             .arg(m_cueEngine.isManual() ? 1 : 0)
             .arg(m_workLight ? 1 : 0)
             .arg(m_rehOn ? 1 : 0)
-            .arg(m_cueEngine.quickFades() ? 1 : 0);
+            .arg(m_cueEngine.quickFades() ? 1 : 0)
+            + QString("|%1|%2|%3").arg(m_intEndMs ? QString::number(intervalLeft()) : QString())
+                                   .arg(m_intTotal).arg(m_intLight ? 1 : 0);
 }
 
 QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
@@ -3546,6 +3590,7 @@ void WebAccessLive::setRehearsalData(const QJsonObject &data)
 
 void WebAccessLive::trackRehearsal()
 {
+    trackShow();
     if (!m_rehOn)
         return;
     int index;
@@ -3927,4 +3972,389 @@ QString WebAccessLive::showCheckMessage(quint32 fid)
     if (items.isEmpty())
         add("ok", QString(), QString::fromUtf8("Tudo certo. Bom espetáculo!"));
     return "LIVE|showcheck|" + QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Compact));
+}
+
+/*********************************************************************
+ * Show log
+ *********************************************************************/
+namespace
+{
+QString mmssText(double secs)
+{
+    const bool neg = secs < 0;
+    const int s = qRound(qAbs(secs));
+    QString t = s >= 3600 ? QString("%1:%2:%3").arg(s / 3600).arg((s / 60) % 60, 2, 10, QChar('0')).arg(s % 60, 2, 10, QChar('0'))
+                          : QString("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
+    return neg ? "-" + t : t;
+}
+
+/** "Ato I – Sala da festa" → "Ato I" (the act a cue belongs to) */
+QString actOf(const QString &label)
+{
+    static const QRegularExpression act(QString::fromUtf8("^((?:Ato|Acto|Cena|Parte|Quadro|Prólogo|Epílogo|Intervalo)\\b[^–—:-]*)"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = act.match(label.trimmed());
+    return m.hasMatch() ? m.captured(1).trimmed() : QString();
+}
+}
+
+void WebAccessLive::trackShow()
+{
+    int index;
+    qint64 start;
+    quint32 list;
+    {
+        QMutexLocker locker(&m_mutex);
+        index = m_cueEngine.currentIndex();
+        start = m_cueEngine.currentStartMs();
+        list = m_cueChaser;
+    }
+
+    auto save = [this]()
+    {
+        const Function *f = m_doc->function(m_showList);
+        if (f == nullptr || m_show.isEmpty())
+            return;
+        QJsonObject data = QJsonDocument::fromJson(m_doc->extraData("live.showlog").toUtf8()).object();
+        QJsonArray shows = data.value(f->name()).toArray();
+        if (m_showSlot < 0 || m_showSlot >= shows.count())
+        {
+            shows.append(m_show);
+            m_showSlot = shows.count() - 1;
+        }
+        else
+            shows[m_showSlot] = m_show;
+        while (shows.count() > 10)
+        {
+            shows.removeFirst();
+            m_showSlot--;
+        }
+        data[f->name()] = shows;
+        m_doc->setExtraData("live.showlog", QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+    };
+    auto finish = [this, &save]()
+    {
+        if (m_show.isEmpty())
+            return;
+        m_show["secs"] = qRound((m_cueClock.elapsed() - m_showStartMs) / 100.0) / 10.0;
+        m_show["done"] = true;
+        if (m_show.value("events").toArray().count() < 2)
+        {
+            // a single GO is a test, not a performance: forget it
+            const Function *f = m_doc->function(m_showList);
+            if (f != nullptr && m_showSlot >= 0)
+            {
+                QJsonObject data = QJsonDocument::fromJson(m_doc->extraData("live.showlog").toUtf8()).object();
+                QJsonArray shows = data.value(f->name()).toArray();
+                if (m_showSlot < shows.count())
+                    shows.removeAt(m_showSlot);
+                if (shows.isEmpty())
+                    data.remove(f->name());
+                else
+                    data[f->name()] = shows;
+                m_doc->setExtraData("live.showlog", data.isEmpty() ? QString()
+                                    : QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+            }
+        }
+        else
+            save();
+        m_show = QJsonObject();
+        m_showSlot = -1;
+        m_showStartMs = -1;
+    };
+
+    if (list != m_showList)
+    {
+        finish();
+        m_showList = list;
+        m_showIndex = -1;
+    }
+    if (index == m_showIndex)
+        return;
+    if (index < 0)
+    {
+        finish();
+        m_showIndex = -1;
+        return;
+    }
+
+    const QVector<TheatreCueEngine::Cue> cues = loadCues(list);
+    if (index >= cues.count())
+        return;
+    if (m_show.isEmpty())
+    {
+        m_showStartMs = start;
+        m_show = QJsonObject{ { "start", QDateTime::currentDateTime().toString("dd/MM/yyyy HH:mm") },
+                              { "rehearsal", m_rehOn }, { "secs", 0 }, { "events", QJsonArray() } };
+        m_showSlot = -1;
+    }
+    const QString how = m_showIndex < 0 || index == m_showIndex + 1 ? "go"
+                        : index == m_showIndex - 1 ? "back" : "jump";
+    const double at = qRound(qMax<qint64>(0, start - m_showStartMs) / 100.0) / 10.0;
+    QJsonArray events = m_show.value("events").toArray();
+    events.append(QJsonObject{ { "n", cues.at(index).number }, { "label", cues.at(index).label },
+                               { "at", at }, { "how", how } });
+    m_show["events"] = events;
+    m_show["secs"] = at;
+    if (m_rehOn)
+        m_show["rehearsal"] = true;
+    m_showIndex = index;
+    save();
+}
+
+QString WebAccessLive::showLogMessage(quint32 fid)
+{
+    trackShow();
+    const Function *f = m_doc->function(fid);
+    QJsonArray list;
+    if (f != nullptr)
+    {
+        const QJsonArray shows = QJsonDocument::fromJson(m_doc->extraData("live.showlog").toUtf8()).object()
+                                     .value(f->name()).toArray();
+        for (int k = 0; k < shows.count(); k++)
+        {
+            const QJsonObject s = shows.at(k).toObject();
+            int gos = 0, backs = 0, jumps = 0;
+            double pause = 0;
+            for (const QJsonValue &v : s.value("events").toArray())
+            {
+                const QJsonObject e = v.toObject();
+                if (e.contains("interval"))
+                    pause += e.value("interval").toDouble();
+                else if (e.value("how").toString() == "go")
+                    gos++;
+                else if (e.value("how").toString() == "back")
+                    backs++;
+                else
+                    jumps++;
+            }
+            const bool live = (k == m_showSlot && m_showList == fid && !m_show.isEmpty());
+            list.append(QJsonObject{ { "k", k }, { "start", s.value("start") }, { "rehearsal", s.value("rehearsal") },
+                                     { "secs", live ? (m_cueClock.elapsed() - m_showStartMs) / 1000.0 : s.value("secs").toDouble() },
+                                     { "gos", gos }, { "backs", backs }, { "jumps", jumps }, { "interval", pause },
+                                     { "live", live } });
+        }
+    }
+    return QString("LIVE|showlog|%1|").arg(fid) + QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact));
+}
+
+QString WebAccessLive::showLogHtml(Doc *doc, quint32 fid, int which)
+{
+    const Function *f = doc->function(fid);
+    const QJsonArray shows = f ? QJsonDocument::fromJson(doc->extraData("live.showlog").toUtf8()).object()
+                                     .value(f->name()).toArray() : QJsonArray();
+    const QJsonObject reh = f ? QJsonDocument::fromJson(doc->extraData("live.rehearsal").toUtf8()).object()
+                                    .value(f->name()).toObject().value("cues").toObject() : QJsonObject();
+    if (which < 0 || which >= shows.count())
+        which = shows.count() - 1;
+    const QJsonObject show = which >= 0 ? shows.at(which).toObject() : QJsonObject();
+    QString title = f ? f->name() : QString::fromUtf8("Registo");
+    title.remove(QString::fromUtf8("🎬 "));
+
+    QString h = "<!DOCTYPE html><html lang=\"pt\"><head><meta charset=\"utf-8\">"
+                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
+    h += "<title>" + title.toHtmlEscaped() + " - registo</title><style>"
+         "body{font:13px/1.35 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:18px;background:#fff}"
+         "h1{font-size:20px;margin:0 0 2px}h2{font-size:15px;margin:16px 0 6px}.sub{color:#555;margin-bottom:10px}"
+         ".kpi{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.kpi div{border:1px solid #bbb;border-radius:8px;padding:6px 10px;min-width:90px}"
+         ".kpi b{display:block;font-size:18px}"
+         "table{border-collapse:collapse;width:100%}th,td{border:1px solid #aaa;padding:3px 6px;text-align:left;vertical-align:top}"
+         "th{background:#eee;font-size:11px;text-transform:uppercase}tr{page-break-inside:avoid}td.r{text-align:right;font-variant-numeric:tabular-nums}"
+         ".slow{background:#ffe3e0}.fast{background:#e2f3ff}.int td{background:#fff6d6;font-style:italic}.back{color:#a33}"
+         ".bar button{font-size:15px;padding:8px 14px}.bar{margin-bottom:8px}@media print{.bar{display:none}body{margin:0}@page{size:A4;margin:12mm}}"
+         "</style></head><body>";
+    h += QString::fromUtf8("<div class=\"bar\"><button onclick=\"print()\">🖨 Imprimir / PDF</button></div>");
+    h += "<h1>" + title.toHtmlEscaped() + "</h1>";
+    if (show.isEmpty())
+    {
+        h += QString::fromUtf8("<p>Ainda não há registos: dá GO na peça e o registo começa sozinho.</p></body></html>");
+        return h;
+    }
+    const bool isReh = show.value("rehearsal").toBool();
+    h += "<div class=\"sub\">" + QString::fromUtf8(isReh ? "Registo de ensaio" : "Registo do espetáculo") +
+         " · " + show.value("start").toString().toHtmlEscaped() +
+         (show.value("done").toBool() ? QString() : QString::fromUtf8(" · <b>a decorrer</b>")) + "</div>";
+
+    // durations: each cue lasts until the next cue, intervals apart
+    const QJsonArray events = show.value("events").toArray();
+    const double total = show.value("secs").toDouble();
+    struct Row { QJsonObject e; double dur; };
+    QList<Row> rows;
+    double pause = 0;
+    int gos = 0, backs = 0, jumps = 0;
+    for (int i = 0; i < events.count(); i++)
+    {
+        const QJsonObject e = events.at(i).toObject();
+        if (e.contains("interval"))
+        {
+            pause += e.value("interval").toDouble();
+            rows.append({ e, e.value("interval").toDouble() });
+            continue;
+        }
+        double next = total;
+        double inside = 0;
+        for (int j = i + 1; j < events.count(); j++)
+        {
+            const QJsonObject o = events.at(j).toObject();
+            if (o.contains("interval"))
+            {
+                inside += o.value("interval").toDouble();
+                continue;
+            }
+            next = o.value("at").toDouble();
+            break;
+        }
+        rows.append({ e, qMax(0.0, next - e.value("at").toDouble() - inside) });
+        const QString how = e.value("how").toString();
+        (how == "go" ? gos : how == "back" ? backs : jumps)++;
+    }
+
+    h += "<div class=\"kpi\">";
+    h += QString::fromUtf8("<div>Duração total<b>%1</b></div>").arg(mmssText(total));
+    if (pause > 0)
+        h += QString::fromUtf8("<div>Sem intervalo<b>%1</b></div><div>Intervalo<b>%2</b></div>").arg(mmssText(total - pause), mmssText(pause));
+    h += QString::fromUtf8("<div>GOs<b>%1</b></div>").arg(gos);
+    if (backs)
+        h += QString::fromUtf8("<div>BACKs<b>%1</b></div>").arg(backs);
+    if (jumps)
+        h += QString::fromUtf8("<div>Saltos<b>%1</b></div>").arg(jumps);
+    h += "</div>";
+
+    // per act
+    QStringList acts;
+    QMap<QString, double> actSecs;
+    QString act;
+    for (const Row &r : std::as_const(rows))
+    {
+        if (r.e.contains("interval"))
+            continue;
+        const QString a = actOf(r.e.value("label").toString());
+        if (!a.isEmpty())
+            act = a;
+        const QString key = act.isEmpty() ? QString::fromUtf8("Início") : act;
+        if (!acts.contains(key))
+            acts << key;
+        actSecs[key] += r.dur;
+    }
+    if (acts.count() > 1)
+    {
+        h += QString::fromUtf8("<h2>Por ato</h2><table style=\"width:auto\"><tr><th>Ato</th><th>Duração</th></tr>");
+        for (const QString &a : std::as_const(acts))
+            h += "<tr><td>" + a.toHtmlEscaped() + "</td><td class=\"r\">" + mmssText(actSecs.value(a)) + "</td></tr>";
+        h += "</table>";
+    }
+
+    h += QString::fromUtf8("<h2>Cue a cue</h2><table><thead><tr><th>Cue</th><th>Nome</th><th>Às</th><th>Durou</th>"
+                           "<th>Ensaio (média)</th><th>Diferença</th></tr></thead><tbody>");
+    for (const Row &r : std::as_const(rows))
+    {
+        if (r.e.contains("interval"))
+        {
+            h += QString::fromUtf8("<tr class=\"int\"><td></td><td>⏸ Intervalo (previsto %1)</td><td class=\"r\">%2</td><td class=\"r\">%3</td><td></td><td></td></tr>")
+                     .arg(mmssText(r.e.value("planned").toDouble()), mmssText(r.e.value("at").toDouble()), mmssText(r.dur));
+            continue;
+        }
+        const QString n = r.e.value("n").toString();
+        const double avg = reh.value(n).toObject().value("avg").toDouble();
+        QString cls, diff;
+        if (avg > 0 && r.dur > 0)
+        {
+            const double d = r.dur - avg;
+            diff = (d >= 0 ? "+" : "") + mmssText(d);
+            if (qAbs(d) >= qMax(5.0, avg * 0.25))
+                cls = d > 0 ? "slow" : "fast";
+        }
+        const QString how = r.e.value("how").toString();
+        QString label = r.e.value("label").toString().toHtmlEscaped();
+        if (how == "back")
+            label += QString::fromUtf8(" <span class=\"back\">(BACK)</span>");
+        else if (how == "jump")
+            label += QString::fromUtf8(" <span class=\"back\">(salto)</span>");
+        h += QString("<tr class=\"%1\"><td class=\"r\"><b>%2</b></td><td>%3</td><td class=\"r\">%4</td><td class=\"r\">%5</td>"
+                     "<td class=\"r\">%6</td><td class=\"r\">%7</td></tr>")
+                 .arg(cls, n.toHtmlEscaped(), label, mmssText(r.e.value("at").toDouble()), mmssText(r.dur),
+                      avg > 0 ? mmssText(avg) : QString(), diff);
+    }
+    h += QString::fromUtf8("</tbody></table><p class=\"sub\">A vermelho: demorou bem mais do que nos ensaios; a azul: bem menos.</p></body></html>");
+    return h;
+}
+
+/*********************************************************************
+ * Interval / countdown
+ *********************************************************************/
+int WebAccessLive::intervalLeft() const
+{
+    if (m_intEndMs == 0)
+        return INT_MIN;
+    const qint64 left = m_intEndMs - QDateTime::currentMSecsSinceEpoch();
+    return int(left >= 0 ? (left + 999) / 1000 : left / 1000);
+}
+
+QString WebAccessLive::intervalCommand(const QStringList &args)
+{
+    // interval|start|secs|light   add|secs   stop
+    const QString sub = args.value(1);
+    const qint64 nowEpoch = QDateTime::currentMSecsSinceEpoch();
+    if (sub == "start")
+    {
+        const int secs = qBound(1, args.value(2).toInt(), 24 * 3600);
+        if (m_intEndMs == 0)
+            m_intStartMs = nowEpoch;
+        m_intEndMs = nowEpoch + qint64(secs) * 1000;
+        m_intTotal = secs;
+        const bool light = args.value(3).toInt() != 0;
+        if (light && !m_intLight)
+        {
+            m_intPrevWorkLight = m_workLight;
+            m_workLight = true;
+            rebuild();
+        }
+        else if (!light && m_intLight)
+        {
+            m_workLight = m_intPrevWorkLight;
+            rebuild();
+        }
+        m_intLight = light;
+    }
+    else if (sub == "add" && m_intEndMs != 0)
+    {
+        const int secs = args.value(2).toInt();
+        m_intEndMs = qMax(nowEpoch, m_intEndMs + qint64(secs) * 1000);
+        m_intTotal = qMax(0, m_intTotal + secs);
+    }
+    else if (sub == "stop" && m_intEndMs != 0)
+    {
+        trackShow();
+        if (!m_show.isEmpty())
+        {
+            // the interval goes into the show log
+            const double real = (nowEpoch - m_intStartMs) / 1000.0;
+            QJsonArray events = m_show.value("events").toArray();
+            const double at = qMax(0.0, (m_cueClock.elapsed() - m_showStartMs) / 1000.0 - real);
+            events.append(QJsonObject{ { "interval", qRound(real * 10) / 10.0 }, { "planned", m_intTotal },
+                                       { "at", qRound(at * 10) / 10.0 } });
+            m_show["events"] = events;
+            const Function *f = m_doc->function(m_showList);
+            if (f != nullptr)
+            {
+                QJsonObject data = QJsonDocument::fromJson(m_doc->extraData("live.showlog").toUtf8()).object();
+                QJsonArray shows = data.value(f->name()).toArray();
+                if (m_showSlot >= 0 && m_showSlot < shows.count())
+                {
+                    shows[m_showSlot] = m_show;
+                    data[f->name()] = shows;
+                    m_doc->setExtraData("live.showlog", QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+                }
+            }
+        }
+        if (m_intLight)
+        {
+            m_workLight = m_intPrevWorkLight;
+            rebuild();
+        }
+        m_intEndMs = 0;
+        m_intTotal = 0;
+        m_intLight = false;
+    }
+    return cueStateMessage();
 }

@@ -2215,7 +2215,7 @@ void WebAccessLive_Test::rehearsalAndCueSheet()
 
         // quick fades: the 3 s cue is on stage at once
         live.handleCommand(QStringList() << "rehearsal" << "quick" << fid << "1");
-        QVERIFY(live.handleCommand(QStringList() << "cuestate").endsWith("|1|1"));
+        QVERIFY(live.handleCommand(QStringList() << "cuestate").section('|', 9, 10) == "1|1");
         live.handleCommand(QStringList() << "cuego" << fid);
         QTest::qWait(50);
         QVERIFY(live.handleCommand(QStringList() << "cuestate").contains(QString("|%1|0|100|").arg(id)));
@@ -2239,7 +2239,7 @@ void WebAccessLive_Test::rehearsalAndCueSheet()
 
         live.handleCommand(QStringList() << "rehearsal" << "done" << fid << "2" << "0" << "1");
         live.handleCommand(QStringList() << "rehearsal" << "off" << fid);
-        QVERIFY(live.handleCommand(QStringList() << "cuestate").endsWith("|0|0"));   // the show keeps its fades
+        QVERIFY(live.handleCommand(QStringList() << "cuestate").section('|', 9, 10) == "0|0");   // the show keeps its fades
         live.handleCommand(QStringList() << "cuerelease");
     }
 
@@ -2349,4 +2349,90 @@ void WebAccessLive_Test::previewAndShowCheck()
     QVERIFY(live.handleCommand(QStringList() << "showcheck" << fid).contains(QString::fromUtf8("Guião mudou")));
     m_doc->setExtraData("live.script", QString());
     Q_UNUSED(a) Q_UNUSED(b)
+}
+
+void WebAccessLive_Test::manualGoIntervalAndShowLog()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+          << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    buildCustom(m_doc, 0, chans);
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"Ato I – Abertura","color":"ff0000","level":255,"effect":0,"fade":0,"reason":"a"},
+        {"title":"Ato I – Festa","color":"00ff00","level":255,"effect":0,"fade":0,"reason":"b"},
+        {"title":"Ato II – Fim","color":"0000ff","level":255,"effect":0,"fade":0,"reason":"c"}
+    ])").array();
+    QJsonObject script{ { "title", "Log" }, { "design", scenes } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Log", nullptr, script);
+    const QString fid = QString::number(id);
+    auto state = [](WebAccessLive &l) { return l.handleCommand(QStringList() << "cuestate").split('|'); };
+
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "cuego" << fid);           // cue 1 by GO
+    QCOMPARE(state(live).at(3), QString("0"));
+
+    // GO by hand: a big first value is a finished drag, ignored
+    QTest::qWait(450);
+    live.handleCommand(QStringList() << "cuemanualgo" << fid << "90");
+    QCOMPARE(state(live).at(3), QString("0"));
+    // a fresh drag: starts cue 2 waiting for the fader
+    live.handleCommand(QStringList() << "cuemanualgo" << fid << "5");
+    QStringList st = state(live);
+    QCOMPARE(st.at(3), QString("1"));
+    QCOMPARE(st.at(7), QString("1"));                                // manual transition
+    QCOMPARE(st.at(6), QString("0"));                                // the GO button keeps its own fades
+    live.handleCommand(QStringList() << "cuemanualgo" << fid << "60");
+    QCOMPARE(state(live).at(4), QString("60"));
+    live.handleCommand(QStringList() << "cuemanualgo" << fid << "100");
+    st = state(live);
+    QCOMPARE(st.at(7), QString("0"));                                // completed
+    QCOMPARE(st.at(4), QString("100"));
+    // pulling it back does not start another cue
+    live.handleCommand(QStringList() << "cuemanualgo" << fid << "100");
+    QCOMPARE(state(live).at(3), QString("1"));
+
+    // interval: countdown with the work light
+    st = live.handleCommand(QStringList() << "interval" << "start" << "600" << "1").split('|');
+    QVERIFY(st.at(11).toInt() >= 599 && st.at(11).toInt() <= 600);
+    QCOMPARE(st.at(12), QString("600"));
+    QCOMPARE(st.at(8), QString("1"));                                // work light on
+    st = live.handleCommand(QStringList() << "interval" << "add" << "-120").split('|');
+    QVERIFY(st.at(11).toInt() >= 479 && st.at(11).toInt() <= 480);
+    QTest::qWait(300);
+    st = live.handleCommand(QStringList() << "interval" << "stop").split('|');
+    QCOMPARE(st.at(11), QString());
+    QCOMPARE(st.at(8), QString("0"));                                // back as it was
+
+    QTest::qWait(450);
+    live.handleCommand(QStringList() << "cuego" << fid);             // cue 3
+    QTest::qWait(450);
+    live.handleCommand(QStringList() << "cueback" << fid);           // back to 2
+    QString msg = live.handleCommand(QStringList() << "showlog" << fid);
+    QVERIFY(msg.startsWith(QString("LIVE|showlog|%1|").arg(id)));
+    QJsonArray list = QJsonDocument::fromJson(msg.section('|', 3).toUtf8()).array();
+    QCOMPARE(list.count(), 1);
+    QCOMPARE(list.at(0).toObject().value("live").toBool(), true);
+    QCOMPARE(list.at(0).toObject().value("gos").toInt(), 3);
+    QCOMPARE(list.at(0).toObject().value("backs").toInt(), 1);
+    QVERIFY(list.at(0).toObject().value("interval").toDouble() > 0.2);
+    live.handleCommand(QStringList() << "cuerelease");
+    list = QJsonDocument::fromJson(live.handleCommand(QStringList() << "showlog" << fid).section('|', 3).toUtf8()).array();
+    QCOMPARE(list.at(0).toObject().value("live").toBool(), false);
+
+    const QString html = WebAccessLive::showLogHtml(m_doc, id, -1);
+    QVERIFY(html.contains(QString::fromUtf8("Registo do espetáculo")));
+    QVERIFY(html.contains(QString::fromUtf8("Por ato")));
+    QVERIFY(html.contains("Ato II"));
+    QVERIFY(html.contains("Intervalo (previsto 8:00)"));
+    QVERIFY(html.contains("(BACK)"));
+
+    // a single GO is a test, not a show: not kept
+    live.handleCommand(QStringList() << "cuego" << fid);
+    live.handleCommand(QStringList() << "cuerelease");
+    list = QJsonDocument::fromJson(live.handleCommand(QStringList() << "showlog" << fid).section('|', 3).toUtf8()).array();
+    QCOMPARE(list.count(), 1);
+    m_doc->setExtraData("live.showlog", QString());
+    m_doc->setExtraData("live.script", QString());
 }

@@ -83,6 +83,7 @@ private slots:
     void designZonesCaptureAndResume();
     void rehearsalAndCueSheet();
     void previewAndShowCheck();
+    void manualGoIntervalAndShowLog();
 
 private:
     Fixture *buildLed(quint32 address);

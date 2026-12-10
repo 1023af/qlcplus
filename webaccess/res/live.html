@@ -296,6 +296,17 @@ body.emergency #emergBanner { display: block; }
 #showMode .smb { flex: 1; font-size: 20px; font-weight: 800; border-radius: 14px; background: #1a1f27; color: #fff; border: 2px solid #333; min-height: 64px; }
 #showMode .smb.red { border-color: var(--danger, #d33); }
 #showMode .smb.on { background: #5a1414; }
+input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height: 64px; border-radius: 14px; background: linear-gradient(90deg, #0f3a24 var(--p, 0%), #1a1f27 var(--p, 0%)); border: 2px solid var(--on); margin: 0; touch-action: none; }
+.goFader::-webkit-slider-runnable-track { height: 60px; background: transparent; border: none; }
+.goFader::-webkit-slider-thumb { -webkit-appearance: none; width: 54px; height: 56px; margin-top: 2px; border-radius: 12px; background: #e8fff1; border: 2px solid var(--on); }
+.goFader::-moz-range-thumb { width: 54px; height: 58px; border-radius: 12px; background: #e8fff1; border: 2px solid var(--on); }
+#smInt { display: none; border-radius: 14px; padding: 8px 12px; background: #2a2208; border: 2px solid var(--warn); align-items: center; gap: 10px; }
+#smInt.on { display: flex; }
+#smInt .t { font-size: clamp(30px, 8vw, 60px); font-weight: 900; font-variant-numeric: tabular-nums; flex: 1; }
+#smInt.soon { border-color: #ff8a00; }
+#smInt.over { background: #3a0c0c; border-color: #ff3b3b; animation: intBlink 1s steps(2) infinite; }
+@keyframes intBlink { 50% { background: #000; } }
+#smInt button { background: #1a1f27; color: #fff; border: 1px solid #555; border-radius: 10px; padding: 10px 12px; font-weight: 800; font-size: 15px; }
 #smExit { background: #1a1f27; color: #aab; border: 1px solid #333; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 #cave { display: none; position: fixed; inset: 0; z-index: 150; background: #000; color: #fff; overflow-y: auto;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
@@ -750,6 +761,28 @@ body.emergency #emergBanner { display: block; }
     <button class="btn big" id="showModeBtn" style="flex:2;border-color:var(--on)">🎬 MODO ESPETÁCULO</button>
     <button class="btn big" id="showCheckBtn" style="flex:1">✅ VERIFICAR PEÇA</button>
   </div>
+  <div class="row">
+    <div class="card" id="intCard" style="flex:2;min-width:280px">
+      <h2>⏱ Intervalo / cronómetro</h2>
+      <div class="row" style="margin:0;align-items:center;flex-wrap:wrap">
+        <div id="intClock" style="font-size:42px;font-weight:900;font-variant-numeric:tabular-nums;min-width:150px">--:--</div>
+        <input id="intMin" class="inp" type="number" min="0.5" max="600" step="0.5" value="15" style="width:84px"><span>min</span>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="intLight"> luz de serviço durante</label>
+      </div>
+      <div class="row" style="margin:6px 0 0;flex-wrap:wrap">
+        <button class="btn" data-int="5">5</button><button class="btn" data-int="10">10</button>
+        <button class="btn" data-int="15">15</button><button class="btn" data-int="20">20</button>
+        <button class="btn" id="intStart" style="flex:1;border-color:var(--on)">▶ INICIAR</button>
+        <button class="btn" id="intMinus">−1 min</button><button class="btn" id="intPlus">+1 min</button>
+        <button class="btn red" id="intStop">■ PARAR</button>
+      </div>
+      <div class="hint" id="intInfo">Escolhe os minutos e INICIAR. Aparece em grande no modo espetáculo; quando acaba pisca e continua a contar o atraso.</div>
+    </div>
+    <div class="card" style="flex:1;min-width:240px">
+      <h2>📜 Registo dos espetáculos</h2>
+      <div id="showLogList" class="hint">Começa sozinho no primeiro GO e acaba no RELEASE.</div>
+    </div>
+  </div>
   <div class="card" id="showCheckCard" style="display:none;margin-bottom:12px">
     <h2>Verificação antes da peça</h2>
     <div id="showCheckList"></div>
@@ -770,12 +803,12 @@ body.emergency #emergBanner { display: block; }
         <button class="btn" id="gotoBtn">IR</button></div>
     </div>
     <div class="card" style="flex:2;min-width:260px">
-      <h2>Crossfade manual</h2>
+      <h2>GO à mão (fader)</h2>
       <div class="row" style="margin:0;align-items:center">
         <button class="btn" id="manualMode">FADE MANUAL: NÃO</button>
-        <input type="range" id="manualFader" min="0" max="100" value="0" style="flex:1" disabled>
+        <input type="range" id="manualFader" min="0" max="100" value="0" style="flex:1">
       </div>
-      <div class="hint">Ligado: cada GO espera que subas o fader (como uma mesa de teatro). Follows correm sempre a tempo.</div>
+      <div class="hint">Arrasta o fader para fazer a próxima cue à mão, ao ritmo da cena (até ao fim = cue completa). FADE MANUAL ligado: também o botão GO fica à espera do fader.</div>
     </div>
     <div class="card" style="flex:1;min-width:220px">
       <h2>Segurança</h2>
@@ -1025,8 +1058,11 @@ body.emergency #emergBanner { display: block; }
 <div id="showMode">
   <div class="top">
     <span id="smClock">00:00</span><span id="smPos"></span><span id="smReh" style="color:var(--warn)"></span>
-    <span class="sp"></span><button id="smExit">Sair (manter carregado)</button>
+    <span class="sp"></span><button id="smIntBtn" style="background:#1a1f27;color:#fff;border:1px solid #333;border-radius:10px;padding:8px 10px">⏱</button>
+    <button id="smExit">Sair (manter carregado)</button>
   </div>
+  <div id="smInt"><span id="smIntLabel" style="font-weight:800;color:#ffd36b">INTERVALO</span><span class="t" id="smIntT">15:00</span>
+    <button id="smIntPlus">+1 min</button><button id="smIntStop">PARAR</button></div>
   <div><div class="lblbig">AGORA</div><div id="smNow">—</div></div>
   <div class="previewRow" style="margin:0">
     <div><div class="backdrop" id="smBdNow"><span class="lbl">AGORA</span></div></div>
@@ -1034,7 +1070,11 @@ body.emergency #emergBanner { display: block; }
   </div>
   <div><div class="lblbig">PRÓXIMA · <span id="smNextName">—</span> <span id="smNextMeta" style="font-weight:400"></span></div>
     <div id="smNextCue"></div></div>
-  <div style="display:flex;gap:10px;margin-top:auto">
+  <div style="margin-top:auto">
+    <div class="lblbig" style="margin-bottom:4px">GO À MÃO ▸ arrasta ao ritmo da cena</div>
+    <input type="range" class="goFader" id="smFader" min="0" max="100" value="0">
+  </div>
+  <div style="display:flex;gap:10px">
     <button class="smb" id="smBack">◀ BACK</button>
     <button id="smGo">GO</button>
   </div>
@@ -1177,8 +1217,10 @@ body.emergency #emergBanner { display: block; }
             cues.push({ number: p[i], label: p[i + 1], in: +p[i + 2], out: +p[i + 3], follow: +p[i + 4], notes: p[i + 5], delay: +(p[i + 6] || 0) });
           renderCues();
           if (!(cueState.list === p[2] && cueState.index >= 0)) live("cueresume", p[2]);
-          live("rehearsal", "get", p[2]);
+          live("rehearsal", "get", p[2]); live("showlog", p[2]);
         }
+      } else if (p[1] === "showlog") {
+        try { onShowLog(p[2], JSON.parse(p.slice(3).join("|"))); } catch (e) {}
       } else if (p[1] === "cuepreview") {
         try { onPreview(JSON.parse(p.slice(2).join("|"))); } catch (e) {}
       } else if (p[1] === "showcheck") {
@@ -1725,7 +1767,23 @@ body.emergency #emergBanner { display: block; }
   $("gotoBtn").addEventListener("click", () => { const n = $("gotoNum").value.trim(); if (n && cueList()) live("cuegotonum", cueList(), n); });
   $("gotoNum").addEventListener("keydown", (e) => { if (e.key === "Enter") $("gotoBtn").click(); });
   $("manualMode").addEventListener("click", () => live("cuemanualmode", manualMode ? 0 : 1));
-  $("manualFader").addEventListener("input", () => live("cuemanual", $("manualFader").value));
+  // GO à mão: the first move starts the next cue, the fader drives it to the end
+  let manualActive = false;
+  function bindGoFader(el) {
+    let dragging = false;
+    const paint = () => el.style.setProperty("--p", el.value + "%");
+    el.addEventListener("pointerdown", () => { dragging = true; });
+    el.addEventListener("input", () => { dragging = true; paint(); if (cueList()) live("cuemanualgo", cueList(), el.value); });
+    const end = () => {
+      dragging = false;
+      // finished (or nothing started): back to 0, ready for the next cue
+      if (+el.value >= 100 || !manualActive) setTimeout(() => { if (!dragging) { el.value = 0; paint(); } }, 250);
+    };
+    for (const ev of ["pointerup", "pointercancel", "change", "touchend"]) el.addEventListener(ev, end);
+    el.goFaderSync = () => { if (!dragging && !manualActive && +el.value !== 0) { el.value = 0; paint(); } };
+    paint();
+  }
+  bindGoFader($("manualFader")); bindGoFader($("smFader"));
   $("cueUpdate").addEventListener("click", () => {
     if (cueList() && window.confirm("Gravar o Live por cima da cue que está em palco?")) live("cueupdate", cueList());
   });
@@ -1736,12 +1794,14 @@ body.emergency #emergBanner { display: block; }
     $("cueClock").textContent = "Espetáculo " + (showStart ? mmss(now - showStart) : "00:00") + " · Nesta cue " + (cueStart ? mmss(now - cueStart) : "00:00");
   }, 500);
   function applyCueFlags(p) {
-    const paused = p[5] === "1", mode = p[6] === "1", manualActive = p[7] === "1";
+    const paused = p[5] === "1", mode = p[6] === "1";
+    manualActive = p[7] === "1";
     manualMode = mode; workLight = p[8] === "1";
     $("cueHold").classList.toggle("on", paused); $("cueHold").textContent = paused ? "RESUME" : "HOLD";
     $("manualMode").classList.toggle("on", mode); $("manualMode").textContent = "FADE MANUAL: " + (mode ? "SIM" : "NÃO");
-    $("manualFader").disabled = !manualActive;
-    if (!manualActive && document.activeElement !== $("manualFader")) $("manualFader").value = 0;
+    $("manualFader").goFaderSync(); $("smFader").goFaderSync();
+    onIntervalState(p);
+    if (+p[3] !== lastIndex && +p[3] < 0 && cueList()) setTimeout(() => live("showlog", cueList()), 300);
     $("workLight").classList.toggle("on", workLight);
     if (p.length > 10 && ((p[9] === "1") !== reh.on || (p[10] === "1") !== reh.quick || +p[3] !== lastIndex) && cueList())
       live("rehearsal", "get", cueList());
@@ -1882,6 +1942,65 @@ body.emergency #emergBanner { display: block; }
     $("showCheckCard").style.display = "";
   }
   $("showCheckBtn").addEventListener("click", () => { if (cueList()) live("showcheck", cueList()); });
+
+  /* Interval / countdown */
+  let intEnd = 0, intTotal = 0, intWarned = 0;
+  try { const m = localStorage.getItem("live.intMin"); if (m) $("intMin").value = m; $("intLight").checked = localStorage.getItem("live.intLight") === "1"; } catch (e) {}
+  const saveInt = () => { try { localStorage.setItem("live.intMin", $("intMin").value); localStorage.setItem("live.intLight", $("intLight").checked ? "1" : "0"); } catch (e) {} };
+  function onIntervalState(p) {
+    if (p.length <= 13) return;
+    if (p[11] === "") { intEnd = 0; intTotal = 0; }
+    else { intEnd = Date.now() + (+p[11]) * 1000; intTotal = +p[12]; }
+    renderInterval();
+  }
+  const fmtClock = (s) => { const neg = s < 0; s = Math.abs(s); return (neg ? "+" : "") + (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0"); };
+  function renderInterval() {
+    const running = intEnd > 0;
+    const left = running ? Math.ceil((intEnd - Date.now()) / 1000) : 0;
+    const shown = left >= 0 ? left : -Math.floor((Date.now() - intEnd) / 1000);
+    $("intClock").textContent = running ? (left >= 0 ? fmtClock(left) : fmtClock(-shown)) : "--:--";
+    $("intClock").style.color = !running ? "" : left <= 0 ? "#ff5a5a" : left <= 60 ? "#ff9a3c" : "var(--warn)";
+    $("intInfo").textContent = running ? (left > 0 ? "A contar " + fmtClock(intTotal) + "." : "ACABOU — a contar o atraso. Carrega PARAR quando a peça recomeçar.")
+                                       : "Escolhe os minutos e INICIAR. Aparece em grande no modo espetáculo; quando acaba pisca e continua a contar o atraso.";
+    const b = $("smInt");
+    b.classList.toggle("on", running); b.classList.toggle("soon", running && left > 0 && left <= 60); b.classList.toggle("over", running && left <= 0);
+    $("smIntLabel").textContent = left <= 0 && running ? "ACABOU" : "INTERVALO";
+    $("smIntT").textContent = $("intClock").textContent;
+    if (running && left <= 60 && left > 0 && intWarned < 1) { intWarned = 1; try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
+    if (running && left <= 0 && intWarned < 2) { intWarned = 2; try { navigator.vibrate && navigator.vibrate([400, 150, 400, 150, 400]); } catch (e) {} }
+    if (!running) intWarned = 0;
+  }
+  setInterval(renderInterval, 250);
+  const startInterval = (min) => {
+    const m = Math.max(0.5, +min || +$("intMin").value || 15);
+    $("intMin").value = m; saveInt(); intWarned = 0;
+    live("interval", "start", Math.round(m * 60), $("intLight").checked ? 1 : 0);
+  };
+  $("intStart").addEventListener("click", () => startInterval());
+  document.querySelectorAll("[data-int]").forEach((b) => b.addEventListener("click", () => { $("intMin").value = b.dataset.int; saveInt(); }));
+  $("intMin").addEventListener("change", saveInt); $("intLight").addEventListener("change", saveInt);
+  $("intPlus").addEventListener("click", () => live("interval", "add", 60));
+  $("intMinus").addEventListener("click", () => live("interval", "add", -60));
+  $("intStop").addEventListener("click", () => live("interval", "stop"));
+  $("smIntPlus").addEventListener("click", () => live("interval", "add", 60));
+  $("smIntStop").addEventListener("click", () => live("interval", "stop"));
+  $("smIntBtn").addEventListener("click", () => { if (intEnd) return; if (window.confirm("Começar intervalo de " + $("intMin").value + " min?")) startInterval(); });
+
+  /* Show log */
+  function onShowLog(fid, list) {
+    if (fid !== cueList()) return;
+    const box = $("showLogList"); box.innerHTML = "";
+    if (!list.length) { box.textContent = "Ainda sem registos. Começa sozinho no primeiro GO e acaba no RELEASE."; return; }
+    for (const it of list.slice().reverse()) {
+      const line = document.createElement("div");
+      line.style.cssText = "display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--line)";
+      const t = document.createElement("div"); t.style.flex = "1";
+      t.textContent = it.start + " · " + (it.rehearsal ? "ensaio" : "espetáculo") + " · " + fmtClock(Math.round(it.secs)) + " · " + it.gos + " GO" + (it.backs ? " · " + it.backs + " BACK" : "") + (it.live ? " · a decorrer" : "");
+      const v = document.createElement("button"); v.className = "btn"; v.style.cssText = "padding:4px 10px;min-width:0"; v.textContent = "VER";
+      v.onclick = () => window.open("/showlog/" + fid + "/" + it.k, "_blank");
+      line.append(t, v); box.appendChild(line);
+    }
+  }
 
   /* ----------------------------- Test ------------------------------ */
   let fixtures = [];

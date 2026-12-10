@@ -278,6 +278,17 @@ public:
      *  repeated numbers, cue lines missing, Guião out of date, open notes... */
     QString showCheckMessage(quint32 fid);
 
+    /** Show log: every cue change of a performance (time, GO/BACK/jump,
+     *  intervals), kept in the project for the last 10 performances */
+    void trackShow();
+    QString showLogMessage(quint32 fid);
+    static QString showLogHtml(Doc *doc, quint32 fid, int which);
+
+    /** Interval / countdown timer: @a secs to go, optional work light */
+    QString intervalCommand(const QStringList &args);
+    /** Seconds left (negative: overtime), or INT_MIN when not running */
+    int intervalLeft() const;
+
 private:
     QJsonObject rehearsalData() const;
     void setRehearsalData(const QJsonObject &data);
@@ -288,6 +299,20 @@ private:
     int m_rehIndex = -1;
     qint64 m_rehCueStart = 0;
     int m_rehAdvanced = 0;
+
+    // show log
+    quint32 m_showList = 0xFFFFFFFF;
+    int m_showIndex = -1;
+    qint64 m_showStartMs = -1;     //! engine clock of the first cue
+    int m_showSlot = -1;           //! index in the stored list of this list
+    QJsonObject m_show;
+
+    // interval timer
+    qint64 m_intEndMs = 0;         //! epoch ms; 0 = not running
+    int m_intTotal = 0;
+    bool m_intLight = false;
+    bool m_intPrevWorkLight = false;
+    qint64 m_intStartMs = 0;       //! epoch ms
 
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);

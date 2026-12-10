@@ -554,6 +554,16 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = WebAccessLive::cueSheetHtml(m_doc, reqUrl.mid(10).toUInt());
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl.startsWith("/showlog/"))
+    {
+        // show report: /showlog/<cue list id>[/<which, -1 = last>]
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        const QStringList parts = reqUrl.mid(9).split('/');
+        content = WebAccessLive::showLogHtml(m_doc, parts.value(0).toUInt(),
+                                             parts.count() > 1 ? parts.at(1).toInt() : -1);
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl == "/player")
     {
         // the music player of the sound PC: the lights follow it
