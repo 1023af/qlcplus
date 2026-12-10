@@ -2612,7 +2612,7 @@ void WebAccessLive_Test::preshowAndAgenda()
 
     // blue at 50%, fading in over 0.4 s; the light out of the play stays dark
     QString msg = live.handleCommand(QStringList() << "preshow" << "on" << "#0000ff" << "128" << "0.4");
-    QVERIFY(msg.startsWith("LIVE|agenda|"));
+    QVERIFY(msg.startsWith("LIVE|preshow|"));
     QTest::qWait(200);
     const int mid = frame(2);
     QVERIFY2(mid > 20 && mid < 110, qPrintable(QString::number(mid)));
@@ -2632,16 +2632,17 @@ void WebAccessLive_Test::preshowAndAgenda()
     QCOMPARE(live.handleCommand(QStringList() << "cuestate").split('|').at(15), QString("0"));
     live.handleCommand(QStringList() << "cuerelease");
 
-    // agenda: invalid times / actions are dropped, at most 10
-    const QString items = R"([{"time":"20:45","action":"on","color":"#ffb040","level":90,"fade":5,"enabled":true},
-                             {"time":"25:00","action":"on"},{"time":"21:00","action":"dance"},
-                             {"time":"21:05","action":"off","fade":-3,"enabled":false}])";
-    msg = live.handleCommand(QStringList() << "agenda" << "set" << items);
-    const QJsonArray got = QJsonDocument::fromJson(msg.mid(12).toUtf8()).object().value("items").toArray();
-    QCOMPARE(got.count(), 2);
-    QCOMPARE(got.at(0).toObject().value("color").toString(), QString("#ffb040"));
-    QCOMPARE(got.at(1).toObject().value("fade").toDouble(), 0.0);
-    QVERIFY(m_doc->extraData("live.agenda").contains("20:45"));
-    m_doc->setExtraData("live.agenda", QString());
+    // the choice (colour, level, fade) is kept in the project; bad values are fixed
+    msg = live.handleCommand(QStringList() << "preshow" << "save" << R"({"color":"#ffb040","level":999,"fade":-3})");
+    QVERIFY(msg.startsWith("LIVE|preshow|"));
+    const QJsonObject saved = QJsonDocument::fromJson(msg.mid(13).toUtf8()).object().value("saved").toObject();
+    QCOMPARE(saved.value("color").toString(), QString("#ffb040"));
+    QCOMPARE(saved.value("level").toInt(), 255);
+    QCOMPARE(saved.value("fade").toDouble(), 0.0);
+    QVERIFY(m_doc->extraData("live.preshow").contains("ffb040"));
+    // the old time-of-day agenda is gone: the command does nothing
+    QVERIFY(live.handleCommand(QStringList() << "agenda" << "get").isEmpty() ||
+            !live.handleCommand(QStringList() << "agenda" << "get").startsWith("LIVE|agenda"));
+    m_doc->setExtraData("live.preshow", QString());
     m_doc->setExtraData("live.script", QString());
 }

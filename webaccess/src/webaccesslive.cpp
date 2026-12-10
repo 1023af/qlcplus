@@ -128,16 +128,10 @@ WebAccessLive::WebAccessLive(Doc *doc)
     Q_ASSERT(m_doc != nullptr);
     m_doc->masterTimer()->registerDMXSource(this);
 
-    // the agenda checks the clock every few seconds (pre-show look at 20:45...)
-    m_agendaTimer = new QTimer();
-    m_agendaTimer->setInterval(5000);
-    QObject::connect(m_agendaTimer, &QTimer::timeout, [this]() { agendaTick(); });
-    m_agendaTimer->start();
 }
 
 WebAccessLive::~WebAccessLive()
 {
-    delete m_agendaTimer;
     delete m_autoTimer;
     delete m_panicTimer;
     delete m_startTimer;
@@ -2521,42 +2515,23 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     }
     else if (cmd == "preshow")
     {
-        // preshow|on|#color|level|fadeSecs   preshow|off|fadeSecs
+        // preshow|on|#color|level|fadeSecs   preshow|off|fadeSecs   preshow|get
+        // preshow|save|{"color","level","fade"}: the choice kept in the project
         if (arg(1) == "on")
             setPreshow(true, arg(2), arg(3).isEmpty() ? m_preLevel : arg(3).toInt(),
                        int(qBound(0.0, arg(4).toDouble(), 120.0) * 1000));
-        else
+        else if (arg(1) == "off")
             setPreshow(false, QString(), 0, int(qBound(0.0, arg(2).isEmpty() ? 3.0 : arg(2).toDouble(), 120.0) * 1000));
-        return agendaMessage();
-    }
-    else if (cmd == "agenda")
-    {
-        // agenda|get   agenda|set|<json array of {time,action,color,level,fade,enabled}>
-        if (arg(1) == "set")
+        else if (arg(1) == "save")
         {
-            const QJsonArray in = QJsonDocument::fromJson(args.mid(2).join("|").toUtf8()).array();
-            QJsonArray out;
-            static const QRegularExpression hhmm("^([01]\\d|2[0-3]):[0-5]\\d$");
-            for (const QJsonValue &v : in)
-            {
-                const QJsonObject o = v.toObject();
-                const QString time = o.value("time").toString().trimmed();
-                const QString action = o.value("action").toString();
-                if (!hhmm.match(time).hasMatch() || (action != "on" && action != "off"))
-                    continue;
-                const QColor c(o.value("color").toString());
-                out.append(QJsonObject{ { "time", time }, { "action", action },
-                                        { "color", c.isValid() ? c.name() : QString("#1a3cff") },
-                                        { "level", qBound(0, o.value("level").toInt(100), 255) },
-                                        { "fade", qBound(0.0, o.value("fade").toDouble(5), 120.0) },
-                                        { "enabled", o.value("enabled").toBool() } });
-                if (out.count() >= 10)
-                    break;
-            }
-            m_doc->setExtraData("live.agenda", out.isEmpty() ? QString()
-                                : QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact)));
+            const QJsonObject in = QJsonDocument::fromJson(args.mid(2).join("|").toUtf8()).object();
+            const QColor c(in.value("color").toString());
+            const QJsonObject o{ { "color", c.isValid() ? c.name() : QString("#1a3cff") },
+                                 { "level", qBound(0, in.value("level").toInt(100), 255) },
+                                 { "fade", qBound(0.0, in.value("fade").toDouble(5), 120.0) } };
+            m_doc->setExtraData("live.preshow", QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
         }
-        return agendaMessage();
+        return preshowMessage();
     }
     else if (cmd == "cueview")
         return cueViewMessage();
@@ -4743,7 +4718,7 @@ QString WebAccessLive::cueViewMessage()
 }
 
 /*********************************************************************
- * Pre-show look and agenda
+ * Pre-show look
  *********************************************************************/
 double WebAccessLive::preshowAlpha(qint64 now) const
 {
@@ -4783,49 +4758,14 @@ void WebAccessLive::setPreshow(bool on, const QString &color, int level, int fad
     m_preFadeMs = qMax(0, fadeMs);
 }
 
-void WebAccessLive::agendaTick()
+QString WebAccessLive::preshowMessage()
 {
-    const QJsonArray items = QJsonDocument::fromJson(m_doc->extraData("live.agenda").toUtf8()).array();
-    if (items.isEmpty())
-        return;
-    const QDateTime now = QDateTime::currentDateTime();
-    const QString hhmm = now.toString("HH:mm");
-    for (int i = 0; i < items.count(); i++)
-    {
-        const QJsonObject o = items.at(i).toObject();
-        if (!o.value("enabled").toBool() || o.value("time").toString() != hhmm)
-            continue;
-        const QString key = QString("%1|%2|%3").arg(i).arg(o.value("action").toString(), now.toString("yyyy-MM-dd HH:mm"));
-        if (m_agendaFired.contains(key))
-            continue;
-        m_agendaFired.insert(key);
-        const int fadeMs = int(o.value("fade").toDouble(5) * 1000);
-        if (o.value("action").toString() == "on")
-        {
-            // never over a play already running: the pre-show is for before it
-            bool playing;
-            {
-                QMutexLocker locker(&m_mutex);
-                playing = m_cueEngine.currentIndex() >= 0;
-            }
-            if (!playing)
-                setPreshow(true, o.value("color").toString(), o.value("level").toInt(100), fadeMs);
-        }
-        else
-            setPreshow(false, QString(), 0, fadeMs);
-    }
-}
-
-QString WebAccessLive::agendaMessage()
-{
-    QJsonObject o;
-    o["items"] = QJsonDocument::fromJson(m_doc->extraData("live.agenda").toUtf8()).array();
+    QJsonObject o{ { "saved", QJsonDocument::fromJson(m_doc->extraData("live.preshow").toUtf8()).object() } };
     {
         QMutexLocker locker(&m_mutex);
         o["on"] = m_preTarget;
         o["color"] = m_preColor;
         o["level"] = m_preLevel;
     }
-    o["now"] = QTime::currentTime().toString("HH:mm:ss");
-    return "LIVE|agenda|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    return "LIVE|preshow|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

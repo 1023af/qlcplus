@@ -336,7 +336,7 @@ private:
     quint32 m_startList = 0xFFFFFFFF;
 
     // pre-show look (audience coming in): a colour on the lights of the play,
-    // switched on/off by hand or at a time of the day (agenda)
+    // switched on by hand, off by hand / by "Começar peça" / by a GO
     QMap<QPair<quint32, quint32>, uchar> m_preValues;
     QString m_preColor = "#1a3cff";
     int m_preLevel = 100;
@@ -344,13 +344,10 @@ private:
     double m_preFrom = 0;           //! alpha when the last change started
     qint64 m_preT0 = 0;
     int m_preFadeMs = 0;
-    QTimer *m_agendaTimer = nullptr;
-    QSet<QString> m_agendaFired;
     double preshowAlpha(qint64 now) const;
     void setPreshow(bool on, const QString &color, int level, int fadeMs);
-    void agendaTick();
 public:
-    QString agendaMessage();
+    QString preshowMessage();
 private:
 
 private:
