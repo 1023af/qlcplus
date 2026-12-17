@@ -348,7 +348,15 @@ private:
     void setPreshow(bool on, const QString &color, int level, int fadeMs);
 public:
     QString preshowMessage();
+    /** Scene pads (Dança, Calmo, Onda, Tudo preto...): one tap, all the lights
+     *  of the play; the recipes can be changed and are kept in the project */
+    QString padCommand(const QStringList &args);
+    QString padsMessage() const;
 private:
+    QString m_pad;                  //! active pad id, empty = none
+    QSet<quint32> m_padTargets;     //! lights a pad rules (dimmers too, not merged)
+    QSet<quint32> m_padOverride;    //! copy for the MasterTimer thread
+    QList<const Fixture *> orderedFixtures() const;   //! left to right on the stage plot
 
 private:
     QString cueCommand(const QString &cmd, const QStringList &args);
@@ -489,6 +497,7 @@ private:
         QSet<quint32> dimBlocked;    //! under strobe/blinder: no dimmer effect
         bool dimBlockAll = false;
         QMap<quint32, FxLook> looks;   //! Lights tab effects and transitions
+        QList<quint32> order;          //! fixtures left to right on the stage plot
     } m_dyn;
     bool m_dynamic;              //! a movement or dimmer effect is running
     QElapsedTimer m_dynamicClock;

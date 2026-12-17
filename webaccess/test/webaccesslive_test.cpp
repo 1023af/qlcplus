@@ -2646,3 +2646,99 @@ void WebAccessLive_Test::preshowAndAgenda()
     m_doc->setExtraData("live.preshow", QString());
     m_doc->setExtraData("live.script", QString());
 }
+
+void WebAccessLive_Test::scenePads()
+{
+    // lights like the BT270: dimmer + RGB
+    auto rig = [&]() {
+        QList<QLCChannel*> chans;
+        chans << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour)
+              << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red)
+              << makeChannel("Green", QLCChannel::Intensity, QLCChannel::Green)
+              << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+        return chans;
+    };
+    buildCustom(m_doc, 0, rig());
+    buildCustom(m_doc, 4, rig());
+    Fixture *out = buildCustom(m_doc, 8, rig());
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([{"title":"Abre","color":"ff0000","level":255,"fade":0}])").array();
+    QJsonObject script{ { "title", "Pads" }, { "design", scenes }, { "out", QJsonArray{ int(out->id()) } } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Pads", nullptr, script);
+    InputOutputMap *io = m_doc->inputOutputMap();
+    io->setBlackout(false);
+    WebAccessLive live(m_doc);
+    auto frame = [&]()
+    {
+        QList<Universe*> unis = io->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        QByteArray v = unis.at(0)->preGMValues().left(12);
+        io->releaseUniverses(false);
+        return v;
+    };
+    auto at = [](const QByteArray &f, int ch) { return int(uchar(f.at(ch))); };
+    auto state = [&](int field) { return live.handleCommand(QStringList() << "state").split('|').value(field); };
+
+    // cue 1 on stage: red, full
+    live.handleCommand(QStringList() << "cuego" << QString::number(id));
+    QByteArray f = frame();
+    QCOMPARE(at(f, 0), 255);
+    QCOMPARE(at(f, 1), 255);
+
+    // Tudo preto: every intensity channel of the play at 0, over the cue; no blackout
+    QString msg = live.handleCommand(QStringList() << "pad" << "preto" << "0");
+    QVERIFY(msg.startsWith("LIVE|pads|preto|"));
+    f = frame(); f = frame();
+    for (int ch = 0; ch < 8; ch++)
+        QCOMPARE(at(f, ch), 0);
+    QVERIFY(!io->blackout());
+    QCOMPARE(state(21), QString("preto"));
+
+    // Dança after Tudo preto lights up (autopilot on the lights of the play only)
+    live.handleCommand(QStringList() << "pad" << "danca" << "0");
+    f = frame();
+    QCOMPARE(at(f, 0), 255);
+    QVERIFY(at(f, 1) + at(f, 2) + at(f, 3) > 0);
+    QCOMPARE(state(17), QString("1"));                          // autopilot on
+    QCOMPARE(at(f, 8), 0);                                      // "Fora da peça" untouched
+
+    // Calmo: the autopilot of Dança stops; blue / purple by zone
+    live.handleCommand(QStringList() << "pad" << "calmo" << "0");
+    QCOMPARE(state(17), QString("0"));
+    QCOMPARE(state(21), QString("calmo"));
+
+    // a recipe changed and kept in the project; bad values are fixed or dropped
+    msg = live.handleCommand(QStringList() << "pad" << "save" << "venia" << R"({"color":"#00ff00","level":999,"speed":-4,"color2":"nope"})");
+    QJsonArray pads = QJsonDocument::fromJson(msg.section('|', 3).toUtf8()).array();
+    QJsonObject venia;
+    for (const QJsonValue &v : pads)
+        if (v.toObject().value("id").toString() == "venia")
+            venia = v.toObject();
+    QCOMPARE(venia.value("color").toString(), QString("#00ff00"));
+    QCOMPARE(venia.value("level").toInt(), 255);
+    QCOMPARE(venia.value("speed").toInt(), 0);
+    QCOMPARE(venia.value("changed").toBool(), true);
+    live.handleCommand(QStringList() << "pad" << "venia" << "0");
+    f = frame();
+    QCOMPARE(at(f, 2), 255);                                    // green, as saved
+    QCOMPARE(at(f, 1), 0);
+    live.handleCommand(QStringList() << "pad" << "reset" << "venia");
+    QVERIFY(!m_doc->extraData("live.pads").contains("venia"));
+
+    // tapping the active pad again: back to the cue (sneak), no override left
+    live.handleCommand(QStringList() << "pad" << "venia" << "0");
+    live.handleCommand(QStringList() << "pad" << "venia" << "0.2");
+    QCOMPARE(state(21), QString());
+    QTest::qWait(350);
+    frame(); f = frame();
+    QCOMPARE(at(f, 1), 255);                                    // red cue again
+    QCOMPARE(at(f, 2), 0);
+
+    // unknown pad / bad fade: nothing breaks
+    QVERIFY(live.handleCommand(QStringList() << "pad" << "xyz" << "abc").startsWith("LIVE|pads|"));
+    QVERIFY(live.handleCommand(QStringList() << "pad").startsWith("LIVE|pads|"));
+    live.handleCommand(QStringList() << "cuerelease");
+    m_doc->setExtraData("live.script", QString());
+    m_doc->setExtraData("live.pads", QString());
+}

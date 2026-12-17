@@ -88,6 +88,7 @@ private slots:
     void startPlayCueViewAndCascade();
     void gotoTimeInput();
     void preshowAndAgenda();
+    void scenePads();
 
 private:
     Fixture *buildLed(quint32 address);

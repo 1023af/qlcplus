@@ -1416,7 +1416,15 @@ QMap<QPair<quint32, quint32>, uchar> WebAccessLive::dynamicValues(qint64 ms) con
     const double seconds = double(ms) / 1000.0;
 
     QList<const Fixture*> movers, lights;
-    for (const Fixture *fxi : m_doc->fixtures())
+    // left to right as on the stage plot: a wave or a chase runs across the stage
+    QList<const Fixture*> fixtures;
+    for (quint32 id : m_dyn.order)
+        if (const Fixture *f = m_doc->fixture(id))
+            fixtures.append(f);
+    if (fixtures.isEmpty())
+        for (const Fixture *f : m_doc->fixtures())
+            fixtures.append(f);
+    for (const Fixture *fxi : std::as_const(fixtures))
     {
         if (hasPanTilt(fxi) && inTargets(m_dyn.moveTargets, fxi->id()))
             movers.append(fxi);
@@ -1547,7 +1555,11 @@ void WebAccessLive::rebuild()
             ++it;
     }
     QMap<int, int> perEffect;
-    for (const Fixture *fxi : m_doc->fixtures())
+    // effects that travel (wave, chase...) go left to right as on the stage plot
+    const QList<const Fixture *> ordered = orderedFixtures();
+    for (const Fixture *f : ordered)
+        dyn.order.append(f->id());
+    for (const Fixture *fxi : ordered)
     {
         const quint32 id = fxi->id();
         const bool fx = m_effects.contains(id);
@@ -1589,6 +1601,7 @@ void WebAccessLive::rebuild()
 
     QMutexLocker locker(&m_mutex);
     m_values = values;
+    m_padOverride = m_pad.isEmpty() ? QSet<quint32>() : m_padTargets;
     m_workLightActive = m_workLight;
     m_dyn = dyn;
     if (dynamic && !m_dynamic)
@@ -1669,6 +1682,7 @@ void WebAccessLive::setColor(const QString &hex)
 
 void WebAccessLive::releaseAll()
 {
+    m_pad.clear();
     stopAutoAndBuild();
     m_strobe = false;
     m_blinder = false;
@@ -2027,8 +2041,10 @@ void WebAccessLive::writeDMX(MasterTimer *timer, QList<Universe*> universes)
             vit.next();
             const Fixture *fxi = m_doc->fixture(vit.key().first);
             const QLCChannel *ch = fxi ? fxi->channel(vit.key().second) : nullptr;
+            // a scene pad is the look: its dimmers rule too (else "Tudo preto"
+            // or a soft pad could not take light away from a cue)
             write(vit.key().first, vit.key().second, vit.value(),
-                  !m_emergency && ch != nullptr && isDimmer(ch));
+                  !m_emergency && ch != nullptr && isDimmer(ch) && !m_padOverride.contains(vit.key().first));
         }
     }
 
@@ -2178,7 +2194,8 @@ QString WebAccessLive::stateMessage() const
             .arg(m_autoOn ? 1 : 0)
             .arg(m_autoBars)
             .arg(m_autoStyle)
-            .arg(m_buildOn ? 1 : 0);
+            .arg(m_buildOn ? 1 : 0)
+            + "|" + m_pad;
 }
 
 QString WebAccessLive::functionsMessage() const
@@ -2513,6 +2530,10 @@ QString WebAccessLive::handleCommand(const QStringList &args)
         trackRehearsal();
         return QString();
     }
+    else if (cmd == "pad")
+        return padCommand(args);
+    else if (cmd == "padget")
+        return padsMessage();
     else if (cmd == "preshow")
     {
         // preshow|on|#color|level|fadeSecs   preshow|off|fadeSecs   preshow|get
@@ -4768,4 +4789,229 @@ QString WebAccessLive::preshowMessage()
         o["level"] = m_preLevel;
     }
     return "LIVE|preshow|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+/*********************************************************************
+ * Scene pads
+ *********************************************************************/
+QList<const Fixture *> WebAccessLive::orderedFixtures() const
+{
+    QList<const Fixture *> list;
+    for (const Fixture *f : m_doc->fixtures())
+        list.append(f);
+    std::sort(list.begin(), list.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    // the stage plot of the Palco tab: {"fixtures":{"<id>":{"x":..,"y":..}}}
+    const QJsonObject pos = QJsonDocument::fromJson(m_doc->extraData("live.stage").toUtf8()).object()
+                                .value("fixtures").toObject();
+    bool all = !list.isEmpty();
+    for (const Fixture *f : std::as_const(list))
+        all = all && pos.value(QString::number(f->id())).toObject().contains("x");
+    if (all)
+        std::stable_sort(list.begin(), list.end(), [&pos](const Fixture *a, const Fixture *b)
+        {
+            return pos.value(QString::number(a->id())).toObject().value("x").toDouble() <
+                   pos.value(QString::number(b->id())).toObject().value("x").toDouble();
+        });
+    return list;
+}
+
+namespace
+{
+struct PadRecipe
+{
+    const char *id;
+    const char *icon;
+    const char *name;
+    const char *color;      //! zone 1 (or every light)
+    const char *color2;     //! the other zones; empty = same as color
+    int level;              //! 0-255
+    int effect;             //! WebAccessLive::FxEffect
+    int speed;              //! 0-255
+    const char *special;    //! "auto" (autopilot festa), "sparkle" (dimmer sparkle), ""
+};
+
+// effect numbers: 0 none, 2 breathe, 3 rainbow, 4 candle, 5 fire, 6 lightning
+const PadRecipe padRecipes[] = {
+    { "danca",    "🕺", "Dança",       "",        "",        255, 0, 200, "auto" },
+    { "calmo",    "😌", "Calmo",       "#1a3cff", "#5a2cff", 110, 2,  40, "" },
+    { "onda",     "🌊", "Onda",        "#00a0ff", "#1a3cff", 255, 0,  70, "wave" },
+    { "preto",    "⬛", "Tudo preto",  "#000000", "",          0, 0, 128, "" },
+    { "arcoiris", "🌈", "Arco-íris",   "",        "",        255, 3,  60, "" },
+    { "fogo",     "🔥", "Fogo",        "#ff6a20", "",        255, 5, 128, "" },
+    { "velas",    "🕯️", "Velas",       "#ffb040", "",        180, 4, 100, "" },
+    { "natal",    "🎄", "Natal",       "#ff0000", "#00ff00", 255, 0, 128, "" },
+    { "neve",     "❄️", "Neve",        "#ffffff", "#00ffff", 200, 0, 140, "sparkle" },
+    { "romantico","💖", "Romântico",   "#ff3c8c", "#5a2cff", 160, 2,  35, "" },
+    { "trovoada", "⛈️", "Trovoada",    "#9fb4ff", "",        255, 6, 128, "" },
+    { "venia",    "👏", "Vénia",       "#ffd9a0", "",        255, 0, 128, "" },
+};
+
+const PadRecipe *padRecipe(const QString &id)
+{
+    for (const PadRecipe &r : padRecipes)
+        if (id == QLatin1String(r.id))
+            return &r;
+    return nullptr;
+}
+}
+
+QString WebAccessLive::padsMessage() const
+{
+    // the recipes as they are now: the defaults with what was changed in the project
+    const QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.pads").toUtf8()).object();
+    QJsonArray pads;
+    for (const PadRecipe &r : padRecipes)
+    {
+        const QJsonObject o = saved.value(r.id).toObject();
+        pads.append(QJsonObject{
+            { "id", r.id }, { "icon", QString::fromUtf8(r.icon) }, { "name", QString::fromUtf8(r.name) },
+            { "color", o.value("color").toString(r.color) }, { "color2", o.value("color2").toString(r.color2) },
+            { "level", o.value("level").toInt(r.level) }, { "speed", o.value("speed").toInt(r.speed) },
+            { "effect", r.effect }, { "special", r.special }, { "changed", !o.isEmpty() } });
+    }
+    return "LIVE|pads|" + m_pad + "|" + QString::fromUtf8(QJsonDocument(pads).toJson(QJsonDocument::Compact));
+}
+
+QString WebAccessLive::padCommand(const QStringList &args)
+{
+    // pad|<id>|<fade s>   pad|off|<fade s>   pad|save|<id>|{color,color2,level,speed}   pad|reset|<id or all>
+    auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
+    const QString id = arg(1);
+
+    if (id == "save" || id == "reset")
+    {
+        QJsonObject saved = QJsonDocument::fromJson(m_doc->extraData("live.pads").toUtf8()).object();
+        if (id == "reset")
+        {
+            if (arg(2) == "all")
+                saved = QJsonObject();
+            else
+                saved.remove(arg(2));
+        }
+        else if (padRecipe(arg(2)) != nullptr)
+        {
+            const QJsonObject in = QJsonDocument::fromJson(args.mid(3).join("|").toUtf8()).object();
+            QJsonObject o;
+            for (const char *key : { "color", "color2" })
+            {
+                const QString hex = in.value(key).toString();
+                if (hex.isEmpty())
+                    o[key] = QString();
+                else if (QColor(hex).isValid())
+                    o[key] = QColor(hex).name();
+            }
+            if (in.contains("level"))
+                o["level"] = qBound(0, in.value("level").toInt(), 255);
+            if (in.contains("speed"))
+                o["speed"] = qBound(0, in.value("speed").toInt(), 255);
+            saved[arg(2)] = o;
+        }
+        m_doc->setExtraData("live.pads", saved.isEmpty() ? QString()
+                            : QString::fromUtf8(QJsonDocument(saved).toJson(QJsonDocument::Compact)));
+        // a pad that is on takes its new recipe at once
+        if (!m_pad.isEmpty())
+            return padCommand(QStringList() << "pad" << m_pad << "1");
+        return padsMessage();
+    }
+
+    bool ok = false;
+    double fadeSecs = arg(2).toDouble(&ok);
+    if (!ok || fadeSecs < 0 || fadeSecs != fadeSecs)
+        fadeSecs = 1.0;
+    fadeSecs = qMin(fadeSecs, 30.0);
+
+    // tapping the pad that is on (or "off") hands the lights back to the show
+    if (id == "off" || (!id.isEmpty() && id == m_pad))
+    {
+        handleCommand(QStringList() << "sneak" << QString::number(fadeSecs));
+        m_pad.clear();
+        return padsMessage();
+    }
+    const PadRecipe *r = padRecipe(id);
+    if (r == nullptr)
+        return padsMessage();
+
+    // the recipe as changed in the project
+    const QJsonObject o = QJsonDocument::fromJson(m_doc->extraData("live.pads").toUtf8()).object().value(r->id).toObject();
+    const QColor c1(o.value("color").toString(r->color));
+    QColor c2(o.value("color2").toString(r->color2));
+    if (!c2.isValid())
+        c2 = c1;
+    const int level = qBound(0, o.value("level").toInt(r->level), 255);
+    const int speed = qBound(0, o.value("speed").toInt(r->speed), 255);
+
+    // the lights of the play (not "Fora da peça"), zone 1 / the others
+    QList<Fixture *> sorted = m_doc->fixtures();
+    std::sort(sorted.begin(), sorted.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
+    const QJsonObject script = QJsonDocument::fromJson(m_doc->extraData("live.script").toUtf8()).object();
+    const QList<int> zones = designZoneMap(sorted, script);
+    QList<quint32> targets;
+    QSet<quint32> firstZone;
+    for (int k = 0; k < sorted.count(); k++)
+    {
+        if (zones.value(k, 0) < 0)
+            continue;
+        targets.append(sorted.at(k)->id());
+        if (zones.value(k, 0) == 0)
+            firstZone.insert(sorted.at(k)->id());
+    }
+
+    // whatever the last pad (or the DJ) started stops: one look at a time.
+    // Never the blackout: it is global and would keep the next pad dark
+    stopAutoAndBuild();
+    m_dimFxMode = DimFxNone;
+    m_dimTargets.clear();
+    m_moveMode = MoveNone;
+    m_moveTargets.clear();
+    m_strobe = false;
+    m_blinder = false;
+
+    const int keepFade = m_fxFadeMs;
+    m_fxFadeMs = int(fadeSecs * 1000);
+    const qint64 now = m_fxClock.elapsed();
+    for (quint32 fid : std::as_const(targets))
+    {
+        if (m_fxFadeMs > 0)
+        {
+            FxLook from;
+            from.fromColor = m_colors.value(fid);
+            from.fromLevel = m_levels.contains(fid) ? int(m_levels.value(fid)) : -1;
+            from.fadeStart = now;
+            from.fadeMs = m_fxFadeMs;
+            m_fades[fid] = from;
+        }
+        const QColor c = firstZone.contains(fid) ? c1 : c2;
+        if (c.isValid())
+            m_colors[fid] = c;
+        else if (QLatin1String(r->special) != QLatin1String("auto"))
+            m_colors.remove(fid);
+        m_levels[fid] = uchar(level);
+        if (r->effect == FxNone)
+            m_effects.remove(fid);
+        else
+            m_effects[fid] = qMakePair(r->effect, speed);
+    }
+    m_fxFadeMs = keepFade;
+
+    QStringList ids;
+    for (quint32 fid : std::as_const(targets))
+        ids << QString::number(fid);
+    if (QLatin1String(r->special) == QLatin1String("auto"))
+    {
+        // the autopilot changes the colours on its own, every bar of the tempo
+        // (120 BPM without TAP); its targets are the lights of the play
+        // speed: fast = a new look every bar, slower = every 2 or 4 bars
+        setAuto(true, speed >= 170 ? 1 : (speed >= 85 ? 2 : 4), "festa", ids.join(','));
+    }
+    else if (QLatin1String(r->special) == QLatin1String("sparkle") || QLatin1String(r->special) == QLatin1String("wave"))
+    {
+        m_dimTargets = QSet<quint32>(targets.cbegin(), targets.cend());
+        m_dimFxMode = QLatin1String(r->special) == QLatin1String("wave") ? DimFxWave : DimFxSparkle;
+        m_dimFxSpeed = uchar(speed);
+        m_dimFxBpm = false;
+    }
+    m_pad = r->id;
+    m_padTargets = QSet<quint32>(targets.cbegin(), targets.cend());
+    rebuild();
+    return padsMessage();
 }
