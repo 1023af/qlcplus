@@ -2735,10 +2735,88 @@ void WebAccessLive_Test::scenePads()
     QCOMPARE(at(f, 1), 255);                                    // red cue again
     QCOMPARE(at(f, 2), 0);
 
+    // a GO while a pad is on: the lights go back to the play (the next cue shows)
+    live.handleCommand(QStringList() << "pad" << "preto" << "0");
+    frame(); f = frame();
+    QCOMPARE(at(f, 1), 0);
+    live.handleCommand(QStringList() << "cuerelease");
+    live.handleCommand(QStringList() << "pad" << "preto" << "0");
+    QTest::qWait(450);
+    live.handleCommand(QStringList() << "cuego" << QString::number(id));
+    QCOMPARE(state(21), QString());
+    QTest::qWait(2200);
+    frame(); f = frame();
+    QCOMPARE(at(f, 1), 255);                                    // cue 1 red, not the black pad
+
+    // a change by hand ends the pad: a second tap would not sneak it away
+    live.handleCommand(QStringList() << "pad" << "natal" << "0");
+    live.handleCommand(QStringList() << "fxset" << "all" << "color" << "0000ff");
+    QCOMPARE(state(21), QString());
+
+    // the first pad over a lit cue fades from the cue, not through black
+    live.handleCommand(QStringList() << "release");
+    frame(); frame();
+    QTest::qWait(100);
+    frame(); f = frame();
+    QCOMPARE(at(f, 0), 255);                                    // cue: dimmer full
+    live.handleCommand(QStringList() << "pad" << "venia" << "1");
+    QTest::qWait(150);
+    frame(); f = frame();
+    QVERIFY2(at(f, 0) > 200, qPrintable(QString::number(at(f, 0))));   // no dip at the start
+    live.handleCommand(QStringList() << "pad" << "off" << "0");
+
     // unknown pad / bad fade: nothing breaks
     QVERIFY(live.handleCommand(QStringList() << "pad" << "xyz" << "abc").startsWith("LIVE|pads|"));
     QVERIFY(live.handleCommand(QStringList() << "pad").startsWith("LIVE|pads|"));
     live.handleCommand(QStringList() << "cuerelease");
     m_doc->setExtraData("live.script", QString());
     m_doc->setExtraData("live.pads", QString());
+}
+
+void WebAccessLive_Test::padWaveFollowsStage()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour)
+          << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *f0 = buildCustom(m_doc, 0, chans);
+    QList<QLCChannel*> c1; c1 << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour) << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *f1 = buildCustom(m_doc, 2, c1);
+    QList<QLCChannel*> c2; c2 << makeChannel("Dimmer", QLCChannel::Intensity, QLCChannel::NoColour) << makeChannel("Blue", QLCChannel::Intensity, QLCChannel::Blue);
+    Fixture *f2 = buildCustom(m_doc, 4, c2);
+    // the stage plot as the Palco tab stores it, reversed: id 2 is on the left
+    const QJsonObject stage{ { "fixtures", QJsonObject{
+        { QString::number(f0->id()), QJsonObject{ { "x", 0.9 }, { "y", 0.5 } } },
+        { QString::number(f1->id()), QJsonObject{ { "x", 0.5 }, { "y", 0.5 } } },
+        { QString::number(f2->id()), QJsonObject{ { "x", 0.1 }, { "y", 0.5 } } } } }, { "zones", QJsonArray() } };
+    m_doc->setExtraData("live.stage", QString::fromUtf8(QJsonDocument(stage).toJson(QJsonDocument::Compact)));
+    InputOutputMap *io = m_doc->inputOutputMap();
+    WebAccessLive live(m_doc);
+    live.handleCommand(QStringList() << "pad" << "onda" << "0");
+    // the dimmer of each light over time: the peak must reach f2, then f1, then f0
+    QList<int> peakOrder;
+    int last = -1;
+    for (int i = 0; i < 60 && peakOrder.count() < 3; i++)
+    {
+        QList<Universe*> unis = io->claimUniverses();
+        live.writeDMX(m_doc->masterTimer(), unis);
+        for (Universe *u : unis) u->processFaders(20);
+        const QByteArray v = unis.at(0)->preGMValues();
+        io->releaseUniverses(false);
+        const int d[3] = { uchar(v.at(0)), uchar(v.at(2)), uchar(v.at(4)) };
+        int top = 0;
+        for (int k = 1; k < 3; k++)
+            if (d[k] > d[top]) top = k;
+        if (d[top] > 200 && top != last)
+        {
+            last = top;
+            peakOrder.append(top);
+        }
+        QTest::qWait(60);
+    }
+    QVERIFY2(peakOrder.count() >= 3, qPrintable(QString::number(peakOrder.count())));
+    // left to right on the stage = fixture 2, 1, 0 (a cyclic shift of it is fine)
+    const QString seq = QString("%1%2%3").arg(peakOrder.at(0)).arg(peakOrder.at(1)).arg(peakOrder.at(2));
+    QVERIFY2(QString("210210").contains(seq), qPrintable(seq));
+    live.handleCommand(QStringList() << "pad" << "off" << "0");
+    m_doc->setExtraData("live.stage", QString());
 }

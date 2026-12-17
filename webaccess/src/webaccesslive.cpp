@@ -500,7 +500,14 @@ void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double 
             level = from + (level - from) * t;
     }
 
-    /* effect on top */
+    /* effect on top: during a transition it comes in with it, so a pulsing
+       effect does not cut the light that was there at the first frame */
+    double effectIn = 1.0;
+    if (look.fadeMs > 0 && look.effect != FxNone)
+        effectIn = qBound(0.0, (seconds * 1000.0 - double(look.fadeStart)) / double(look.fadeMs), 1.0);
+    const double levelBefore = level;
+    const QColor colorBefore = color;
+    const bool hadColor = hasColor;
     const double s = qBound(0, look.speed, 255) / 255.0;
     // synced to the BPM: one cycle per beat (strobe: one flash per beat)
     const double hz = look.beatHz > 0 ? look.beatHz : 0.2 + s * 3.8;   // 0.2 .. 4 per second
@@ -583,6 +590,12 @@ void WebAccessLive::fxLookValues(const Fixture *fxi, const FxLook &look, double 
         break;
     }
 
+    if (effectIn < 1.0)
+    {
+        level = levelBefore + (level - levelBefore) * effectIn;
+        if (hadColor && hasColor && colorBefore.isValid() && color.isValid())
+            color = mixColor(colorBefore, color, effectIn);
+    }
     applyLook(fxi, color, hasColor, qRound(level), values);
 }
 
@@ -2406,6 +2419,15 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
     InputOutputMap *io = m_doc->inputOutputMap();
 
+    // the lights are changed by hand: no pad is "on" any more (a second tap
+    // must not sneak these changes away), the dimmers merge with the show again
+    if (!m_pad.isEmpty() && (cmd == "fxset" || cmd == "color" || cmd == "auto" || cmd == "dimfx" ||
+                             cmd == "move" || cmd == "strobe" || cmd == "blinder" || cmd == "alllevel"))
+    {
+        m_pad.clear();
+        m_padTargets.clear();
+    }
+
     if (cmd == "state")
         return stateMessage();
     else if (cmd == "blackout")
@@ -2532,6 +2554,7 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     }
     else if (cmd == "pad")
         return padCommand(args);
+
     else if (cmd == "padget")
         return padsMessage();
     else if (cmd == "preshow")
@@ -3400,6 +3423,10 @@ QString WebAccessLive::cueCommand(const QString &cmd, const QStringList &args)
     // the play starts: the pre-show look gives way to the cue
     if (m_preTarget && (cmd == "cuego" || cmd == "cuegoto" || cmd == "cuegotonum"))
         setPreshow(false, QString(), 0, 3000);
+    // a GO hands the lights back from a scene pad (like the pre-show): the
+    // next cue is what the operator wants to see
+    if (!m_pad.isEmpty() && (cmd == "cuego" || cmd == "cuegoto" || cmd == "cuegotonum"))
+        padCommand(QStringList() << "pad" << "off" << "2");
 
     if (m_startGoAt != 0 && (cmd == "cuego" || cmd == "cueback" || cmd == "cuegoto" ||
                              cmd == "cuegotonum" || cmd == "cuerelease"))
@@ -4969,6 +4996,15 @@ QString WebAccessLive::padCommand(const QStringList &args)
     const int keepFade = m_fxFadeMs;
     m_fxFadeMs = int(fadeSecs * 1000);
     const qint64 now = m_fxClock.elapsed();
+    // a light the phone does not hold yet fades from what it shows now (the
+    // cue), not from black: no dip when the first pad is tapped over a cue
+    QList<QByteArray> output;
+    if (m_fxFadeMs > 0)
+    {
+        for (Universe *u : m_doc->inputOutputMap()->claimUniverses())
+            output << u->lastOutputValues();
+        m_doc->inputOutputMap()->releaseUniverses(false);
+    }
     for (quint32 fid : std::as_const(targets))
     {
         if (m_fxFadeMs > 0)
@@ -4976,6 +5012,16 @@ QString WebAccessLive::padCommand(const QStringList &args)
             FxLook from;
             from.fromColor = m_colors.value(fid);
             from.fromLevel = m_levels.contains(fid) ? int(m_levels.value(fid)) : -1;
+            const Fixture *fxi = m_doc->fixture(fid);
+            if (fxi && (!from.fromColor.isValid() || from.fromLevel < 0) && int(fxi->universe()) < output.count())
+            {
+                double bright = 0;
+                const QColor onStage = fixtureOutputColor(fxi, output.at(int(fxi->universe())), &bright);
+                if (from.fromLevel < 0)
+                    from.fromLevel = qRound(qBound(0.0, bright, 1.0) * 255);
+                if (!from.fromColor.isValid() && bright > 0.01)
+                    from.fromColor = onStage;
+            }
             from.fadeStart = now;
             from.fadeMs = m_fxFadeMs;
             m_fades[fid] = from;

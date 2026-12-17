@@ -89,6 +89,7 @@ private slots:
     void gotoTimeInput();
     void preshowAndAgenda();
     void scenePads();
+    void padWaveFollowsStage();
 
 private:
     Fixture *buildLed(quint32 address);
