@@ -691,6 +691,7 @@ QVariantList LiveTools::designScenes() const
         QVariantMap m;
         m["title"] = o.value("title").toString();
         m["reason"] = o.value("reason").toString();
+        m["tech"] = o.value("tech").toString();
         m["color"] = "#" + o.value("color").toString();
         m["alt"] = "#" + o.value("alt").toString(o.value("color").toString());
         QVariantList colors;
@@ -806,6 +807,8 @@ void LiveTools::setDesignValue(int index, const QString &key, const QVariant &va
         o["title"] = value.toString().simplified().left(40);
     else if (key == "reason")
         o["reason"] = value.toString().simplified().left(120);
+    else if (key == "tech")
+        o["tech"] = value.toString().simplified().left(300);
     else if (key == "speed")
         o["speed"] = qBound(0, qRound(value.toDouble() * 2.55), 255);
     else if (key == "cascade")

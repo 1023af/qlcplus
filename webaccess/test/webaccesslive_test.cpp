@@ -2820,3 +2820,36 @@ void WebAccessLive_Test::padWaveFollowsStage()
     live.handleCommand(QStringList() << "pad" << "off" << "0");
     m_doc->setExtraData("live.stage", QString());
 }
+
+void WebAccessLive_Test::techNotes()
+{
+    QList<QLCChannel*> chans;
+    chans << makeChannel("Red", QLCChannel::Intensity, QLCChannel::Red);
+    buildCustom(m_doc, 0, chans);
+    const QJsonArray scenes = QJsonDocument::fromJson(R"([
+        {"title":"A","color":"ff0000","level":255,"reason":"Abre","tech":"SALA: luz CENTRO 11"},
+        {"title":"B","color":"00ff00","level":255,"reason":"Fecha","tech":"<b>MICRO</b> & SOM: parar no segundo 13"}
+    ])").array();
+    QJsonObject script{ { "title", "Tech" }, { "design", scenes } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(script).toJson(QJsonDocument::Compact)));
+    const quint32 id = WebAccessLive::createDesignFunctions(m_doc, scenes, "Tech", nullptr, script);
+    WebAccessLive live(m_doc);
+
+    // the sound screen: notes of the next cues (before the play: cue 1 next)
+    QJsonObject v = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cueview").mid(13).toUtf8()).object();
+    QCOMPARE(v.value("next").toArray().at(0).toObject().value("tech").toString(), QString("SALA: luz CENTRO 11"));
+    live.handleCommand(QStringList() << "cuego" << QString::number(id));
+    v = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cueview").mid(13).toUtf8()).object();
+    QCOMPARE(v.value("now").toObject().value("tech").toString(), QString("SALA: luz CENTRO 11"));
+    QVERIFY(v.value("next").toArray().at(0).toObject().value("tech").toString().startsWith("<b>MICRO"));
+    // the operator view: the note of the next cue
+    const QJsonObject pv = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(id)).mid(16).toUtf8()).object();
+    QVERIFY(pv.value("nextTech").toString().contains("segundo 13"));
+    // the printed sheet: escaped, never raw HTML
+    const QString html = WebAccessLive::cueSheetHtml(m_doc, id);
+    QVERIFY(html.contains("SALA: luz CENTRO 11"));
+    QVERIFY(html.contains("&lt;b&gt;MICRO&lt;/b&gt; &amp; SOM"));
+    QVERIFY(!html.contains("<b>MICRO</b>"));
+    live.handleCommand(QStringList() << "cuerelease");
+    m_doc->setExtraData("live.script", QString());
+}

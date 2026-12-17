@@ -448,6 +448,14 @@ CustomPopupDialog
                                     onEditingFinished: liveTools.setDesignValue(cueRow.cueIndex, "reason", text)
                                 }
 
+                                RobotoText { label: "Notas"; labelColor: UISettings.fgMedium }   // sala, micros, som, vídeo
+                                CustomTextEdit
+                                {
+                                    Layout.fillWidth: true
+                                    text: cueRow.cue.tech
+                                    onEditingFinished: liveTools.setDesignValue(cueRow.cueIndex, "tech", text)
+                                }
+
                                 Repeater
                                 {
                                     model: [

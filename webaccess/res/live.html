@@ -1157,7 +1157,8 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <div><div class="backdrop" id="smBdNext"><span class="lbl">A SEGUIR</span></div></div>
   </div>
   <div><div class="lblbig">PRÓXIMA · <span id="smNextName">—</span> <span id="smNextMeta" style="font-weight:400"></span></div>
-    <div id="smNextCue"></div></div>
+    <div id="smNextCue"></div>
+    <div id="smNextTech" style="margin-top:6px;font-size:clamp(14px,2.6vw,20px);color:#9fd8ff"></div></div>
   <details id="smPadsBox"><summary>🎛 PADS (toca para abrir)</summary><div class="pads" id="smPads" style="margin-top:6px"></div></details>
   <div style="margin-top:auto">
     <div class="lblbig" style="margin-bottom:4px">GO À MÃO ▸ arrasta ao ritmo da cena</div>
@@ -1984,11 +1985,12 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       if (o.nextFx) meta.push(o.nextFx);
     }
     $("nextCueLine").textContent = o.nextNumber !== undefined
-      ? "A seguir " + o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") + (o.nextCue ? " · deixa: " + o.nextCue : "") + " (" + meta.join(" · ") + ")"
+      ? "A seguir " + o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") + (o.nextCue ? " · deixa: " + o.nextCue : "") + " (" + meta.join(" · ") + ")" + (o.nextTech ? " · 🔧 " + o.nextTech : "")
       : (o.count ? "Última cue: a seguir não há mais." : "");
     $("smNextName").textContent = o.nextNumber !== undefined ? o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") : "FIM";
     $("smNextMeta").textContent = meta.length ? "· " + meta.join(" · ") : "";
     $("smNextCue").textContent = o.nextNumber !== undefined ? (o.nextCue || "(sem deixa)") : "Fim da peça 🎉";
+    $("smNextTech").textContent = o.nextTech ? "🔧 " + o.nextTech : "";
     $("smPos").textContent = o.count ? (o.index >= 0 ? "· cue " + (o.index + 1) + " / " + o.count : "· " + o.count + " cues") : "";
   }
   setInterval(() => {
@@ -2783,7 +2785,10 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     const reason = document.createElement("input"); reason.className = "inp"; reason.value = sc.reason || "";
     reason.placeholder = "Quando carregar no GO (ex.: «Vamos à festa!»)";
     reason.onchange = () => editCue(i, { reason: reason.value.slice(0, 120) });
-    ed.append(field("Nome", title), field("Deixa", reason));
+    const tech = document.createElement("input"); tech.className = "inp"; tech.value = sc.tech || "";
+    tech.placeholder = "Sala, micros, som, vídeo (ex.: SALA: luz centro 11 · MICRO: micros de mão)";
+    tech.onchange = () => editCue(i, { tech: tech.value.slice(0, 300) });
+    ed.append(field("Nome", title), field("Deixa", reason), field("Notas técnicas", tech));
 
     // a colour per zone: tap the zone, then a colour (or any colour with the picker)
     const zc = document.createElement("div"); zc.className = "zc";

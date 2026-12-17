@@ -34,6 +34,8 @@
   #banner.over { display: block; background: #3a0c0c; border: 2px solid #ff3b3b; color: #fff; animation: blink 1s steps(2) infinite; }
   #banner.start { display: block; background: #0f3a24; border: 2px solid var(--on); }
   @keyframes blink { 50% { background: #000; } }
+  .tech { margin-top: 8px; font-size: clamp(16px, 2.6vw, 26px); color: #9fd8ff; font-weight: 600; }
+  .tech:empty { display: none; }
   .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
 </style>
 </head>
@@ -52,11 +54,13 @@
     <div class="lbl">AGORA</div>
     <div id="nowName">—</div>
     <div id="nowCue"></div>
+    <div id="nowTech" class="tech"></div>
     <div class="bar"><div id="bar"></div></div>
   </div>
   <div id="next">
     <div class="lbl">PRÓXIMA · <span id="nextName" style="color:#fff">—</span></div>
     <div id="nextCue"></div>
+    <div id="nextTech" class="tech"></div>
   </div>
   <div id="later"></div>
   <div class="foot">Só para ver: esta página não mexe nas luzes.</div>
@@ -93,14 +97,16 @@
     const now = o.now || {};
     $("nowName").textContent = now.n !== undefined ? now.n + " — " + (now.label || "") : "Ainda não começou";
     $("nowCue").textContent = now.cue ? "deixa: " + now.cue : "";
+    $("nowTech").textContent = now.tech ? "🔧 " + now.tech : "";
     $("bar").style.width = (o.progress || 0) + "%";
     const next = (o.next || [])[0];
     $("nextName").textContent = next ? next.n + " — " + (next.label || "") : "FIM";
     $("nextCue").textContent = next ? (next.cue || "(sem deixa)") : "Fim da peça";
+    $("nextTech").textContent = next && next.tech ? "🔧 " + next.tech : "";
     $("later").innerHTML = "";
     for (const c of (o.next || []).slice(1)) {
       const d = document.createElement("div"); const bb = document.createElement("b"); bb.textContent = c.n;
-      d.append(bb, (c.label || "") + (c.cue ? " · " + c.cue : "")); $("later").appendChild(d);
+      d.append(bb, (c.label || "") + (c.cue ? " · " + c.cue : "") + (c.tech ? " · 🔧 " + c.tech : "")); $("later").appendChild(d);
     }
     // a new cue on stage: flash
     const key = (o.title || "") + "#" + o.index;

@@ -3804,7 +3804,7 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
          ".sw{display:inline-block;width:13px;height:13px;border:1px solid #333;vertical-align:-2px;margin-right:3px;"
          "-webkit-print-color-adjust:exact;print-color-adjust:exact}"
          ".z{white-space:nowrap;display:block}.deixa{font-style:italic}.note{display:block;color:#333}"
-         ".done{color:#888;text-decoration:line-through}.legend td{border:none;padding:1px 8px 1px 0}"
+         ".tech{font-weight:600}.done{color:#888;text-decoration:line-through}.legend td{border:none;padding:1px 8px 1px 0}"
          ".bar{position:sticky;top:0;background:#fff;padding:6px 0;margin-bottom:8px}"
          ".bar button{font-size:15px;padding:8px 14px}"
          "@media print{.bar{display:none}body{margin:0}@page{size:A4;margin:12mm}}"
@@ -3882,6 +3882,8 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
         h += "<td>" + t + "</td><td>";
         if (!cue.notes.isEmpty() && cue.notes != deixa)
             h += "<span class=\"note\">" + htmlEsc(cue.notes) + "</span>";
+        if (!design.isEmpty() && !sc.value("tech").toString().trimmed().isEmpty())
+            h += QString::fromUtf8("<span class=\"note tech\">🔧 ") + htmlEsc(sc.value("tech").toString()) + "</span>";
         for (const QJsonValue &n : rc.value("notes").toArray())
         {
             const QJsonObject o = n.toObject();
@@ -4196,6 +4198,7 @@ QString WebAccessLive::cuePreviewMessage(quint32 fid)
         o["nextLabel"] = cues.at(next).label;
         o["nextCue"] = design.isEmpty() ? cues.at(next).notes : nextScene.value("reason").toString();
         o["nextFx"] = fxName(nextScene.value("effect").toInt());
+        o["nextTech"] = nextScene.value("tech").toString();
         o["nextFade"] = cues.at(next).fadeInMs;
     }
     if (current >= 0 && current < cues.count() && !design.isEmpty())
@@ -4755,6 +4758,8 @@ QString WebAccessLive::cueViewMessage()
         c["n"] = cues.at(i).number;
         c["label"] = cues.at(i).label;
         c["cue"] = design.isEmpty() ? cues.at(i).notes : design.at(i).toObject().value("reason").toString();
+        if (!design.isEmpty())
+            c["tech"] = design.at(i).toObject().value("tech").toString();
         return c;
     };
     o["now"] = cueAt(index);
