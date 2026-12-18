@@ -2907,6 +2907,11 @@ void WebAccessLive_Test::techNotes()
     for (const QJsonValue &l : bp.value("lights").toArray())
         QCOMPARE(l.toObject().value("nowB").toDouble(), 0.0);
     m_doc->inputOutputMap()->setBlackout(false);
+    // lights patched nowhere: the state says so (red banner on /live)
+    QVERIFY(!m_doc->fixtures().isEmpty());
+    const QStringList st = live.handleCommand(QStringList() << "state").split('|');
+    QVERIFY(st.count() > 22);
+    QVERIFY(st.at(22).contains(QString::fromUtf8("sem saída")));
     QVERIFY(!QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object().contains("blackout"));
     live.handleCommand(QStringList() << "cuerelease");
     m_doc->setExtraData("live.script", QString());

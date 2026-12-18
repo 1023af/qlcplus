@@ -94,6 +94,8 @@ public:
 
     /** Current state: "LIVE|state|blackout|gm|bpm|strobe|speed|blinder|color|pos|move|dimfx|sel|emergency|allLevel|fxSync|held|auto|bars|style|build" */
     QString stateMessage() const;
+    /** "" when every universe with lights has a working output, else a short text */
+    QString outputProblem() const;
 
     /** @reimp */
     void writeDMX(MasterTimer *timer, QList<Universe*> universes) override;

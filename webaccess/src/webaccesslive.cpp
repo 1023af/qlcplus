@@ -2208,7 +2208,39 @@ QString WebAccessLive::stateMessage() const
             .arg(m_autoBars)
             .arg(m_autoStyle)
             .arg(m_buildOn ? 1 : 0)
-            + "|" + m_pad;
+            + "|" + m_pad
+            + "|" + clean(outputProblem());
+}
+
+QString WebAccessLive::outputProblem() const
+{
+    // a universe with lights that sends nowhere: no patch, or the interface
+    // (USB-DMX cable) is not there any more. Shown as a red banner on /live
+    QSet<quint32> used;
+    for (Fixture *fxi : m_doc->fixtures())
+        used.insert(fxi->universe());
+    InputOutputMap *io = m_doc->inputOutputMap();
+    QStringList problems;
+    for (quint32 u : used)
+    {
+        if (u >= io->universesCount())
+            continue;
+        bool ok = false, patched = false;
+        for (int i = 0; i < io->outputPatchesCount(u); i++)
+        {
+            OutputPatch *op = io->outputPatch(u, i);
+            if (op == nullptr || !op->isPatched())
+                continue;
+            patched = true;
+            if (op->outputName() != KOutputNone && !op->outputName().isEmpty())
+                ok = true;
+        }
+        if (!ok)
+            problems << (patched ? QString::fromUtf8("universo %1: a interface DMX não está ligada").arg(u + 1)
+                                 : QString::fromUtf8("universo %1 sem saída (Entradas/Saídas)").arg(u + 1));
+    }
+    std::sort(problems.begin(), problems.end());
+    return problems.join(", ");
 }
 
 QString WebAccessLive::functionsMessage() const

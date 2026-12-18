@@ -42,10 +42,13 @@
   .sstep { display: flex; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid #143047; font-size: clamp(20px, 3.6vw, 36px); font-weight: 800; color: #bfe3ff; }
   .sstep:first-of-type { border-top: none; }
   .sstep button { min-width: 60px; min-height: 52px; border-radius: 12px; border: 2px solid #3ca8ff; background: #08202f; color: #fff; font-size: 24px; font-weight: 900; }
-  .sstep.done { color: #5d7284; text-decoration: line-through; }
+  .sstep.done { color: #5d7284; }
+  .sstep.done .txt { text-decoration: line-through; }
   .sstep.done button { border-color: var(--on); background: #0f3a24; }
   #nextSound { margin-top: 8px; font-size: clamp(18px, 3vw, 30px); font-weight: 700; color: #8fd0ff; }
   #nextSound:empty { display: none; }
+  .tmr { display: inline-block; margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 900; color: #ffd36b; }
+  .tmr.end { color: #ff7a7a; }
   .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
 </style>
 </head>
@@ -98,11 +101,12 @@
   setInterval(ask, 500);
   // notes with no desk box of their own (VÍDEO, free text): SALA/SOM/MICRO show as steps
   function otherTech(t) { return (t || "").split(" · ").map(x => x.trim()).filter(x => x && !/^(SALA|SOM|MICRO):/i.test(x)).join(" · "); }
-  let soundTicks = { key: "", done: new Set() };
+  let soundTicks = { key: "", done: new Set(), at: new Map() };
+  function stepSecs(step) { const m = /\((\d+):(\d\d)\)/.exec(step); return m ? (+m[1]) * 60 + (+m[2]) : 0; }
   function renderSound(o, now, next) {
     // the sound desk: big, with a ✓ per step (ticks live on this screen only, cleared on the next cue)
     const sk = (o.title || "") + "#" + o.index;
-    if (soundTicks.key !== sk) soundTicks = { key: sk, done: new Set() };
+    if (soundTicks.key !== sk) soundTicks = { key: sk, done: new Set(), at: new Map() };
     const box = $("nowSound"); box.innerHTML = "";
     const steps = o.index >= 0 ? (now.sound || []) : [];
     if (steps.length) {
@@ -110,9 +114,21 @@
       steps.forEach((st, i) => {
         const row = document.createElement("div"); row.className = "sstep" + (soundTicks.done.has(i) ? " done" : "");
         const bt = document.createElement("button"); bt.textContent = soundTicks.done.has(i) ? "✓" : "☐";
-        bt.onclick = () => { soundTicks.done.has(i) ? soundTicks.done.delete(i) : soundTicks.done.add(i); renderSound(o, now, next); };
-        const t = document.createElement("span"); t.textContent = st;
-        row.append(bt, t); box.appendChild(row);
+        bt.onclick = () => {
+          if (soundTicks.done.has(i)) { soundTicks.done.delete(i); soundTicks.at.delete(i); }
+          else { soundTicks.done.add(i); if (stepSecs(st)) soundTicks.at.set(i, Date.now()); }
+          renderSound(o, now, next);
+        };
+        const t = document.createElement("span"); t.className = "txt"; t.textContent = st;
+        row.append(bt, t);
+        if (soundTicks.at.has(i)) {
+          // the track plays: how long until it stops on its own
+          const left = Math.max(0, Math.ceil(stepSecs(st) - (Date.now() - soundTicks.at.get(i)) / 1000));
+          const tm = document.createElement("span"); tm.className = "tmr" + (left ? "" : " end");
+          tm.textContent = left ? "⏱ " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : "⏱ acabou";
+          row.appendChild(tm);
+        }
+        box.appendChild(row);
       });
     }
     $("nextSound").textContent = next && (next.sound || []).length ? "🔊 a seguir: " + next.sound.join(" ; ") : "";
