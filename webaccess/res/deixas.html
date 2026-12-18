@@ -96,6 +96,8 @@
   // read only: the page only ever asks for the view
   function ask() { if (ws && ws.readyState === 1) ws.send("QLC+LIVE|cueview"); }
   setInterval(ask, 500);
+  // notes with no desk box of their own (VÍDEO, free text): SALA/SOM/MICRO show as steps
+  function otherTech(t) { return (t || "").split(" · ").map(x => x.trim()).filter(x => x && !/^(SALA|SOM|MICRO):/i.test(x)).join(" · "); }
   let soundTicks = { key: "", done: new Set() };
   function renderSound(o, now, next) {
     // the sound desk: big, with a ✓ per step (ticks live on this screen only, cleared on the next cue)
@@ -128,17 +130,17 @@
     const now = o.now || {};
     $("nowName").textContent = now.n !== undefined ? now.n + " — " + (now.label || "") : "Ainda não começou";
     $("nowCue").textContent = now.cue ? "deixa: " + now.cue : "";
-    $("nowTech").textContent = now.tech ? "🔧 " + now.tech : "";
+    $("nowTech").textContent = otherTech(now.tech) ? "🔧 " + otherTech(now.tech) : "";
     $("bar").style.width = (o.progress || 0) + "%";
     const next = (o.next || [])[0];
     $("nextName").textContent = next ? next.n + " — " + (next.label || "") : "FIM";
     $("nextCue").textContent = next ? (next.cue || "(sem deixa)") : "Fim da peça";
-    $("nextTech").textContent = next && next.tech ? "🔧 " + next.tech : "";
+    $("nextTech").textContent = next && otherTech(next.tech) ? "🔧 " + otherTech(next.tech) : "";
     renderSound(o, now, next);
     $("later").innerHTML = "";
     for (const c of (o.next || []).slice(1)) {
       const d = document.createElement("div"); const bb = document.createElement("b"); bb.textContent = c.n;
-      d.append(bb, (c.label || "") + (c.cue ? " · " + c.cue : "") + (c.tech ? " · 🔧 " + c.tech : "")); $("later").appendChild(d);
+      d.append(bb, (c.label || "") + (c.cue ? " · " + c.cue : "") + (otherTech(c.tech) ? " · 🔧 " + otherTech(c.tech) : "") + ((c.sound || []).length ? " · 🔊 " + c.sound[0] + (c.sound.length > 1 ? " (+" + (c.sound.length - 1) + ")" : "") : "")); $("later").appendChild(d);
     }
     // a new cue on stage: flash
     const key = (o.title || "") + "#" + o.index;

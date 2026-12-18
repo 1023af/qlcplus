@@ -3720,6 +3720,23 @@ QStringList hallSteps(const QString &tech)
     return steps;
 }
 
+/** The parts of the notes that have no desk box of their own (VÍDEO, free
+ *  text): SALA, SOM and MICRO are shown as steps instead */
+QString otherTech(const QString &tech)
+{
+    QStringList keep;
+    for (const QString &part : tech.split(QString::fromUtf8(" · "), Qt::SkipEmptyParts))
+    {
+        const QString p = part.trimmed();
+        if (p.startsWith("SALA:", Qt::CaseInsensitive) || p.startsWith("SOM:", Qt::CaseInsensitive)
+            || p.startsWith("MICRO:", Qt::CaseInsensitive))
+            continue;
+        if (!p.isEmpty())
+            keep << p;
+    }
+    return keep.join(QString::fromUtf8(" · "));
+}
+
 /** The sound-desk steps of a cue: "SOM:" parts as written, "MICRO:" parts
  *  marked "micro:", in the order of the notes, one step per ';'.
  *  QLC+ does not play the sound: a reminder for the sound operator */
@@ -3844,7 +3861,13 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
          "table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px 6px;vertical-align:top;text-align:left}"
          "th{background:#eee;font-size:11px;text-transform:uppercase}tr{page-break-inside:avoid}"
          "td.n{font-weight:800;font-size:16px;text-align:center;width:34px}"
-         "thead th:nth-child(2){width:17%}thead th:nth-child(3){width:30%}"
+         "thead th:nth-child(2){width:11%}thead th:nth-child(3){width:20%}"
+         "table.desks{table-layout:fixed}table.desks .z{white-space:normal}"
+         "table.desks thead th:nth-child(1){width:34px}table.desks thead th:nth-child(2){width:10%}"
+         "table.desks thead th:nth-child(3){width:17%}table.desks thead th:nth-child(4){width:12%}"
+         "table.desks thead th:nth-child(5){width:6%}table.desks thead th:nth-child(6){width:12%}"
+         "table.desks thead th:nth-child(7){width:25%}table.desks thead th:nth-child(8){width:4%}"
+         "table.desks thead th:nth-child(9){width:5%}table.desks thead th:nth-child(11){width:24px}"
          ".sw{display:inline-block;width:13px;height:13px;border:1px solid #333;vertical-align:-2px;margin-right:3px;"
          "-webkit-print-color-adjust:exact;print-color-adjust:exact}"
          ".z{white-space:nowrap;display:block}.deixa{font-style:italic}.note{display:block;color:#333}"
@@ -3875,7 +3898,8 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
         h += "</table>";
     }
 
-    h += "<table><thead><tr><th>Cue</th><th>Nome</th><th>Deixa (GO quando…)</th>";
+    h += design.isEmpty() ? QString("<table>") : QString("<table class=\"desks\">");
+    h += QString::fromUtf8("<thead><tr><th>Cue</th><th>Nome</th><th>Deixa (GO quando…)</th>");
     if (!design.isEmpty())
         h += QString::fromUtf8("<th>Cores</th><th>Efeito</th><th>Mesa da sala</th><th>Mesa de som</th>");
     h += QString::fromUtf8("<th>Fade</th><th>Tempo</th><th>Notas</th><th>✓</th></tr></thead><tbody>");
@@ -3932,8 +3956,8 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
         h += "<td>" + t + "</td><td>";
         if (!cue.notes.isEmpty() && cue.notes != deixa)
             h += "<span class=\"note\">" + htmlEsc(cue.notes) + "</span>";
-        if (!design.isEmpty() && !sc.value("tech").toString().trimmed().isEmpty())
-            h += QString::fromUtf8("<span class=\"note tech\">🔧 ") + htmlEsc(sc.value("tech").toString()) + "</span>";
+        if (!design.isEmpty() && !otherTech(sc.value("tech").toString()).isEmpty())
+            h += QString::fromUtf8("<span class=\"note tech\">🔧 ") + htmlEsc(otherTech(sc.value("tech").toString())) + "</span>";
         for (const QJsonValue &n : rc.value("notes").toArray())
         {
             const QJsonObject o = n.toObject();

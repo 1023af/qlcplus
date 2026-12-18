@@ -2847,7 +2847,8 @@ void WebAccessLive_Test::techNotes()
     QVERIFY(pv.value("nextTech").toString().contains("segundo 13"));
     // the printed sheet: escaped, never raw HTML
     const QString html = WebAccessLive::cueSheetHtml(m_doc, id);
-    QVERIFY(html.contains("SALA: luz CENTRO 11"));
+    QVERIFY(html.contains(QString::fromUtf8("☐ luz CENTRO 11")));            // in the hall column
+    QVERIFY(!html.contains(QString::fromUtf8("🔧 SALA:")));                   // not repeated in the 🔧 note
     QVERIFY(html.contains("&lt;b&gt;MICRO&lt;/b&gt; &amp; SOM"));
     QVERIFY(!html.contains("<b>MICRO</b>"));
     live.handleCommand(QStringList() << "cuerelease");

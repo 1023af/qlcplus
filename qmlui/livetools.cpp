@@ -808,7 +808,7 @@ void LiveTools::setDesignValue(int index, const QString &key, const QVariant &va
     else if (key == "reason")
         o["reason"] = value.toString().simplified().left(120);
     else if (key == "tech")
-        o["tech"] = value.toString().simplified().left(300);
+        o["tech"] = value.toString().simplified().left(800);
     else if (key == "speed")
         o["speed"] = qBound(0, qRound(value.toDouble() * 2.55), 255);
     else if (key == "cascade")

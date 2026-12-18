@@ -2038,12 +2038,12 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       if (o.nextFx) meta.push(o.nextFx);
     }
     $("nextCueLine").textContent = o.nextNumber !== undefined
-      ? "A seguir " + o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") + (o.nextCue ? " · deixa: " + o.nextCue : "") + " (" + meta.join(" · ") + ")" + (o.nextTech ? " · 🔧 " + o.nextTech : "")
+      ? "A seguir " + o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") + (o.nextCue ? " · deixa: " + o.nextCue : "") + " (" + meta.join(" · ") + ")" + (otherTech(o.nextTech) ? " · 🔧 " + otherTech(o.nextTech) : "")
       : (o.count ? "Última cue: a seguir não há mais." : "");
     $("smNextName").textContent = o.nextNumber !== undefined ? o.nextNumber + (o.nextLabel ? " — " + o.nextLabel : "") : "FIM";
     $("smNextMeta").textContent = meta.length ? "· " + meta.join(" · ") : "";
     $("smNextCue").textContent = o.nextNumber !== undefined ? (o.nextCue || "(sem deixa)") : "Fim da peça 🎉";
-    $("smNextTech").textContent = o.nextTech ? "🔧 " + o.nextTech : "";
+    $("smNextTech").textContent = otherTech(o.nextTech) ? "🔧 " + otherTech(o.nextTech) : "";
     $("smPos").textContent = o.count ? (o.index >= 0 ? "· cue " + (o.index + 1) + " / " + o.count : "· " + o.count + " cues") : "";
   }
   setInterval(() => {
@@ -2186,6 +2186,8 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     { now: "nowHall", next: "nextHall", boxes: ["smHall", "thHall"], cave: "cvHall", icon: "🎚", title: "MESA DA SALA", short: "SALA" },
     { now: "nowSound", next: "nextSound", boxes: ["smSound", "thSound"], cave: "cvSound", icon: "🔊", title: "MESA DE SOM", short: "SOM" },
   ];
+  // notes with no desk box of their own (VÍDEO, free text): SALA/SOM/MICRO show as steps
+  function otherTech(t) { return (t || "").split(" · ").map(x => x.trim()).filter(x => x && !/^(SALA|SOM|MICRO):/i.test(x)).join(" · "); }
   let deskTicks = { key: "", done: desks.map(() => new Set()) }, hallLastIndex = null;
   function renderHall(o) {
     const key = o.list + "#" + o.index;
@@ -2902,7 +2904,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     reason.onchange = () => editCue(i, { reason: reason.value.slice(0, 120) });
     const tech = document.createElement("input"); tech.className = "inp"; tech.value = sc.tech || "";
     tech.placeholder = "Sala, micros, som, vídeo (ex.: SALA: luz centro 11 · MICRO: micros de mão)";
-    tech.onchange = () => editCue(i, { tech: tech.value.slice(0, 300) });
+    tech.onchange = () => editCue(i, { tech: tech.value.slice(0, 800) });
     ed.append(field("Nome", title), field("Deixa", reason), field("Notas técnicas", tech));
 
     // a colour per zone: tap the zone, then a colour (or any colour with the picker)
