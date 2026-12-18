@@ -2342,6 +2342,8 @@ QString WebAccessLive::dmxMessage(quint32 universe) const
     if (int(universe) < universes.count())
         values = universes[universe]->lastOutputValues();
     io->releaseUniverses(false);
+    if (io->blackout())
+        values.fill(0);   // HTP channels are 0 on the wire; shown all black, plain and clear
 
     values = values.left(512);
     values.append(QByteArray(512 - values.size(), 0));
@@ -4154,9 +4156,12 @@ QString WebAccessLive::cuePreviewMessage(quint32 fid)
     QList<Fixture *> fixtures = m_doc->fixtures();
     std::sort(fixtures.begin(), fixtures.end(), [](const Fixture *a, const Fixture *b) { return a->id() < b->id(); });
 
+    // what the lights really show: in a blackout the interface gets black,
+    // so the preview is black too (not the frame behind the blackout)
+    const bool blackout = m_doc->inputOutputMap()->blackout();
     QList<QByteArray> output;
     for (Universe *u : m_doc->inputOutputMap()->claimUniverses())
-        output << u->lastOutputValues();
+        output << (blackout ? QByteArray(u->lastOutputValues().size(), char(0)) : u->lastOutputValues());
     m_doc->inputOutputMap()->releaseUniverses(false);
 
     int current = -1;
@@ -4240,6 +4245,8 @@ QString WebAccessLive::cuePreviewMessage(quint32 fid)
     }
 
     QJsonObject o{ { "list", double(fid) }, { "index", current }, { "count", int(cues.count()) }, { "lights", lights } };
+    if (blackout)
+        o["blackout"] = true;
     if (next < cues.count())
     {
         o["nextNumber"] = cues.at(next).number;
@@ -4348,6 +4355,19 @@ QString WebAccessLive::showCheckMessage(quint32 fid)
                 hallCues++;
             if (!soundSteps(v.toObject().value("tech").toString()).isEmpty())
                 soundCues++;
+        }
+        // a cue that asks for the hall lights keeps the DMX lights black: two kinds
+        // of light at once confuse the operator and the stage
+        for (int i = 0; i < design.count(); i++)
+        {
+            const QJsonObject sc = design.at(i).toObject();
+            if (hallSteps(sc.value("tech").toString()).isEmpty())
+                continue;
+            const bool black = sc.value("level").toInt(255) == 0
+                               || (sc.value("color").toString().remove('#') == "000000"
+                                   && (sc.value("alt").toString().isEmpty() || sc.value("alt").toString().remove('#') == "000000"));
+            if (!black)
+                add("warning", QString::number(i + 1), QString::fromUtf8("Cue %1 tem indicações para a mesa da sala mas os focos DMX estão acesos: põe a cena em preto para não misturar as luzes.").arg(i + 1));
         }
         if (soundCues > 0)
             add("info", QString(), QString::fromUtf8("%1 cues têm indicações para a mesa de som (SOM/MICRO): aparecem no modo espetáculo e no /deixas com ✓.").arg(soundCues));

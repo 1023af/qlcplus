@@ -2895,6 +2895,18 @@ void WebAccessLive_Test::techNotes()
     QVERIFY(check.contains(QString::fromUtf8("2 cues têm indicações para a mesa de som")));
     QVERIFY(check.contains(QString::fromUtf8("«Luz de palco» ainda não tem número")));
     QVERIFY(!check.contains(QString::fromUtf8("«Centro» ainda")));
+    // hall cues with DMX lights on: flagged (H1 and H3 are red), H2 has no hall step
+    QVERIFY(check.contains(QString::fromUtf8("Cue 1 tem indicações para a mesa da sala mas os focos DMX estão acesos")));
+    QVERIFY(check.contains(QString::fromUtf8("Cue 3 tem indicações para a mesa da sala")));
+    QVERIFY(!check.contains(QString::fromUtf8("Cue 2 tem indicações para a mesa da sala")));
+    // in a blackout the preview shows black, and says so
+    m_doc->inputOutputMap()->setBlackout(true);
+    const QJsonObject bp = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object();
+    QVERIFY(bp.value("blackout").toBool());
+    for (const QJsonValue &l : bp.value("lights").toArray())
+        QCOMPARE(l.toObject().value("nowB").toDouble(), 0.0);
+    m_doc->inputOutputMap()->setBlackout(false);
+    QVERIFY(!QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object().contains("blackout"));
     live.handleCommand(QStringList() << "cuerelease");
     m_doc->setExtraData("live.script", QString());
 }

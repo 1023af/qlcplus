@@ -277,6 +277,9 @@ body.emergency #emergBanner { display: block; }
 .backdrop .lbl { position: absolute; left: 8px; top: 6px; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: #aab; text-shadow: 0 1px 2px #000; z-index: 2; }
 .backdrop .glow { position: absolute; inset: 0; transition: background .5s; }
 .backdrop .folds { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(0,0,0,.35) 0 14px, rgba(255,255,255,.05) 22px, rgba(0,0,0,.35) 30px); mix-blend-mode: multiply; }
+.backdrop.bo::after { content: "BLACKOUT"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 3;
+  font-weight: 900; letter-spacing: .14em; color: #ff5a5a; font-size: clamp(14px, 3vw, 28px); }
+.pressed { filter: brightness(1.6); }
 .backdrop .dot { position: absolute; bottom: 3px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; border: 1px solid #556; z-index: 2; }
 .previewRow { display: flex; gap: 8px; margin-top: 10px; }
 .previewRow > div { flex: 1; min-width: 0; }
@@ -1577,7 +1580,14 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   hold($("blinderHold"), () => live("blinder", 1), () => live("blinder", 0));
 
   for (const id of ["blackout", "blackout2", "hdrBlackout", "smBlackout"])
-    $(id).addEventListener("click", () => live("blackoutToggle"));
+    onPress($(id), () => {
+      // shown at once; QLC+ answers with the real state right after
+      state.blackout = !state.blackout;
+      for (const b of ["blackout", "blackout2", "hdrBlackout", "smBlackout"]) $(b).classList.toggle("on", !!state.blackout);
+      $("cvBlackout").classList.toggle("on", !!state.blackout);
+      live("blackoutToggle");
+      setTimeout(() => { if (cueList()) live("cuepreview", cueList()); }, 120);
+    });
   $("releaseAll").addEventListener("click", () => { highlighted.clear(); live("release"); renderFixtureButtons(); });
   $("stopAll").addEventListener("click", () => live("stopAll"));
   $("store").addEventListener("click", () => {
@@ -1961,10 +1971,25 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     }
   }
 
-  const go = () => { if (cueList()) live("cuego", cueList()); };
+  const go = () => {
+    if (!cueList()) return;
+    live("cuego", cueList());
+    // the new cue on the screen at once, not at the next poll
+    setTimeout(() => live("cuepreview", cueList()), 60);
+  };
+  // GO and BLACKOUT fire when the finger touches, not when it lifts: no lost
+  // or late taps on a phone (a click right after the touch is ignored)
+  function onPress(el, fn) {
+    let at = 0;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== undefined && e.button > 0) return;
+      at = Date.now(); el.classList.add("pressed"); setTimeout(() => el.classList.remove("pressed"), 180); fn();
+    });
+    el.addEventListener("click", () => { if (Date.now() - at > 800) fn(); });
+  }
   const back = () => { if (cueList()) live("cueback", cueList()); };
   const cueRelease = () => live("cuerelease");
-  $("go").addEventListener("click", go);
+  onPress($("go"), go);
   $("back").addEventListener("click", back);
   $("cueRelease").addEventListener("click", cueRelease);
   document.addEventListener("keydown", (e) => {
@@ -1999,6 +2024,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       d.style.background = b > 0.01 ? hex : "#111"; el.appendChild(d);
     });
     glow.style.background = layers.length ? layers.join(",") : "none";
+    el.classList.toggle("bo", key === "now" && !!(preview && preview.blackout));
   }
   function onPreview(o) {
     if (String(o.list) !== cueList()) return;
@@ -2047,7 +2073,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     smLock = null;
   }
   $("showModeBtn").addEventListener("click", openShowMode);
-  $("smGo").addEventListener("click", go);
+  onPress($("smGo"), go);
   $("smBack").addEventListener("click", back);
   $("smHold").addEventListener("click", () => $("cueHold").click());
   // leaving needs a 1 s hold: no accidental exit in the middle of the play
@@ -3246,7 +3272,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   $("cvExit").addEventListener("pointerdown", () => { $("cvExit").classList.add("holding"); exitTimer = setTimeout(closeCave, 1000); });
   for (const ev of ["pointerup", "pointerleave", "pointercancel"])
     $("cvExit").addEventListener(ev, () => { $("cvExit").classList.remove("holding"); clearTimeout(exitTimer); });
-  $("cvBlackout").addEventListener("click", () => live("blackout", state.blackout ? 0 : 1));
+  onPress($("cvBlackout"), () => live("blackout", state.blackout ? 0 : 1));
   $("cvEmerg").addEventListener("click", () => { if (!state.emergency) live("emergency", 1); else toggleEmergency(); });
   bindFader("cvGm", (v) => { state.gm = v; $("cvGmVal").textContent = Math.round(v / 2.55) + "%"; live("gm", v); });
   bindFader("cvAll", (v) => sendAll(v, "cvAllVal"));
