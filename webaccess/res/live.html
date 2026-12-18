@@ -307,6 +307,14 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
 #smInt.over { background: #3a0c0c; border-color: #ff3b3b; animation: intBlink 1s steps(2) infinite; }
 @keyframes intBlink { 50% { background: #000; } }
 #smInt button { background: #1a1f27; color: #fff; border: 1px solid #555; border-radius: 10px; padding: 10px 12px; font-weight: 800; font-size: 15px; }
+.hallBox { border: 2px solid #ff9a3c; border-radius: 14px; padding: 8px 12px; background: #1f1406; }
+.hallBox .hh { font-size: 12px; font-weight: 800; letter-spacing: .12em; color: #ffb877; margin-bottom: 4px; }
+.hallStep { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid #3a2a14; font-size: clamp(16px, 3.4vw, 26px); font-weight: 700; color: #ffd2a6; }
+.hallStep:first-of-type { border-top: none; }
+.hallStep button { min-width: 52px; min-height: 44px; border-radius: 10px; border: 2px solid #ff9a3c; background: #2a1a08; color: #fff; font-size: 20px; font-weight: 900; }
+.hallStep.done { color: #7c6a58; text-decoration: line-through; }
+.hallStep.done button { border-color: var(--on); background: #0f3a24; }
+.hallNext { font-size: clamp(13px, 2.4vw, 18px); color: #c9a27e; margin-top: 4px; }
 #smExit { background: #1a1f27; color: #aab; border: 1px solid #333; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 #cave { display: none; position: fixed; inset: 0; z-index: 150; background: #000; color: #fff; overflow-y: auto;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
@@ -782,7 +790,14 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
         <div><div class="backdrop" id="bdNext"><span class="lbl">A SEGUIR</span></div></div>
       </div>
       <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
+      <div class="hallBox" id="thHall" style="display:none;margin-top:8px"></div>
     </div>
+  </div>
+  <div class="card" id="hallCard" style="margin-bottom:12px">
+    <h2>🎚 Mesa da sala (luzes analógicas)</h2>
+    <div id="hallDeskList"></div>
+    <div class="row" style="margin:6px 0 0"><button class="btn" id="hallDeskAdd">+ FADER</button></div>
+    <div class="hint">O QLC+ não mexe nestas luzes: são os faders da mesa da sala. As indicações de cada cue vêm das notas «SALA:» (no editor do Guião) e aparecem em grande no modo espetáculo, com ✓ para marcares o que já fizeste. Aqui pões o número e o nome de cada fader (a «Luz de palco» fica «?» até saberes qual é).</div>
   </div>
   <div class="card" id="preCard" style="margin-bottom:12px">
     <h2>🕗 Pré-peça (público a entrar)</h2>
@@ -1159,6 +1174,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   <div><div class="lblbig">PRÓXIMA · <span id="smNextName">—</span> <span id="smNextMeta" style="font-weight:400"></span></div>
     <div id="smNextCue"></div>
     <div id="smNextTech" style="margin-top:6px;font-size:clamp(14px,2.6vw,20px);color:#9fd8ff"></div></div>
+  <div class="hallBox" id="smHall" style="display:none"></div>
   <details id="smPadsBox"><summary>🎛 PADS (toca para abrir)</summary><div class="pads" id="smPads" style="margin-top:6px"></div></details>
   <div style="margin-top:auto">
     <div class="lblbig" style="margin-bottom:4px">GO À MÃO ▸ arrasta ao ritmo da cena</div>
@@ -1194,6 +1210,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <button class="btn" id="cvBack">BACK</button>
     <button class="btn go" id="cvGo">GO</button>
   </div>
+  <div class="cv-info" id="cvHall" style="display:none;color:#ffb877"></div>
   <div class="cv-info" id="cvInfo">Escolhe uma peça no separador Teatro para usar o GO.</div>
   <div class="cv-sd" id="cvSd" style="display:none">
     <button class="btn" id="cvSdPrev">◀ CENA</button>
@@ -1355,7 +1372,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       } else if (p[1] === "stage" || p[1] === "stageload") {
         if (!stageDrag) { try { stage = normStage(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderStage(); }
       } else if (p[1] === "script" || p[1] === "scriptload") {
-        if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); renderDesign(); }
+        if (!scriptEditing) { try { script = normScript(JSON.parse(p.slice(2).join("|"))); } catch (e) {} renderScript(); renderDesign(); renderHallDesk(); }
       } else if (p[1] === "design") {
         let d = {}; try { d = JSON.parse(p.slice(2).join("|")); } catch (e) {}
         onDesign(d);
@@ -1977,6 +1994,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   function onPreview(o) {
     if (String(o.list) !== cueList()) return;
     preview = o;
+    renderHall(o);
     drawBackdrop($("bdNow"), "now"); drawBackdrop($("bdNext"), "next");
     drawBackdrop($("smBdNow"), "now"); drawBackdrop($("smBdNext"), "next");
     const meta = [];
@@ -1994,7 +2012,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     $("smPos").textContent = o.count ? (o.index >= 0 ? "· cue " + (o.index + 1) + " / " + o.count : "· " + o.count + " cues") : "";
   }
   setInterval(() => {
-    const visible = $("tab-theatre").classList.contains("active") || $("showMode").classList.contains("open");
+    const visible = $("tab-theatre").classList.contains("active") || $("showMode").classList.contains("open") || $("cave").classList.contains("open");
     if (visible && cueList()) live("cuepreview", cueList());
   }, 600);
 
@@ -2125,6 +2143,59 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     e.stopImmediatePropagation(); e.preventDefault();
     if (/^[0-9]$/.test(e.key)) lockKey(e.key); else if (e.key === "Backspace") lockKey("⌫");
   }, true);
+
+  /* Hall desk (analog faders outside QLC+): steps from the "SALA:" notes, ticked by hand */
+  let hallTicks = { key: "", done: new Set() }, hallLastIndex = null;
+  function renderHall(o) {
+    const key = o.list + "#" + o.index;
+    if (hallTicks.key !== key) {
+      hallTicks = { key, done: new Set() };
+      // a new cue that asks for the hall faders: a buzz on the phone
+      if (hallLastIndex !== null && o.index !== hallLastIndex && (o.nowHall || []).length) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
+    }
+    hallLastIndex = o.index;
+    const now = o.index >= 0 ? (o.nowHall || []) : [], next = o.nextHall || [];
+    for (const id of ["smHall", "thHall"]) {
+      const box = $(id); box.innerHTML = "";
+      if (!now.length && !next.length) { box.style.display = "none"; continue; }
+      box.style.display = "";
+      if (now.length) {
+        const h = document.createElement("div"); h.className = "hh"; h.textContent = "🎚 MESA DA SALA — AGORA (cue " + (o.index + 1) + ")"; box.appendChild(h);
+        now.forEach((step, i) => {
+          const row = document.createElement("div"); row.className = "hallStep" + (hallTicks.done.has(i) ? " done" : "");
+          const b = document.createElement("button"); b.textContent = hallTicks.done.has(i) ? "✓" : "☐";
+          b.onclick = () => { hallTicks.done.has(i) ? hallTicks.done.delete(i) : hallTicks.done.add(i); renderHall(preview); };
+          const t = document.createElement("span"); t.textContent = step;
+          row.append(b, t); box.appendChild(row);
+        });
+      }
+      if (next.length) {
+        const n = document.createElement("div"); n.className = "hallNext";
+        n.textContent = (now.length ? "A seguir (cue " + (o.index + 2) + "): " : "🎚 MESA DA SALA na próxima cue (" + (o.index + 2) + "): ") + next.join(" ; ");
+        box.appendChild(n);
+      }
+    }
+    const pend = now.filter((_, i) => !hallTicks.done.has(i));
+    $("cvHall").style.display = pend.length || next.length ? "" : "none";
+    $("cvHall").textContent = pend.length ? "🎚 SALA: " + pend.join(" ; ") : (next.length ? "🎚 SALA a seguir: " + next.join(" ; ") : "");
+  }
+  function renderHallDesk() {
+    const box = $("hallDeskList"); box.innerHTML = "";
+    const list = script.hallDesk || [];
+    list.forEach((f, i) => {
+      const row = document.createElement("div"); row.className = "row"; row.style.cssText = "margin:4px 0;align-items:center";
+      const lab = document.createElement("input"); lab.className = "inp"; lab.style.width = "70px"; lab.value = f.label || ""; lab.placeholder = "nº";
+      const nm = document.createElement("input"); nm.className = "inp"; nm.style.flex = "1"; nm.value = f.name || ""; nm.placeholder = "nome (ex.: Centro)";
+      const del = document.createElement("button"); del.className = "btn"; del.textContent = "🗑"; del.style.cssText = "padding:6px 10px;min-width:0";
+      lab.onchange = () => { list[i].label = lab.value.trim().slice(0, 12); saveScript(); };
+      nm.onchange = () => { list[i].name = nm.value.trim().slice(0, 40); saveScript(); };
+      del.onclick = () => { list.splice(i, 1); saveScript(); renderHallDesk(); };
+      if (!f.label || f.label.includes("?")) lab.style.borderColor = "var(--warn)";
+      row.append(lab, nm, del); box.appendChild(row);
+    });
+    if (!list.length) box.innerHTML = '<span class="hint" style="margin:0">Sem faders. Carrega em + FADER.</span>';
+  }
+  $("hallDeskAdd").addEventListener("click", () => { script.hallDesk = script.hallDesk || []; script.hallDesk.push({ label: "", name: "" }); saveScript(); renderHallDesk(); });
 
   /* Scene pads: one tap, every light of the play; long press to change one */
   let pads = [], activePad = "", padFadeSecs = 1, editPad = null;
@@ -3345,10 +3416,11 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   let scriptEditing = false, scriptFont = 19, scriptFollow = true, noteLine = -1, scriptSaveTimer = null;
   function normScript(o) {
     o = o && typeof o === "object" ? o : {};
-    // zones/out are set here or in QLC+ (Guião): keep them, or saving the script would drop them
-    return { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [],
+    // every field is kept (zones, out, hallDesk… set here or in QLC+): saving must never drop one
+    return Object.assign({}, o, { title: String(o.title || ""), text: String(o.text || ""), notes: Array.isArray(o.notes) ? o.notes : [],
              design: Array.isArray(o.design) ? o.design : [],
-             zones: Array.isArray(o.zones) ? o.zones : [], out: Array.isArray(o.out) ? o.out : [] };
+             zones: Array.isArray(o.zones) ? o.zones : [], out: Array.isArray(o.out) ? o.out : [],
+             hallDesk: Array.isArray(o.hallDesk) ? o.hallDesk : [] });
   }
   function saveScript() {
     clearTimeout(scriptSaveTimer);

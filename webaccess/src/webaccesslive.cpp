@@ -3700,6 +3700,24 @@ QString colourName(const QString &hex)
     return QString::fromUtf8(names[best].name);
 }
 
+/** The hall-light steps of a cue: the "SALA:" part of its technical notes
+ *  ("SOM: pausa · SALA: luz DIREITA 6"), one step per ';', words untouched.
+ *  QLC+ does not drive these lights: a reminder for the operator */
+QStringList hallSteps(const QString &tech)
+{
+    QStringList steps;
+    for (const QString &part : tech.split(QString::fromUtf8(" · "), Qt::SkipEmptyParts))
+    {
+        const QString p = part.trimmed();
+        if (!p.startsWith("SALA:", Qt::CaseInsensitive))
+            continue;
+        for (const QString &step : p.mid(5).split(';', Qt::SkipEmptyParts))
+            if (!step.trimmed().isEmpty())
+                steps << step.trimmed();
+    }
+    return steps;
+}
+
 QString fxName(int fx)
 {
     static const char *names[] = { "", "strobe", "respirar", "arco-íris", "vela", "fogo", "relâmpago",
@@ -3833,7 +3851,7 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
 
     h += "<table><thead><tr><th>Cue</th><th>Nome</th><th>Deixa (GO quando…)</th>";
     if (!design.isEmpty())
-        h += QString::fromUtf8("<th>Cores</th><th>Efeito</th>");
+        h += QString::fromUtf8("<th>Cores</th><th>Efeito</th><th>Mesa da sala</th>");
     h += QString::fromUtf8("<th>Fade</th><th>Tempo</th><th>Notas</th><th>✓</th></tr></thead><tbody>");
 
     const QList<ChaserStep> steps = chaser ? chaser->steps() : QList<ChaserStep>();
@@ -3867,7 +3885,10 @@ QString WebAccessLive::cueSheetHtml(Doc *doc, quint32 fid)
                 h += QString::fromUtf8("<small>nível %1%</small>").arg(qRound(level * 100.0 / 255));
             h += "</td>";
             const int fx = sc.value("effect").toInt();
-            h += "<td>" + fxName(fx) + "</td>";
+            h += "<td>" + fxName(fx) + "</td><td>";
+            for (const QString &step : hallSteps(sc.value("tech").toString()))
+                h += QString::fromUtf8("<span class=\"z\" style=\"white-space:normal\">☐ ") + htmlEsc(step) + "</span>";
+            h += "</td>";
         }
         QString fade = steps.at(i).fadeIn > 0 && steps.at(i).fadeIn != Function::infiniteSpeed()
                        ? QString("%1 s").arg(steps.at(i).fadeIn / 1000.0, 0, 'g', 3) : QString("0");
@@ -4199,10 +4220,14 @@ QString WebAccessLive::cuePreviewMessage(quint32 fid)
         o["nextCue"] = design.isEmpty() ? cues.at(next).notes : nextScene.value("reason").toString();
         o["nextFx"] = fxName(nextScene.value("effect").toInt());
         o["nextTech"] = nextScene.value("tech").toString();
+        o["nextHall"] = QJsonArray::fromStringList(hallSteps(o["nextTech"].toString()));
         o["nextFade"] = cues.at(next).fadeInMs;
     }
     if (current >= 0 && current < cues.count() && !design.isEmpty())
+    {
         o["nowFx"] = fxName(design.at(current).toObject().value("effect").toInt());
+        o["nowHall"] = QJsonArray::fromStringList(hallSteps(design.at(current).toObject().value("tech").toString()));
+    }
     return "LIVE|cuepreview|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -4281,6 +4306,24 @@ QString WebAccessLive::showCheckMessage(quint32 fid)
             const QJsonObject sc = design.at(i).toObject();
             if (sc.value("effect").toInt() == 1 && sc.value("speed").toDouble() > 8)
                 add("warning", n, QString::fromUtf8("Strobe rápido: avisa o público (fotossensibilidade)."));
+        }
+    }
+
+    // the hall faders (outside QLC+): how many cues ask for them, labels still unknown
+    if (!design.isEmpty())
+    {
+        int hallCues = 0;
+        for (const QJsonValue &v : design)
+            if (!hallSteps(v.toObject().value("tech").toString()).isEmpty())
+                hallCues++;
+        if (hallCues > 0)
+            add("info", QString(), QString::fromUtf8("%1 cues pedem para mexer na mesa da sala (luzes analógicas): aparecem no modo espetáculo com ✓.").arg(hallCues));
+        for (const QJsonValue &v : script.value("hallDesk").toArray())
+        {
+            const QJsonObject o = v.toObject();
+            if (o.value("label").toString().trimmed().isEmpty() || o.value("label").toString().contains('?'))
+                add("warning", QString(), QString::fromUtf8("Mesa da sala: «%1» ainda não tem número/fader (está «?»).")
+                                              .arg(o.value("name").toString()));
         }
     }
 
@@ -4759,7 +4802,10 @@ QString WebAccessLive::cueViewMessage()
         c["label"] = cues.at(i).label;
         c["cue"] = design.isEmpty() ? cues.at(i).notes : design.at(i).toObject().value("reason").toString();
         if (!design.isEmpty())
+        {
             c["tech"] = design.at(i).toObject().value("tech").toString();
+            c["hall"] = QJsonArray::fromStringList(hallSteps(c["tech"].toString()));
+        }
         return c;
     };
     o["now"] = cueAt(index);

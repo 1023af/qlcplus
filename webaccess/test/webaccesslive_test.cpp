@@ -2851,5 +2851,38 @@ void WebAccessLive_Test::techNotes()
     QVERIFY(html.contains("&lt;b&gt;MICRO&lt;/b&gt; &amp; SOM"));
     QVERIFY(!html.contains("<b>MICRO</b>"));
     live.handleCommand(QStringList() << "cuerelease");
+
+    // hall desk (analog faders): the SALA part of the notes, one step per ';', words kept
+    const QJsonArray hall = QJsonDocument::fromJson(R"([
+        {"title":"H1","color":"ff0000","reason":"a","tech":"SOM: pausa · SALA: desligar luzes; esperar → luz CENTRO 11 · MICRO: x"},
+        {"title":"H2","color":"ff0000","reason":"b","tech":"MICRO: só micros"},
+        {"title":"H3","color":"ff0000","reason":"c","tech":"SALA: luz <DIREITA> 6"}
+    ])").array();
+    QJsonObject hs{ { "title", "Hall" }, { "design", hall },
+                    { "hallDesk", QJsonArray{ QJsonObject{ { "label", "?" }, { "name", "Luz de palco" } },
+                                              QJsonObject{ { "label", "11" }, { "name", "Centro" } } } } };
+    m_doc->setExtraData("live.script", QString::fromUtf8(QJsonDocument(hs).toJson(QJsonDocument::Compact)));
+    const quint32 hid = WebAccessLive::createDesignFunctions(m_doc, hall, "Hall", nullptr, hs);
+    const QJsonObject before = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object();
+    QCOMPARE(before.value("nextHall").toArray().count(), 2);            // cue 1 is next
+    QTest::qWait(450);                                                    // past the double-GO guard
+    live.handleCommand(QStringList() << "cuego" << QString::number(hid));
+    v = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cueview").mid(13).toUtf8()).object();
+    const QJsonArray steps = v.value("now").toObject().value("hall").toArray();
+    QCOMPARE(steps.count(), 2);
+    QCOMPARE(steps.at(0).toString(), QString("desligar luzes"));
+    QCOMPARE(steps.at(1).toString(), QString::fromUtf8("esperar → luz CENTRO 11"));
+    QCOMPARE(v.value("next").toArray().at(0).toObject().value("hall").toArray().count(), 0);   // no SALA: no step
+    const QJsonObject hp = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object();
+    QCOMPARE(hp.value("nowHall").toArray().count(), 2);
+    QCOMPARE(hp.value("nextHall").toArray().count(), 0);
+    const QString hsheet = WebAccessLive::cueSheetHtml(m_doc, hid);
+    QVERIFY(hsheet.contains(QString::fromUtf8("<th>Mesa da sala</th>")));
+    QVERIFY(hsheet.contains(QString::fromUtf8("☐ luz &lt;DIREITA&gt; 6")));
+    const QString check = live.handleCommand(QStringList() << "showcheck" << QString::number(hid));
+    QVERIFY(check.contains(QString::fromUtf8("2 cues pedem para mexer na mesa da sala")));
+    QVERIFY(check.contains(QString::fromUtf8("«Luz de palco» ainda não tem número")));
+    QVERIFY(!check.contains(QString::fromUtf8("«Centro» ainda")));
+    live.handleCommand(QStringList() << "cuerelease");
     m_doc->setExtraData("live.script", QString());
 }
