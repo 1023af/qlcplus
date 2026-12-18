@@ -368,6 +368,13 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
 .pad.on { border-color: #fff; box-shadow: 0 0 0 2px #fff, 0 0 18px rgba(255,255,255,.35); background: #222a38; }
 .pad .ed { position: absolute; top: 3px; right: 6px; font-size: 10px; opacity: .6; }
 .padbar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+#noteEdit { display: none; position: fixed; inset: 0; z-index: 260; background: rgba(0,0,0,.75); align-items: center; justify-content: center; padding: 12px; }
+#noteEdit.open { display: flex; }
+#noteEdit .box { background: #141922; border: 1px solid #2a3140; border-radius: 16px; padding: 14px; width: min(640px, 100%); max-height: 96vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+#noteEdit textarea { width: 100%; min-height: 84px; resize: vertical; background: #0b0e13; color: #e8edf5; border: 1px solid #2a3140; border-radius: 10px; padding: 8px; font-family: inherit; font-size: 16px; line-height: 1.35; }
+#noteEdit .lbl { font-weight: 800; font-size: 13px; letter-spacing: .06em; }
+.noteBtns { display: flex; gap: 8px; margin-top: 8px; }
+.noteBtns button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid #3a4150; background: #161b24; color: #dfe6f0; font-weight: 700; }
 #padEdit { display: none; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,.7); align-items: center; justify-content: center; padding: 16px; }
 #padEdit.open { display: flex; }
 #padEdit .box { background: #141922; border: 1px solid #2a3140; border-radius: 16px; padding: 16px; width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; }
@@ -809,6 +816,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
         <div><div class="backdrop" id="bdNext"><span class="lbl">A SEGUIR</span></div></div>
       </div>
       <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
+      <div class="noteBtns"><button id="thNoteNow">✏️ notas desta cue</button><button id="thNoteNext">✏️ notas da próxima</button></div>
       <div class="hallBox" id="thHall" style="display:none;margin-top:8px"></div>
       <div class="hallBox snd" id="thSound" style="display:none;margin-top:8px"></div>
     </div>
@@ -1158,6 +1166,15 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   </div>
 </div>
 
+<div id="noteEdit"><div class="box">
+  <div style="display:flex;align-items:center;gap:8px"><b id="neTitle" style="font-size:17px;flex:1"></b><button class="btn" id="neClose">✕</button></div>
+  <div class="hint" style="margin:0">Um passo por linha: cada linha fica com o seu ☐. Fica gravado no projeto e aparece logo no /deixas e na folha de cues.</div>
+  <span class="lbl" style="color:#ffb877">🎚 MESA DA SALA</span><textarea id="neSala" placeholder="ex.: luz CENTRO 11"></textarea>
+  <span class="lbl" style="color:#8fd0ff">🔊 MESA DE SOM (micros: começa a linha por «micro:»)</span><textarea id="neSom" placeholder="ex.: S13 Tecla 2 – TOC TOC&#10;micro: ABRIR MÃO ROXO (1)"></textarea>
+  <span class="lbl" style="color:#9fd8ff">🔧 OUTRAS (vídeo…)</span><textarea id="neOther" style="min-height:52px" placeholder="ex.: VÍDEO: PC Sónia – vídeo dos abraços"></textarea>
+  <div class="hint" id="neInfo" style="margin:0"></div>
+  <div style="display:flex;gap:8px"><button class="btn" id="neCancel" style="flex:1">CANCELAR</button><button class="btn" id="neSave" style="flex:1.6;border-color:var(--on)">GUARDAR</button></div>
+</div></div>
 <div id="padEdit"><div class="box">
   <div style="display:flex;align-items:center;gap:8px"><span id="peIcon" style="font-size:28px"></span><b id="peName" style="font-size:18px;flex:1"></b><button class="btn" id="peClose">✕</button></div>
   <div id="peColors" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -1197,6 +1214,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   <div><div class="lblbig">PRÓXIMA · <span id="smNextName">—</span> <span id="smNextMeta" style="font-weight:400"></span></div>
     <div id="smNextCue"></div>
     <div id="smNextTech" style="margin-top:6px;font-size:clamp(14px,2.6vw,20px);color:#9fd8ff"></div></div>
+  <div class="noteBtns"><button id="smNoteNow">✏️ notas desta cue</button><button id="smNoteNext">✏️ notas da próxima</button></div>
   <div class="hallBox" id="smHall" style="display:none"></div>
   <div class="hallBox snd" id="smSound" style="display:none"></div>
   <details id="smActsBox"><summary>⏭ SALTAR PARA… (ensaio)</summary><div class="acts" id="smActs" style="margin-top:6px"></div></details>
@@ -1995,6 +2013,80 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     // the new cue on the screen at once, not at the next poll
     setTimeout(() => live("cuepreview", cueList()), 60);
   };
+  /* Notes editor: the tech notes of a cue as three boxes, one step per line
+     (SALA: … · SOM: … · MICRO: … · anything else). Saved in the project script */
+  let neIndex = -1;
+  function splitTech(t) {
+    const out = { sala: [], som: [], other: [] };
+    for (const raw of String(t || "").split(" · ")) {
+      const p = raw.trim(); if (!p) continue;
+      const m = /^(SALA|SOM|MICRO):\s*(.*)$/i.exec(p);
+      if (!m) { out.other.push(p); continue; }
+      const steps = m[2].split(";").map((x) => x.trim()).filter(Boolean);
+      const k = m[1].toUpperCase();
+      if (k === "SALA") out.sala.push(...steps);
+      else if (k === "SOM") out.som.push(...steps);
+      else out.som.push(...steps.map((x) => "micro: " + x));
+    }
+    return out;
+  }
+  function joinTech(sala, som, other) {
+    const clean = (txt) => txt.split(/\r?\n/).map((l) => l.replace(/\s·\s/g, " - ").replace(/;/g, ",").trim()).filter(Boolean);
+    const parts = [], s1 = clean(sala), sAll = clean(som), o = clean(other);
+    const mic = sAll.filter((l) => /^micro:/i.test(l)).map((l) => l.replace(/^micro:\s*/i, ""));
+    const snd = sAll.filter((l) => !/^micro:/i.test(l));
+    if (s1.length) parts.push("SALA: " + s1.join("; "));
+    if (snd.length) parts.push("SOM: " + snd.join("; "));
+    if (mic.length) parts.push("MICRO: " + mic.join("; "));
+    parts.push(...o);
+    return parts.join(" · ");
+  }
+  function notesCueIndex(which) {
+    // the cue on stage (or the next one) in the cue list of the play
+    if (!(cueState.list === cueList())) return which === "next" ? 0 : -1;
+    return which === "next" ? cueState.index + 1 : cueState.index;
+  }
+  function openNotes(i) {
+    if (!(script.design && script.design[i])) { alert("Esta cue não tem cena no guião: abre o Guião e cria as cues a partir dele."); return; }
+    neIndex = i;
+    const sc = script.design[i], t = splitTech(sc.tech);
+    $("neTitle").textContent = "✏️ Notas da cue " + (i + 1) + " — " + (sc.title || "");
+    $("neSala").value = t.sala.join("\n"); $("neSom").value = t.som.join("\n"); $("neOther").value = t.other.join("\n");
+    neCount(); $("noteEdit").classList.add("open"); $("neSom").focus();
+  }
+  function neCount() {
+    const n = joinTech($("neSala").value, $("neSom").value, $("neOther").value).length;
+    $("neInfo").textContent = n + " / 800 caracteres" + (n > 800 ? " — demasiado longo, encurta um pouco" : "");
+    $("neInfo").style.color = n > 800 ? "#ff7a7a" : "";
+    $("neSave").disabled = n > 800;
+  }
+  for (const id of ["neSala", "neSom", "neOther"]) $(id).addEventListener("input", neCount);
+  const closeNotes = () => { $("noteEdit").classList.remove("open"); neIndex = -1; };
+  $("neClose").onclick = closeNotes; $("neCancel").onclick = closeNotes;
+  $("neSave").onclick = () => {
+    if (neIndex < 0 || !script.design[neIndex]) return closeNotes();
+    const tech = joinTech($("neSala").value, $("neSom").value, $("neOther").value);
+    if (tech.length > 800) return;
+    script.design[neIndex].tech = tech;
+    clearTimeout(scriptSaveTimer); live("scriptset", JSON.stringify(script));
+    renderDesign();
+    closeNotes();
+    // the boxes show the new steps at once
+    if (cueList()) setTimeout(() => live("cuepreview", cueList()), 150);
+  };
+  for (const [id, which] of [["smNoteNow", "now"], ["smNoteNext", "next"], ["thNoteNow", "now"], ["thNoteNext", "next"]])
+    $(id).addEventListener("click", () => {
+      // same rule as QLC+: the list made from the Guião has its name and one cue per scene
+      const opt = [...$("cueSelect").options].find((o) => o.value === cueList());
+      const title = (script.title || "").replace(/\s+/g, " ").trim().replace(/\//g, "-") || "Peça";
+      if (!opt || opt.text.trim() !== "🎬 " + title || script.design.length !== cues.length) {
+        alert("Esta lista de cues não foi feita a partir do Guião: as notas editam-se no Guião (aba 📜)."); return;
+      }
+      const i = notesCueIndex(which);
+      if (i < 0) { alert("A peça ainda não começou: usa «notas da próxima»."); return; }
+      openNotes(i);
+    });
+
   /* Saltar para…: one chip per part of the play (the cue name before " – ",
      first time it appears). Two taps: the first arms the chip, the second jumps */
   let armedAct = null, armedTimer = 0;
@@ -2969,9 +3061,9 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     const reason = document.createElement("input"); reason.className = "inp"; reason.value = sc.reason || "";
     reason.placeholder = "Quando carregar no GO (ex.: «Vamos à festa!»)";
     reason.onchange = () => editCue(i, { reason: reason.value.slice(0, 120) });
-    const tech = document.createElement("input"); tech.className = "inp"; tech.value = sc.tech || "";
-    tech.placeholder = "Sala, micros, som, vídeo (ex.: SALA: luz centro 11 · MICRO: micros de mão)";
-    tech.onchange = () => editCue(i, { tech: tech.value.slice(0, 800) });
+    const tech = document.createElement("button"); tech.className = "inp"; tech.style.textAlign = "left";
+    tech.textContent = sc.tech ? "✏️ " + sc.tech : "✏️ sala, som, micros, vídeo…";
+    tech.onclick = () => openNotes(i);
     ed.append(field("Nome", title), field("Deixa", reason), field("Notas técnicas", tech));
 
     // a colour per zone: tap the zone, then a colour (or any colour with the picker)
