@@ -2873,14 +2873,26 @@ void WebAccessLive_Test::techNotes()
     QCOMPARE(steps.at(0).toString(), QString("desligar luzes"));
     QCOMPARE(steps.at(1).toString(), QString::fromUtf8("esperar → luz CENTRO 11"));
     QCOMPARE(v.value("next").toArray().at(0).toObject().value("hall").toArray().count(), 0);   // no SALA: no step
+    // sound desk: SOM as written, MICRO marked, in the order of the notes
+    const QJsonArray snd = v.value("now").toObject().value("sound").toArray();
+    QCOMPARE(snd.count(), 2);
+    QCOMPARE(snd.at(0).toString(), QString("pausa"));
+    QCOMPARE(snd.at(1).toString(), QString("micro: x"));
+    QCOMPARE(v.value("next").toArray().at(0).toObject().value("sound").toArray().at(0).toString(), QString::fromUtf8("micro: só micros"));
+    QCOMPARE(v.value("next").toArray().at(1).toObject().value("sound").toArray().count(), 0);
     const QJsonObject hp = QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object();
     QCOMPARE(hp.value("nowHall").toArray().count(), 2);
     QCOMPARE(hp.value("nextHall").toArray().count(), 0);
+    QCOMPARE(hp.value("nowSound").toArray().count(), 2);
+    QCOMPARE(hp.value("nextSound").toArray().count(), 1);
     const QString hsheet = WebAccessLive::cueSheetHtml(m_doc, hid);
     QVERIFY(hsheet.contains(QString::fromUtf8("<th>Mesa da sala</th>")));
     QVERIFY(hsheet.contains(QString::fromUtf8("☐ luz &lt;DIREITA&gt; 6")));
+    QVERIFY(hsheet.contains(QString::fromUtf8("<th>Mesa de som</th>")));
+    QVERIFY(hsheet.contains(QString::fromUtf8("☐ micro: só micros")));
     const QString check = live.handleCommand(QStringList() << "showcheck" << QString::number(hid));
     QVERIFY(check.contains(QString::fromUtf8("2 cues pedem para mexer na mesa da sala")));
+    QVERIFY(check.contains(QString::fromUtf8("2 cues têm indicações para a mesa de som")));
     QVERIFY(check.contains(QString::fromUtf8("«Luz de palco» ainda não tem número")));
     QVERIFY(!check.contains(QString::fromUtf8("«Centro» ainda")));
     live.handleCommand(QStringList() << "cuerelease");

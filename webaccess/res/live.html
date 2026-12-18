@@ -315,6 +315,12 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
 .hallStep.done { color: #7c6a58; text-decoration: line-through; }
 .hallStep.done button { border-color: var(--on); background: #0f3a24; }
 .hallNext { font-size: clamp(13px, 2.4vw, 18px); color: #c9a27e; margin-top: 4px; }
+.hallBox.snd { border-color: #3ca8ff; background: #06141f; }
+.hallBox.snd .hh { color: #8fd0ff; }
+.hallBox.snd .hallStep { color: #bfe3ff; border-top-color: #143047; }
+.hallBox.snd .hallStep button { border-color: #3ca8ff; background: #08202f; }
+.hallBox.snd .hallStep.done { color: #5d7284; }
+.hallBox.snd .hallNext { color: #8fb3cc; }
 #smExit { background: #1a1f27; color: #aab; border: 1px solid #333; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 #cave { display: none; position: fixed; inset: 0; z-index: 150; background: #000; color: #fff; overflow-y: auto;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); }
@@ -791,6 +797,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       </div>
       <div class="hint" id="nextCueLine" style="margin-top:6px"></div>
       <div class="hallBox" id="thHall" style="display:none;margin-top:8px"></div>
+      <div class="hallBox snd" id="thSound" style="display:none;margin-top:8px"></div>
     </div>
   </div>
   <div class="card" id="hallCard" style="margin-bottom:12px">
@@ -1175,6 +1182,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <div id="smNextCue"></div>
     <div id="smNextTech" style="margin-top:6px;font-size:clamp(14px,2.6vw,20px);color:#9fd8ff"></div></div>
   <div class="hallBox" id="smHall" style="display:none"></div>
+  <div class="hallBox snd" id="smSound" style="display:none"></div>
   <details id="smPadsBox"><summary>🎛 PADS (toca para abrir)</summary><div class="pads" id="smPads" style="margin-top:6px"></div></details>
   <div style="margin-top:auto">
     <div class="lblbig" style="margin-bottom:4px">GO À MÃO ▸ arrasta ao ritmo da cena</div>
@@ -1211,6 +1219,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
     <button class="btn go" id="cvGo">GO</button>
   </div>
   <div class="cv-info" id="cvHall" style="display:none;color:#ffb877"></div>
+  <div class="cv-info" id="cvSound" style="display:none;color:#8fd0ff"></div>
   <div class="cv-info" id="cvInfo">Escolhe uma peça no separador Teatro para usar o GO.</div>
   <div class="cv-sd" id="cvSd" style="display:none">
     <button class="btn" id="cvSdPrev">◀ CENA</button>
@@ -2145,39 +2154,48 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   }, true);
 
   /* Hall desk (analog faders outside QLC+): steps from the "SALA:" notes, ticked by hand */
-  let hallTicks = { key: "", done: new Set() }, hallLastIndex = null;
+  /* Operator aids for desks QLC+ does not drive: the hall faders (SALA:) and
+     the sound desk (SOM: / MICRO:). Ticks are per cue and only on this page */
+  const desks = [
+    { now: "nowHall", next: "nextHall", boxes: ["smHall", "thHall"], cave: "cvHall", icon: "🎚", title: "MESA DA SALA", short: "SALA" },
+    { now: "nowSound", next: "nextSound", boxes: ["smSound", "thSound"], cave: "cvSound", icon: "🔊", title: "MESA DE SOM", short: "SOM" },
+  ];
+  let deskTicks = { key: "", done: desks.map(() => new Set()) }, hallLastIndex = null;
   function renderHall(o) {
     const key = o.list + "#" + o.index;
-    if (hallTicks.key !== key) {
-      hallTicks = { key, done: new Set() };
-      // a new cue that asks for the hall faders: a buzz on the phone
-      if (hallLastIndex !== null && o.index !== hallLastIndex && (o.nowHall || []).length) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
+    if (deskTicks.key !== key) {
+      deskTicks = { key, done: desks.map(() => new Set()) };
+      // a new cue that asks for a desk outside QLC+: a buzz on the phone
+      if (hallLastIndex !== null && o.index !== hallLastIndex && desks.some(d => (o[d.now] || []).length)) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
     }
     hallLastIndex = o.index;
-    const now = o.index >= 0 ? (o.nowHall || []) : [], next = o.nextHall || [];
-    for (const id of ["smHall", "thHall"]) {
-      const box = $(id); box.innerHTML = "";
-      if (!now.length && !next.length) { box.style.display = "none"; continue; }
-      box.style.display = "";
-      if (now.length) {
-        const h = document.createElement("div"); h.className = "hh"; h.textContent = "🎚 MESA DA SALA — AGORA (cue " + (o.index + 1) + ")"; box.appendChild(h);
-        now.forEach((step, i) => {
-          const row = document.createElement("div"); row.className = "hallStep" + (hallTicks.done.has(i) ? " done" : "");
-          const b = document.createElement("button"); b.textContent = hallTicks.done.has(i) ? "✓" : "☐";
-          b.onclick = () => { hallTicks.done.has(i) ? hallTicks.done.delete(i) : hallTicks.done.add(i); renderHall(preview); };
-          const t = document.createElement("span"); t.textContent = step;
-          row.append(b, t); box.appendChild(row);
-        });
+    desks.forEach((d, k) => {
+      const done = deskTicks.done[k];
+      const now = o.index >= 0 ? (o[d.now] || []) : [], next = o[d.next] || [];
+      for (const id of d.boxes) {
+        const box = $(id); box.innerHTML = "";
+        if (!now.length && !next.length) { box.style.display = "none"; continue; }
+        box.style.display = "";
+        if (now.length) {
+          const h = document.createElement("div"); h.className = "hh"; h.textContent = d.icon + " " + d.title + " — AGORA (cue " + (o.index + 1) + ")"; box.appendChild(h);
+          now.forEach((step, i) => {
+            const row = document.createElement("div"); row.className = "hallStep" + (done.has(i) ? " done" : "");
+            const b = document.createElement("button"); b.textContent = done.has(i) ? "✓" : "☐";
+            b.onclick = () => { done.has(i) ? done.delete(i) : done.add(i); renderHall(preview); };
+            const t = document.createElement("span"); t.textContent = step;
+            row.append(b, t); box.appendChild(row);
+          });
+        }
+        if (next.length) {
+          const n = document.createElement("div"); n.className = "hallNext";
+          n.textContent = (now.length ? "A seguir (cue " + (o.index + 2) + "): " : d.icon + " " + d.title + " na próxima cue (" + (o.index + 2) + "): ") + next.join(" ; ");
+          box.appendChild(n);
+        }
       }
-      if (next.length) {
-        const n = document.createElement("div"); n.className = "hallNext";
-        n.textContent = (now.length ? "A seguir (cue " + (o.index + 2) + "): " : "🎚 MESA DA SALA na próxima cue (" + (o.index + 2) + "): ") + next.join(" ; ");
-        box.appendChild(n);
-      }
-    }
-    const pend = now.filter((_, i) => !hallTicks.done.has(i));
-    $("cvHall").style.display = pend.length || next.length ? "" : "none";
-    $("cvHall").textContent = pend.length ? "🎚 SALA: " + pend.join(" ; ") : (next.length ? "🎚 SALA a seguir: " + next.join(" ; ") : "");
+      const pend = now.filter((_, i) => !done.has(i));
+      $(d.cave).style.display = pend.length || next.length ? "" : "none";
+      $(d.cave).textContent = pend.length ? d.icon + " " + d.short + ": " + pend.join(" ; ") : (next.length ? d.icon + " " + d.short + " a seguir: " + next.join(" ; ") : "");
+    });
   }
   function renderHallDesk() {
     const box = $("hallDeskList"); box.innerHTML = "";
