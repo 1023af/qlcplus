@@ -75,6 +75,7 @@
   .seg { display: inline-flex; border: 2px solid #2b3442; border-radius: 12px; overflow: hidden; }
   .seg button { min-height: 38px; padding: 4px 12px; background: #121822; color: #ccd; border: none; font-weight: 800; font-size: 13px; cursor: pointer; }
   .seg button.on { background: #08202f; color: #fff; box-shadow: inset 0 -3px 0 var(--acc); }
+  #capNote:not(:empty) { display: block !important; }
   .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
   a { color: var(--acc); }
 </style>
@@ -90,7 +91,13 @@
     <span id="conn" class="pill">a ligar…</span>
   </div>
 
+  <div id="alarm">
+    <div id="alarmMain"></div>
+    <div id="alarmAdv"></div>
+    <div id="alarmMore"></div>
+  </div>
   <div id="secureNote" class="card hint" style="display:none"></div>
+  <div id="capNote" class="card" style="display:none;border-color:#ffd36b;color:#ffd36b;font-weight:700"></div>
 
   <div class="card" id="profCard">
     <div class="row">
@@ -104,11 +111,6 @@
     <div id="deskPlan" class="hint" style="margin-top:6px"></div>
   </div>
 
-  <div id="alarm">
-    <div id="alarmMain"></div>
-    <div id="alarmAdv"></div>
-    <div id="alarmMore"></div>
-  </div>
 
   <div class="grid">
     <div class="card">
@@ -154,8 +156,9 @@
     <details class="help">
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
-        <li><b>Captar</b> só no PC onde corre o QLC+, aberto em <code>http://localhost:9999/audiolab</code> (o browser só dá o microfone em localhost). Escolhe a entrada: o micro do PC, um micro USB ou a saída da mesa (line-in).</li>
-        <li>Os outros (telemóvel, PC do som) abrem <code>/audiolab</code> pelo IP e veem o mesmo RTA e os mesmos alarmes. O <code>/deixas</code> também mostra o alarme de feedback.</li>
+        <li><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
+        <li>No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
+        <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
         <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas neste PC, fora do projeto: na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Quando aparecer um feedback, faz o corte que a página sugere, marca ✓ e continua a subir. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
@@ -413,7 +416,15 @@
     binHz = sr / FFT;
     tracks = []; colAvg = null; colHold = null; columnsReady = false;
     const track = stream.getAudioTracks()[0];
-    srcName = (track && track.label ? track.label : "microfone") ;
+    srcName = (track && track.label ? track.label : "microfone");
+    if (/iphone|ipad|android/i.test(navigator.userAgent)) srcName = "Telemóvel · " + srcName;
+    // iPhone: locking the screen, a call or another app with the mic stops it
+    if (track) track.onended = () => stopCapture("A captura parou (ecrã bloqueado, chamada ou outra app com o micro). Toca em ▶ CAPTAR.");
+    ctx.onstatechange = () => {
+      if (!capturing) return;
+      if (ctx.state === "suspended" || ctx.state === "interrupted") ctx.resume().catch(() => {});
+    };
+    $("capNote").textContent = "";
     capturing = true;
     timer = setInterval(tick, 50);
     $("capBtn").textContent = "■ PARAR"; $("capBtn").className = "btn stop";
@@ -421,8 +432,9 @@
     try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
     listDevices();   // labels appear after the permission
   }
-  function stopCapture() {
+  function stopCapture(why) {
     if (!capturing) return;
+    $("capNote").textContent = typeof why === "string" ? why : "";
     capturing = false;
     clearInterval(timer);
     try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
@@ -760,13 +772,18 @@
   });
   $("holdReset").addEventListener("click", () => { colHold = null; remoteHold = null; colAvg = null; });
   $("capBtn").addEventListener("click", () => capturing ? stopCapture() : startCapture());
+  document.addEventListener("visibilitychange", () => {
+    // back on the page: the phone may have dropped the mic while hidden
+    if (!document.hidden && capturing && stream && stream.getAudioTracks().every((t) => t.readyState === "ended"))
+      stopCapture("A captura parou enquanto a página estava escondida. Toca em ▶ CAPTAR.");
+  });
   paintSeg("sensSeg", "s", sens); paintSeg("viewSeg", "v", view); $("sensHint").textContent = SENS[sens].hint;
 
   const canCapture = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   if (!canCapture) {
     $("capBtn").style.display = "none"; $("dev").style.display = "none";
     const n = $("secureNote"); n.style.display = "";
-    n.innerHTML = "Aqui só se vê o que outro PC está a medir. Para <b>captar</b>, abre no PC do QLC+: <code>http://localhost:" + esc(location.port || "80") + "/audiolab</code> (o browser só dá o microfone em localhost).";
+    n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar com o telemóvel</b> abre o Audio Lab pelo endereço <b>https</b> do Tailscale do PC do QLC+ (<code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code>, com <code>tailscale serve --bg " + esc(location.port || "9999") + "</code> ligado nesse PC). No próprio PC: <code>http://localhost:" + esc(location.port || "9999") + "/audiolab</code>. O browser só dá o microfone em https ou localhost.";
   } else {
     listDevices();
     if (navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listDevices);
@@ -777,7 +794,8 @@
   connect();
 
   // tests: feed a spectrum by hand (no microphone)
-  window.__audiolab = { findPeaks: (s, sampleRate) => { spec = s; sr = sampleRate; binHz = sr / FFT; return findPeaks(SENS[sens]); },
+  window.__audiolab = { endTrack: () => { const t = stream && stream.getAudioTracks()[0]; if (t && t.onended) t.onended(); },
+    findPeaks: (s, sampleRate) => { spec = s; sr = sampleRate; binHz = sr / FFT; return findPeaks(SENS[sens]); },
     specMax: (f1, f2) => { let m = -300; if (spec) for (let i = Math.floor(f1 / binHz); i <= Math.ceil(f2 / binHz); i++) m = Math.max(m, spec[i]); return m; },
     state: () => ({ capturing, tracks: tracks.map((t) => ({ f: t.f, st: t.st, age: t.age, slope: t.slope, harm: t.harm, hits: t.hits })), history }) };
 })();
