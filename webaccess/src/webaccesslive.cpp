@@ -5264,25 +5264,55 @@ QString WebAccessLive::audioCommand(const QStringList &args)
             return "LIVE|audio|stop";
         return "LIVE|audio|frame|" + m_audioFrame;
     }
-    else if (sub == "hist")
+    else if (sub == "hist" || sub == "prof")
     {
-        AudioLabHistory hist;
-        hist.load(m_doc->extraData("live.audiolab"));
+        // one history per microphone / room, kept on this PC (QSettings) so
+        // the next play starts from what was learnt in this one
+        QSettings settings;
+        const QVariant stored = settings.value("audiolab/profiles");
+        AudioLabProfiles profs;
+        profs.load(stored.toString());
+        bool changed = false;
+        if (stored.isNull() && !m_doc->extraData("live.audiolab").isEmpty())
+        {
+            // first build of the Audio Lab kept the history in the project
+            profs.active().hist.load(m_doc->extraData("live.audiolab"));
+            changed = true;
+        }
         const QString op = arg(2);
-        bool changed = true;
-        if (op == "add")
-            changed = hist.add(arg(3).toDouble(), arg(4).toDouble(), arg(5).toDouble(), now) >= 0;
-        else if (op == "cut")
-            changed = hist.setCut(arg(3).toDouble(), arg(4) != "0");
-        else if (op == "del")
-            changed = hist.remove(arg(3).toDouble());
-        else if (op == "clear")
-            hist.clear();
+        if (sub == "hist")
+        {
+            AudioLabHistory &hist = profs.active().hist;
+            if (op == "add")
+                changed = hist.add(arg(3).toDouble(), arg(4).toDouble(), arg(5).toDouble(), now) >= 0 || changed;
+            else if (op == "cut")
+                changed = hist.setCut(arg(3).toDouble(), arg(4) != "0") || changed;
+            else if (op == "del")
+                changed = hist.remove(arg(3).toDouble()) || changed;
+            else if (op == "clear")
+            {
+                hist.clear();
+                changed = true;
+            }
+        }
         else
-            changed = false;
+        {
+            if (op == "new")
+                changed = !profs.create(args.mid(3, 1).join(QString()), now, arg(4) == "copy").isEmpty() || changed;
+            else if (op == "use")
+                changed = profs.use(arg(3)) || changed;
+            else if (op == "ren")
+                changed = profs.rename(arg(3), args.mid(4).join("|")) || changed;
+            else if (op == "note")
+                changed = profs.setNote(arg(3), args.mid(4).join("|")) || changed;
+            else if (op == "del")
+                changed = profs.remove(arg(3)) || changed;
+        }
         if (changed)
-            m_doc->setExtraData("live.audiolab", hist.save());
-        return "LIVE|audio|hist|" + QString::fromUtf8(QJsonDocument(hist.toJson()).toJson(QJsonDocument::Compact));
+            settings.setValue("audiolab/profiles", profs.save());
+        QJsonObject o = profs.summary();
+        o.insert("hist", profs.active().hist.toJson());
+        return "LIVE|audio|hist|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
     else if (sub == "advice")
     {

@@ -293,8 +293,11 @@ public:
     /** Audio Lab (/audiolab), the lights are never touched:
      *  audio|frame|json (RTA + feedback candidates from the page that has
      *  the microphone, sent to every page), audio|stop, audio|get,
-     *  audio|hist[|add|f|dB|Q / cut|f|0-1 / del|f / clear] (kept in the
-     *  project, "live.audiolab"), audio|advice|f|Q|count */
+     *  audio|hist[|add|f|dB|Q / cut|f|0-1 / del|f / clear] on the active
+     *  profile, audio|prof|new|name[|copy] / use|id / ren|id|name /
+     *  note|id|text / del|id (profiles per mic/room, kept on this PC in
+     *  QSettings "audiolab/profiles"), audio|advice|f|Q|count.
+     *  hist and prof answer "LIVE|audio|hist|{active, profiles, hist}" */
     QString audioCommand(const QStringList &args);
 
     /** Interval / countdown timer: @a secs to go, optional work light */

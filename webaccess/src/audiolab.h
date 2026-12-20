@@ -87,6 +87,52 @@ private:
     QList<Entry> m_entries;
 };
 
+/**
+ * Profiles: one history per microphone / room ("Mic roxo · Salão"), kept on
+ * this PC (not in the project), so the next play starts from what was learnt.
+ * JSON: { active: id, profiles: [ { id, name, note, created, hist: [...] } ] }
+ */
+class AudioLabProfiles
+{
+public:
+    struct Profile
+    {
+        QString id;
+        QString name;
+        QString note;          //! free text: gain, HPF, where the mic was…
+        qint64 created = 0;
+        AudioLabHistory hist;
+    };
+
+    static constexpr int MaxProfiles = 40;
+
+    /** Bad or empty input = one profile "Geral" */
+    void load(const QString &json);
+    QString save() const;
+
+    const QList<Profile> &profiles() const { return m_profiles; }
+    int activeIndex() const;
+    Profile &active();
+    QString activeId() const { return m_active; }
+
+    /** New profile (name trimmed, max 60 chars, empty = refused), made active.
+     *  Returns its id, empty when refused or full */
+    QString create(const QString &name, qint64 nowMs, bool copyActive = false);
+    bool use(const QString &id);
+    bool rename(const QString &id, const QString &name);
+    bool setNote(const QString &id, const QString &note);
+    /** The last profile is never removed (an empty "Geral" takes its place) */
+    bool remove(const QString &id);
+
+    /** { active, profiles: [ { id, name, note, n (frequencies), last } ] } */
+    QJsonObject summary() const;
+
+private:
+    void ensureOne();
+    QList<Profile> m_profiles;
+    QString m_active;
+};
+
 /** @} */
 
 #endif

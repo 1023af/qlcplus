@@ -3008,27 +3008,96 @@ void WebAccessLive_Test::audioLab()
     QCOMPARE(live.handleCommand(QStringList() << "audio" << "stop"), QString("LIVE|audio|stop"));
     QCOMPARE(live.handleCommand(QStringList() << "audio" << "get"), QString("LIVE|audio|stop"));
 
-    auto hist = [&live](const QStringList &a)
+    QSettings().remove("audiolab/profiles");
+    auto msg = [&live](const QString &sub, const QStringList &a)
     {
-        const QString r = live.handleCommand(QStringList() << "audio" << "hist" << a);
-        return QJsonDocument::fromJson(r.mid(16).toUtf8()).array();
+        const QString r = live.handleCommand(QStringList() << "audio" << sub << a);
+        return QJsonDocument::fromJson(r.mid(16).toUtf8()).object();
     };
+    auto hist = [&msg](const QStringList &a) { return msg("hist", a).value("hist").toArray(); };
     QCOMPARE(hist({}).count(), 0);
     QCOMPARE(hist({ "add", "1250", "-18", "14" }).count(), 1);
     QCOMPARE(hist({ "add", "1260", "-12", "9" }).at(0).toObject().value("n").toInt(), 2);
     QCOMPARE(hist({ "add", "630", "-25", "11" }).count(), 2);
-    QVERIFY(m_doc->extraData("live.audiolab").contains("1255"));
+    QVERIFY(QSettings().value("audiolab/profiles").toString().contains("1255"));
     QVERIFY(hist({ "cut", "1255", "1" }).at(0).toObject().value("cut").toBool());
     QCOMPARE(hist({ "del", "630" }).count(), 1);
     QCOMPARE(hist({ "add", "5", "-10", "10" }).count(), 1);  // ignored
-    // the history survives another WebAccessLive (QLC+ restarted, same project)
+    // the history survives another WebAccessLive (QLC+ restarted, any project)
     {
         WebAccessLive again(m_doc);
-        const QJsonArray a2 = QJsonDocument::fromJson(again.handleCommand(QStringList() << "audio" << "hist").mid(16).toUtf8()).array();
+        const QJsonArray a2 = QJsonDocument::fromJson(again.handleCommand(QStringList() << "audio" << "hist").mid(16).toUtf8()).object().value("hist").toArray();
         QCOMPARE(a2.count(), 1);
         QCOMPARE(a2.at(0).toObject().value("n").toInt(), 2);
     }
+
+    // --- profiles: one history per mic / room ---
+    QJsonObject pr = msg("prof", {});
+    QCOMPARE(pr.value("profiles").toArray().count(), 1);
+    QCOMPARE(pr.value("active").toString(), QString("geral"));
+    pr = msg("prof", { "new", "Mic roxo", "Salão" });        // a '|' in the name splits it: only the first part
+    QCOMPARE(pr.value("profiles").toArray().count(), 2);
+    const QString roxo = pr.value("active").toString();
+    QVERIFY(roxo != "geral");
+    QCOMPARE(pr.value("profiles").toArray().at(1).toObject().value("name").toString(), QString("Mic roxo"));
+    QCOMPARE(pr.value("hist").toArray().count(), 0);         // new profile: empty
+    hist({ "add", "3150", "-20", "12" });
+    hist({ "add", "3160", "-18", "12" });
+    QCOMPARE(msg("prof", { "note", roxo, "ganho 12h; HPF ligado ", " a 2 m da coluna" }).value("profiles").toArray().at(1).toObject().value("note").toString(),
+             QString("ganho 12h; HPF ligado | a 2 m da coluna"));   // the note keeps it
+    pr = msg("prof", { "use", "geral" });
+    QCOMPARE(pr.value("hist").toArray().count(), 1);           // Geral kept its own
+    QCOMPARE(pr.value("hist").toArray().at(0).toObject().value("n").toInt(), 2);
+    pr = msg("prof", { "use", roxo });
+    QCOMPARE(pr.value("hist").toArray().count(), 1);
+    QCOMPARE(pr.value("hist").toArray().at(0).toObject().value("cutDb").toDouble(), -6.0);
+    QCOMPARE(msg("prof", { "use", "nope" }).value("active").toString(), roxo);
+    QCOMPARE(msg("prof", { "new", "   " }).value("profiles").toArray().count(), 2);   // no name: refused
+    // a copy starts from what the active one learnt
+    pr = msg("prof", { "new", "Mic roxo palco grande", "copy" });
+    QCOMPARE(pr.value("profiles").toArray().count(), 3);
+    QCOMPARE(pr.value("hist").toArray().count(), 1);
+    const QString copy = pr.value("active").toString();
+    QCOMPARE(msg("prof", { "ren", copy, "Roxo / auditório" }).value("profiles").toArray().at(2).toObject().value("name").toString(), QString("Roxo / auditório"));
+    pr = msg("prof", { "del", copy });
+    QCOMPARE(pr.value("profiles").toArray().count(), 2);
+    QCOMPARE(pr.value("active").toString(), QString("geral"));
+    // kept on this PC: a new WebAccessLive and another project still see them
+    {
+        Doc other(this);
+        WebAccessLive again(&other);
+        const QJsonObject o = QJsonDocument::fromJson(again.handleCommand(QStringList() << "audio" << "prof" << "use" << roxo).mid(16).toUtf8()).object();
+        QCOMPARE(o.value("hist").toArray().count(), 1);
+        QCOMPARE(o.value("profiles").toArray().at(1).toObject().value("note").toString(), QString("ganho 12h; HPF ligado | a 2 m da coluna"));
+    }
+    // deleting the last one leaves an empty Geral
+    msg("prof", { "del", roxo });
+    pr = msg("prof", { "del", "geral" });
+    QCOMPARE(pr.value("profiles").toArray().count(), 1);
+    QCOMPARE(pr.value("profiles").toArray().at(0).toObject().value("name").toString(), QString("Geral"));
+    QCOMPARE(pr.value("hist").toArray().count(), 0);
+
+    // pure class: bad JSON, duplicates, limits
+    AudioLabProfiles ps;
+    ps.load("garbage");
+    QCOMPARE(ps.profiles().count(), 1);
+    ps.load("{\"active\":\"x\",\"profiles\":[{\"id\":\"a\",\"name\":\"A\"},{\"id\":\"a\",\"name\":\"dup\"},{\"id\":\"b\",\"name\":\"\"}]}");
+    QCOMPARE(ps.profiles().count(), 1);
+    QCOMPARE(ps.activeId(), QString("a"));
+    for (int k = 0; k < AudioLabProfiles::MaxProfiles + 5; k++)
+        ps.create(QString("P%1").arg(k), 1);
+    QCOMPARE(ps.profiles().count(), int(AudioLabProfiles::MaxProfiles));
+    QCOMPARE(ps.create(QString(100, 'x'), 1), QString());   // full
+
+    // the first build kept the history in the project: moved to Geral once
+    QSettings().remove("audiolab/profiles");
+    m_doc->setExtraData("live.audiolab", "{\"hist\":[{\"f\":800,\"n\":3}]}");
+    QCOMPARE(hist({}).count(), 1);
+    QCOMPARE(hist({}).at(0).toObject().value("n").toInt(), 3);
+    m_doc->setExtraData("live.audiolab", QString());
+    QCOMPARE(hist({}).count(), 1);
     QCOMPARE(hist({ "clear" }).count(), 0);
+    QSettings().remove("audiolab/profiles");
     const QJsonObject adv = QJsonDocument::fromJson(live.handleCommand(QStringList() << "audio" << "advice" << "3150" << "12" << "1").mid(18).toUtf8()).object();
     QCOMPARE(adv.value("band31").toDouble(), 3150.0);
     QCOMPARE(adv.value("cutDb").toDouble(), -3.0);

@@ -92,6 +92,18 @@
 
   <div id="secureNote" class="card hint" style="display:none"></div>
 
+  <div class="card" id="profCard">
+    <div class="row">
+      <span class="lbl">PERFIL</span>
+      <select id="prof" title="Perfil (micro / sala)" style="flex:1;min-width:180px;max-width:none"></select>
+      <button class="btn small" id="profNew">＋ NOVO</button>
+      <button class="btn small" id="profRen">✏️</button>
+      <button class="btn small" id="profDel" title="Apagar perfil">🗑</button>
+    </div>
+    <textarea id="profNote" rows="2" maxlength="1000" placeholder="Notas deste perfil: ganho, HPF, onde estava o micro, colunas…" style="width:100%;margin-top:8px;border-radius:10px;border:2px solid #2b3442;background:#121822;color:#fff;font:inherit;font-size:14px;padding:8px;resize:vertical"></textarea>
+    <div id="deskPlan" class="hint" style="margin-top:6px"></div>
+  </div>
+
   <div id="alarm">
     <div id="alarmMain"></div>
     <div id="alarmAdv"></div>
@@ -126,8 +138,8 @@
 
   <div class="card">
     <div class="row" style="justify-content:space-between">
-      <span class="lbl">HISTÓRICO DE FREQUÊNCIAS (guardado no projeto)</span>
-      <button class="btn small" id="histClear">LIMPAR HISTÓRICO</button>
+      <span class="lbl">HISTÓRICO DE FREQUÊNCIAS · <span id="histProf" style="color:#fff"></span></span>
+      <button class="btn small" id="histClear">LIMPAR ESTE PERFIL</button>
     </div>
     <div style="overflow-x:auto">
       <table id="histTable">
@@ -135,7 +147,7 @@
         <tbody id="hist"></tbody>
       </table>
     </div>
-    <div id="histEmpty" class="empty">Ainda nenhum feedback registado.</div>
+    <div id="histEmpty" class="empty">Ainda nenhum feedback registado neste perfil.</div>
   </div>
 
   <div class="card">
@@ -144,6 +156,7 @@
       <ul class="hint">
         <li><b>Captar</b> só no PC onde corre o QLC+, aberto em <code>http://localhost:9999/audiolab</code> (o browser só dá o microfone em localhost). Escolhe a entrada: o micro do PC, um micro USB ou a saída da mesa (line-in).</li>
         <li>Os outros (telemóvel, PC do som) abrem <code>/audiolab</code> pelo IP e veem o mesmo RTA e os mesmos alarmes. O <code>/deixas</code> também mostra o alarme de feedback.</li>
+        <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas neste PC, fora do projeto: na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Quando aparecer um feedback, faz o corte que a página sugere, marca ✓ e continua a subir. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
         <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
@@ -188,7 +201,7 @@
   function connect() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
     ws = new WebSocket(proto + location.host + "/qlcplusWS");
-    ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "hist"); };
+    ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "prof"); };
     ws.onclose = () => { setConn("desligado — a tentar…", "bad"); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onmessage = (ev) => handle(String(ev.data));
   }
@@ -206,7 +219,11 @@
     } else if (rest === "stop") {
       if (!capturing) { remote = null; showIdle(); }
     } else if (rest.startsWith("hist|")) {
-      try { history = JSON.parse(rest.slice(5)); } catch (e) { history = []; }
+      let o = null;
+      try { o = JSON.parse(rest.slice(5)); } catch (e) {}
+      if (Array.isArray(o)) o = { hist: o };          // older QLC+
+      history = (o && Array.isArray(o.hist)) ? o.hist : [];
+      if (o && Array.isArray(o.profiles)) { profiles = o.profiles; activeProf = o.active || ""; renderProfiles(); }
       renderHistory();
     }
   }
@@ -602,7 +619,7 @@
       lastSend = now;
       const n = 240, sp = [];
       for (let i = 0; i < n; i++) sp.push(Math.round(colAvg[Math.min(ncol - 1, Math.floor(i * ncol / n))]));
-      live("audio", "frame", JSON.stringify({ src: srcName, t: Date.now(), lvl: Math.round(rms * 10) / 10, pk: Math.round(peak * 10) / 10,
+      live("audio", "frame", JSON.stringify({ src: srcName, prof: profName(), t: Date.now(), lvl: Math.round(rms * 10) / 10, pk: Math.round(peak * 10) / 10,
         sp, bands: bands.map((b) => Math.round(b)), cand: cands, sens }));
     }
   }
@@ -619,7 +636,7 @@
     waterfallRow(sp);
     setLevel(+remote.lvl, +remote.pk);
     showCands(cands);
-    $("srcPill").textContent = "A ver: " + (remote.src || "outro PC");
+    $("srcPill").textContent = "A ver: " + (remote.src || "outro PC") + (remote.prof ? " · " + remote.prof : "");
     $("srcPill").className = "pill ok";
   }
   function showIdle() {
@@ -664,6 +681,45 @@
     return all.reduce((b, x) => Math.abs(Math.log(x / f)) < Math.abs(Math.log(b / f)) ? x : b, all[0]);
   }
 
+  // ---------- profiles (one history per mic / room, kept on the QLC+ PC) ----------
+  let profiles = [], activeProf = "";
+  const profName = () => { const p = profiles.find((x) => x.id === activeProf); return p ? p.name : ""; };
+  const clean = (t) => String(t || "").replace(/[|\n\r]+/g, " / ").replace(/\s+/g, " ").trim().slice(0, 60);
+  function renderProfiles() {
+    const sel = $("prof");
+    sel.innerHTML = profiles.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.n ? " (" + p.n + ")" : "") + "</option>").join("");
+    sel.value = activeProf;
+    const p = profiles.find((x) => x.id === activeProf);
+    if (document.activeElement !== $("profNote")) $("profNote").value = p ? p.note || "" : "";
+    $("histProf").textContent = profName();
+  }
+  $("prof").addEventListener("change", () => live("audio", "prof", "use", $("prof").value));
+  $("profNew").addEventListener("click", () => {
+    const n = clean(prompt("Nome do perfil novo (micro e sala), ex.: Mic roxo · Salão", ""));
+    if (!n) return;
+    const copy = history.length && confirm("Começar com as " + history.length + " frequências de «" + profName() + "»?\n(OK = copiar, Cancelar = começar vazio)");
+    live("audio", "prof", "new", n, copy ? "copy" : "");
+  });
+  $("profRen").addEventListener("click", () => {
+    const n = clean(prompt("Novo nome do perfil", profName()));
+    if (n) live("audio", "prof", "ren", activeProf, n);
+  });
+  $("profDel").addEventListener("click", () => {
+    if (confirm("Apagar o perfil «" + profName() + "» e as frequências dele?")) live("audio", "prof", "del", activeProf);
+  });
+  let noteTimer = 0;
+  $("profNote").addEventListener("input", () => {
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => live("audio", "prof", "note", activeProf, $("profNote").value.replace(/\n/g, " ")), 700);
+  });
+  function renderDeskPlan() {
+    // what to set on the desk before the show: every frequency of this profile, low to high
+    const list = history.slice().sort((a, b) => a.f - b.f);
+    $("deskPlan").innerHTML = list.length
+      ? "<b style=\"color:#fff\">Para a mesa:</b> " + list.map((h) => (h.cut ? "✓ " : "") + "<b style=\"color:#bfe3ff\">" + esc(h.label || fLabel(h.f)) + "</b> " + h.cutDb + " dB Q " + h.q).join(" · ")
+      : "Este perfil ainda não tem frequências: faz o ring-out com este micro.";
+  }
+
   // ---------- history ----------
   let hlFreq = 0;
   function renderHistory() {
@@ -676,6 +732,7 @@
       '<td>' + esc(ago(h.last)) + '</td>' +
       '<td class="adv">Corta <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b><small>' + esc(h.note || "") + '</small></td>' +
       '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "↺" : "✓ corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar">✕</button></td></tr>').join("");
+    renderDeskPlan();
     if (!capturing && !remote) grid();
   }
   $("hist").addEventListener("click", (ev) => {
@@ -685,7 +742,7 @@
     else if (act === "del") live("audio", "hist", "del", f);
     else { hlFreq = hlFreq === f ? 0 : f; renderHistory(); }
   });
-  $("histClear").addEventListener("click", () => { if (confirm("Apagar o histórico de feedback deste projeto?")) live("audio", "hist", "clear"); });
+  $("histClear").addEventListener("click", () => { if (confirm("Apagar as frequências do perfil «" + profName() + "»?")) live("audio", "hist", "clear"); });
   setInterval(() => { if (history.length) renderHistory(); }, 30000);
 
   // ---------- controls ----------

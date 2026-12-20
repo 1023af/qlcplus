@@ -17,6 +17,7 @@
 
 #include <QJsonDocument>
 #include <QLocale>
+#include <QUuid>
 #include <algorithm>
 #include <cmath>
 
@@ -209,4 +210,161 @@ QJsonArray AudioLabHistory::toJson() const
         arr.append(o);
     }
     return arr;
+}
+
+/*********************************************************************
+ * Profiles
+ *********************************************************************/
+
+static QString cleanName(const QString &name)
+{
+    return name.simplified().left(60);
+}
+
+void AudioLabProfiles::ensureOne()
+{
+    if (m_profiles.isEmpty())
+    {
+        Profile p;
+        p.id = "geral";
+        p.name = "Geral";
+        m_profiles.append(p);
+    }
+    if (activeIndex() < 0)
+        m_active = m_profiles.first().id;
+}
+
+void AudioLabProfiles::load(const QString &json)
+{
+    m_profiles.clear();
+    const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+    for (const QJsonValue &v : root.value("profiles").toArray())
+    {
+        const QJsonObject o = v.toObject();
+        Profile p;
+        p.id = o.value("id").toString();
+        p.name = cleanName(o.value("name").toString());
+        if (p.id.isEmpty() || p.name.isEmpty())
+            continue;
+        bool dup = false;
+        for (const Profile &q : m_profiles)
+            dup = dup || q.id == p.id;
+        if (dup)
+            continue;
+        p.note = o.value("note").toString().left(1000);
+        p.created = qint64(o.value("created").toDouble());
+        p.hist.load(QString::fromUtf8(QJsonDocument(QJsonObject{ { "hist", o.value("hist").toArray() } }).toJson(QJsonDocument::Compact)));
+        m_profiles.append(p);
+        if (m_profiles.count() >= MaxProfiles)
+            break;
+    }
+    m_active = root.value("active").toString();
+    ensureOne();
+}
+
+QString AudioLabProfiles::save() const
+{
+    QJsonArray arr;
+    for (const Profile &p : m_profiles)
+    {
+        const QJsonArray hist = QJsonDocument::fromJson(p.hist.save().toUtf8()).object().value("hist").toArray();
+        arr.append(QJsonObject{ { "id", p.id }, { "name", p.name }, { "note", p.note },
+                                { "created", double(p.created) }, { "hist", hist } });
+    }
+    return QString::fromUtf8(QJsonDocument(QJsonObject{ { "active", m_active }, { "profiles", arr } }).toJson(QJsonDocument::Compact));
+}
+
+int AudioLabProfiles::activeIndex() const
+{
+    for (int i = 0; i < m_profiles.count(); i++)
+        if (m_profiles.at(i).id == m_active)
+            return i;
+    return -1;
+}
+
+AudioLabProfiles::Profile &AudioLabProfiles::active()
+{
+    ensureOne();
+    return m_profiles[activeIndex()];
+}
+
+QString AudioLabProfiles::create(const QString &name, qint64 nowMs, bool copyActive)
+{
+    const QString n = cleanName(name);
+    if (n.isEmpty() || m_profiles.count() >= MaxProfiles)
+        return QString();
+    Profile p;
+    p.id = QUuid::createUuid().toString(QUuid::Id128).left(10);
+    p.name = n;
+    p.created = nowMs;
+    if (copyActive && activeIndex() >= 0)
+    {
+        p.hist = active().hist;
+        p.note = active().note;
+    }
+    m_profiles.append(p);
+    m_active = p.id;
+    return p.id;
+}
+
+bool AudioLabProfiles::use(const QString &id)
+{
+    for (const Profile &p : m_profiles)
+        if (p.id == id)
+        {
+            m_active = id;
+            return true;
+        }
+    return false;
+}
+
+bool AudioLabProfiles::rename(const QString &id, const QString &name)
+{
+    const QString n = cleanName(name);
+    if (n.isEmpty())
+        return false;
+    for (Profile &p : m_profiles)
+        if (p.id == id)
+        {
+            p.name = n;
+            return true;
+        }
+    return false;
+}
+
+bool AudioLabProfiles::setNote(const QString &id, const QString &note)
+{
+    for (Profile &p : m_profiles)
+        if (p.id == id)
+        {
+            p.note = note.left(1000);
+            return true;
+        }
+    return false;
+}
+
+bool AudioLabProfiles::remove(const QString &id)
+{
+    for (int i = 0; i < m_profiles.count(); i++)
+        if (m_profiles.at(i).id == id)
+        {
+            m_profiles.removeAt(i);
+            ensureOne();
+            return true;
+        }
+    return false;
+}
+
+QJsonObject AudioLabProfiles::summary() const
+{
+    QJsonArray arr;
+    for (const Profile &p : m_profiles)
+    {
+        qint64 last = 0;
+        for (const AudioLabHistory::Entry &e : p.hist.entries())
+            last = qMax(last, e.last);
+        arr.append(QJsonObject{ { "id", p.id }, { "name", p.name }, { "note", p.note },
+                                { "n", p.hist.entries().count() }, { "last", double(last) } });
+    }
+    return QJsonObject{ { "active", m_active }, { "profiles", arr } };
 }

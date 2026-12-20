@@ -6,7 +6,7 @@ Detalhes técnicos: [DOCUMENTATION/ULTIMATE_AUDIT.md](DOCUMENTATION/ULTIMATE_AUD
 > Os títulos das Fases 3 a 13 são uma proposta de organização que o utilizador deve confirmar ou ajustar segundo o pedido original.
 
 ## ✅ Concluído
-- **Audio Lab** (`/audiolab`): RTA 20 Hz–20 kHz com waterfall, detetor de feedback (pico estreito, estável, sem harmónicos, a manter-se ou a crescer), conselho de EQ (corte, Q, MID da mesa analógica, banda do gráfico), histórico no projeto, partilha para outros PCs e alarme no /deixas. Captura só em localhost. Só som: não mexe nas luzes nem na mesa.
+- **Audio Lab** (`/audiolab`): RTA 20 Hz–20 kHz com waterfall, detetor de feedback (pico estreito, estável, sem harmónicos, a manter-se ou a crescer), conselho de EQ (corte, Q, MID da mesa analógica, banda do gráfico), perfis por micro/sala com histórico e notas guardados no PC (linha «Para a mesa» para a peça seguinte), partilha para outros PCs e alarme no /deixas. Captura só em localhost. Só som: não mexe nas luzes nem na mesa.
 - Fase 0: backup em git (`main` = original, `ultimate` = trabalho) e auditoria inicial (`ULTIMATE_AUDIT.md`).
 - Fase 2 (parte): correções de segurança do Web Access (SEC-1/2/3) **compiladas e testadas** em Linux (Qt 6.4, `-Werror`): `webaccesssecurity_test` 15/15.
 - Cabos FTDI genéricos (Open DMX): buffer duplo com mutex (sem frames rasgados), `timeBeginPeriod(1)` no Windows (sem busy-loop a 100% CPU), reconexão automática após ~0,5 s sem resposta, contador de reconexões na info do dispositivo. *Compilado; não testado em hardware.*
