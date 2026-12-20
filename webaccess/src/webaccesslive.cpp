@@ -46,6 +46,7 @@
 #include "scene.h"
 #include "doc.h"
 #include "scriptlighting.h"
+#include "audiolab.h"
 #include "showsync.h"
 
 namespace
@@ -2613,6 +2614,8 @@ QString WebAccessLive::handleCommand(const QStringList &args)
     }
     else if (cmd == "cueview")
         return cueViewMessage();
+    else if (cmd == "audio")
+        return audioCommand(args);
     else if (cmd == "cuestart")
     {
         // cuestart|fid|fadeSecs|waitSecs: pressed again while counting = cancel
@@ -5223,4 +5226,70 @@ QString WebAccessLive::padCommand(const QStringList &args)
     m_padTargets = QSet<quint32>(targets.cbegin(), targets.cend());
     rebuild();
     return padsMessage();
+}
+
+/*********************************************************************
+ * Audio Lab (/audiolab): RTA frames and feedback history
+ *********************************************************************/
+
+QString WebAccessLive::audioCommand(const QStringList &args)
+{
+    auto arg = [&args](int i) { return i < args.count() ? args.at(i) : QString(); };
+    const QString sub = arg(1);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    if (sub == "frame")
+    {
+        // the page with the microphone sends ~5 frames/s; every other page
+        // shows the same picture. Small and checked: never stored in the project
+        const QByteArray raw = args.mid(2).join("|").toUtf8();
+        if (raw.size() > 16384)
+            return QString();
+        const QJsonDocument doc = QJsonDocument::fromJson(raw);
+        if (!doc.isObject())
+            return QString();
+        m_audioFrame = QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+        m_audioAt = now;
+        return "LIVE|audio|frame|" + m_audioFrame;
+    }
+    else if (sub == "stop")
+    {
+        m_audioFrame.clear();
+        m_audioAt = 0;
+        return "LIVE|audio|stop";
+    }
+    else if (sub == "get")
+    {
+        if (m_audioAt == 0 || now - m_audioAt > 3000)
+            return "LIVE|audio|stop";
+        return "LIVE|audio|frame|" + m_audioFrame;
+    }
+    else if (sub == "hist")
+    {
+        AudioLabHistory hist;
+        hist.load(m_doc->extraData("live.audiolab"));
+        const QString op = arg(2);
+        bool changed = true;
+        if (op == "add")
+            changed = hist.add(arg(3).toDouble(), arg(4).toDouble(), arg(5).toDouble(), now) >= 0;
+        else if (op == "cut")
+            changed = hist.setCut(arg(3).toDouble(), arg(4) != "0");
+        else if (op == "del")
+            changed = hist.remove(arg(3).toDouble());
+        else if (op == "clear")
+            hist.clear();
+        else
+            changed = false;
+        if (changed)
+            m_doc->setExtraData("live.audiolab", hist.save());
+        return "LIVE|audio|hist|" + QString::fromUtf8(QJsonDocument(hist.toJson()).toJson(QJsonDocument::Compact));
+    }
+    else if (sub == "advice")
+    {
+        // advice for a frequency seen right now (not yet in the history)
+        const QJsonObject o = AudioLabHistory::advice(qBound(20.0, arg(2).toDouble(), 20000.0),
+                                                      arg(3).toDouble(), qMax(1, arg(4).toInt()));
+        return "LIVE|audio|advice|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+    return QString();
 }

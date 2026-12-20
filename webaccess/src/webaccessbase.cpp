@@ -546,6 +546,17 @@ WebAccessBase::CommonRequestResult WebAccessBase::handleCommonHTTPRequest(const 
         content = QString::fromUtf8(page.readAll());
         return CommonRequestResult::ContentReady;
     }
+    else if (reqUrl == "/audiolab")
+    {
+        // Audio Lab: RTA, feedback detector and history (sound only)
+        if (!requireAuthLevel(resp, user, SIMPLE_DESK_AND_VC_LEVEL))
+            return CommonRequestResult::Handled;
+        QFile page(":/webaccess/audiolab.html");
+        if (!page.open(QIODevice::ReadOnly))
+            return CommonRequestResult::NotHandled;
+        content = QString::fromUtf8(page.readAll());
+        return CommonRequestResult::ContentReady;
+    }
     else if (reqUrl == "/deixas")
     {
         // read-only cue view for the sound operator
@@ -769,7 +780,8 @@ bool WebAccessBase::handleCommonWebSocketCommand(QHttpConnection *conn, const We
         QString reply = m_live->handleCommand(cmdList.mid(1));
         if (reply.startsWith("LIVE|state|") || reply.startsWith("LIVE|stage|") ||
             reply.startsWith("LIVE|script|") || reply.startsWith("LIVE|mem|") ||
-            reply.startsWith("LIVE|exec|") || reply.startsWith("LIVE|exstate|"))
+            reply.startsWith("LIVE|exec|") || reply.startsWith("LIVE|exstate|") ||
+            reply.startsWith("LIVE|audio|"))
             sendWebSocketMessage(reply);   // keep every open tablet in sync
         else if (!reply.isEmpty())
             conn->webSocketWrite(reply);

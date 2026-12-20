@@ -1093,8 +1093,15 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
       <li><b>Diagnóstico</b>: diz porque é que uma luz não acende (sem saída, endereços sobrepostos…).</li>
       <li><b>Percorrer luzes</b>: acende uma de cada vez para saberes qual é qual.</li>
       <li><b>Monitor DMX</b>: mostra os valores que estão a sair pelo cabo.</li>
+      <li><b>Audio Lab</b>: RTA e detetor de feedback dos micros (só som, não mexe nas luzes).</li>
     </ul>
   </details>
+  <div class="card" style="margin-bottom:10px">
+    <h2>🎤 Audio Lab — feedback e RTA</h2>
+    <div class="hint">Analisador de frequências, alarme de feedback com o corte a fazer na mesa e histórico das frequências que se repetem. Só som: não mexe nas luzes.
+      Para <b>captar</b> abre no PC do QLC+ em <code>http://localhost:9999/audiolab</code>; os outros veem o mesmo por aqui.</div>
+    <button class="btn" id="audioLabOpen" style="margin-top:8px">ABRIR AUDIO LAB</button>
+  </div>
   <div class="row">
     <div class="card" style="flex:1;min-width:300px">
       <h2>Diagnóstico — "esta luz não acende"</h2>
@@ -2544,6 +2551,7 @@ input.goFader { -webkit-appearance: none; appearance: none; width: 100%; height:
   const deixasUrl = location.protocol + "//" + location.host + "/deixas";
   $("deixasUrl").textContent = deixasUrl;
   $("deixasOpen").addEventListener("click", () => window.open("/deixas", "_blank"));
+  $("audioLabOpen").addEventListener("click", () => window.open("/audiolab", "_blank"));
   $("deixasCopy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(deixasUrl); $("deixasCopy").textContent = "COPIADO ✓"; }
     catch (e) { const r = document.createRange(); r.selectNodeContents($("deixasUrl")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $("deixasCopy").textContent = "SELECIONADO"; }

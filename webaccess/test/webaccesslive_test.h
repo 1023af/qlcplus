@@ -91,6 +91,7 @@ private slots:
     void scenePads();
     void padWaveFollowsStage();
     void techNotes();
+    void audioLab();
 
 private:
     Fixture *buildLed(quint32 address);

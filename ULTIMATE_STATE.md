@@ -13,7 +13,7 @@ o que está testado, o que falha e o que vem a seguir.
 | Árvore toda com clang `-Werror` | compila (incluindo `alsamidi`, corrigido) |
 | CI GitHub (Windows v5, llvm-mingw, Qt 6.10) | verde; verifica as DLLs do áudio e descodifica um MP3 de teste |
 | Testes automáticos (`./unittest.sh qmlui build5`, 90 executáveis) | todos passam; `inputoutputmap` só falha a correr como root (passa como utilizador normal) |
-| `webaccesslive_test` | 52/52 (zonas, gravar cue do palco, retomar, peça recriada a correr, piloto automático, build/drop, canais LTP largados, leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
+| `webaccesslive_test` | 63/63 (Audio Lab: histórico, conselho de EQ, comandos; zonas, gravar cue do palco, retomar, peça recriada a correr, piloto automático, build/drop, canais LTP largados, leitor sincronizado, Guião → Luzes + funções QLC+, Live, cues, efeitos, memórias, linha de comandos, emergência, executores, fader Todas as luzes, efeitos ao ritmo, cores/macros, devolver ao QLC) |
 | `musicreactive_test` / `audioreactive_test` | 14/14 e 13/13 |
 | `sceneassistant_test` | 19/19 |
 
@@ -84,6 +84,16 @@ Para correr os testes como no CI: cada `*_test` a partir da pasta da fonte
 **Modo Caverna** (botão 🦇): ecrã cheio, BLACKOUT, SALA, dimmer grande, GO/BACK com a cue atual e a seguinte, strobe e blinder a segurar, memórias, executores. Mantém o ecrã ligado (Wake Lock). Para sair é preciso segurar 1 s. Espaço = GO. Tem também TAP/BPM, ♪ AO RITMO e as cores rápidas para todas as luzes (acendem a 100% se o fader TODAS estiver no show; SHOW larga a cor).
 
 **Luz de sala / emergência** (🚨): todas as luzes a branco 100%, acima de tudo: blackout desligado, dimmer geral a 100%, efeitos e strobe suspensos. Ao desligar volta tudo como estava. Também por comando: `Emergency` / `Sala`. Testado.
+
+**🎤 Audio Lab** (`/audiolab`, `webaccess/res/audiolab.html`, `webaccess/src/audiolab.*`, comando `audio`): só som, nunca mexe nas luzes nem na mesa.
+- *Captar* só no PC do QLC+ em `http://localhost:9999/audiolab` (o browser só dá o micro em localhost; sem Tailscale/HTTPS, a pedido). Escolhe a entrada (micro, USB, line-in da mesa); eco, supressão de ruído e ganho automático desligados.
+- *RTA* 20 Hz–20 kHz (FFT 16384 a 48 kHz, ~2,9 Hz por bin; calibrado: seno a fundo = 0 dBFS), vista linha ou 1/3 de oitava, picos a cair 6 dB/s, waterfall dos últimos ~8 s, medidor de nível com CLIP.
+- *Detetor de feedback* (no browser, 20 análises/s): picos 60 Hz–16 kHz muito acima da vizinhança de 1/3 de oitava (PNPR), frequência pela parábola, Q pela largura a −3 dB, sem série harmónica à volta (f/2, 2f, 3f, 4/5…: nota de música/voz), seguidos no tempo (±1 %). Amarelo = suspeito (estreito, estável, ≥0,35 s); vermelho = FEEDBACK (deriva <0,25 %, ≥1 s sem cair ou ≥0,8 s a crescer ≥6 dB/s). Sensibilidade baixa/normal/alta.
+- *Alarme* grande com o conselho: corte (−3/−6/−9 dB conforme as vezes que já apareceu), Q (6–20), valor para o MID da mesa analógica, banda do EQ gráfico de 31 bandas; notas para graves (HPF) e agudos (HI).
+- *Histórico* no projeto (`live.audiolab`, até 60 frequências, junta a 3 %): vezes, nível máximo, última vez, ✓ corrigido na mesa (volta a vermelho se reaparecer), apagar, limpar. Marcas tracejadas no RTA.
+- *Partilha*: o PC que capta manda ~5 frames/s (`audio|frame|json`, 240 pontos + 1/3 oitava + candidatos); todas as páginas `/audiolab` (telemóvel, PC do som) veem o mesmo; o `/deixas` mostra a faixa vermelha «FEEDBACK … · MID … · corta 3 a 6 dB». Cartão na aba Ferramentas do `/live`.
+- Testado: `webaccesslive_test::audioLab` e Chrome com micro falso (ficheiros WAV sintéticos): seno a −6 dBFS lido a −7 dBFS; espetáculo com música + feedback a 2,52 kHz (a crescer) e 630 Hz (fixo) → os dois a vermelho, notas da música não; música sozinha (órgão, voz com vibrato, piano, flauta longa) → nenhum FEEDBACK. Alarme no /deixas e partilha para outro PC verificados.
+- Não testado num micro real nem com feedback real numa sala.
 
 **Programa**
 - Music Reactive QLC+ 4/5 (`engine/audio/src/audioreactive*`, `musicreactive*`, `ui/src/musicreactivewindow.*`, `qmlui/livetools.*`)

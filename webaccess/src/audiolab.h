@@ -1,0 +1,92 @@
+/*
+  Q Light Controller Plus
+  audiolab.h
+
+  Audio Lab (QLC+ Ultimate): history of the feedback frequencies found by
+  the /audiolab page and the EQ advice for each one. The analysis itself
+  (RTA, feedback detector) runs in the browser that has the microphone;
+  QLC+ keeps the history in the project and shares the live frames with
+  every open page. Nothing here touches the lights or the sound desk.
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#ifndef AUDIOLAB_H
+#define AUDIOLAB_H
+
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QString>
+#include <QList>
+
+/** @addtogroup webaccess Web Access
+ * @{
+ */
+
+class AudioLabHistory
+{
+public:
+    struct Entry
+    {
+        double freq = 0;     //! Hz, weighted average of the hits
+        int count = 0;       //! times it was detected
+        double maxDb = -120; //! loudest level seen (dBFS of the measuring device)
+        double q = 0;        //! narrowest measured Q
+        qint64 first = 0;    //! ms since epoch
+        qint64 last = 0;
+        bool cut = false;    //! marked "already corrected on the desk"
+    };
+
+    /** Two detections closer than this (fraction of the frequency, about a
+     *  quarter tone) are the same feedback frequency */
+    static constexpr double MergeTolerance = 0.03;
+    static constexpr int MaxEntries = 60;
+
+    /** Parse the JSON kept in the project; bad input = empty history */
+    void load(const QString &json);
+    QString save() const;
+
+    /** Add a detection. Returns the index of the entry (new or merged).
+     *  Frequencies outside 20 Hz - 20 kHz are ignored (-1). */
+    int add(double freq, double db, double q, qint64 nowMs);
+
+    /** Mark the entry nearest to @a freq (within the tolerance) as corrected */
+    bool setCut(double freq, bool cut);
+    bool remove(double freq);
+    void clear() { m_entries.clear(); }
+
+    const QList<Entry> &entries() const { return m_entries; }
+    int indexOf(double freq) const;
+
+    /** Entries sorted by count (most frequent first) with the EQ advice */
+    QJsonArray toJson() const;
+
+    /** EQ advice for one feedback frequency:
+     *  { f, q, cutDb (negative), band31 (nearest 1/3 octave graphic EQ
+     *    band, Hz), sweep (rounded value for the mid sweep of an analog
+     *    desk), note } */
+    static QJsonObject advice(double freq, double measuredQ, int count);
+
+    /** Nearest ISO 1/3 octave centre (31 band graphic EQ) */
+    static double nearestThirdOctave(double freq);
+
+    /** "1,25 kHz" / "315 Hz" */
+    static QString freqLabel(double freq);
+
+private:
+    QList<Entry> m_entries;
+};
+
+/** @} */
+
+#endif

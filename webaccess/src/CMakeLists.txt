@@ -41,6 +41,7 @@ set(WEBACCESS_SOURCES
     livecommandline.cpp livecommandline.h
     scriptlighting.cpp scriptlighting.h
     showsync.cpp showsync.h
+    audiolab.cpp audiolab.h
     theatrecueengine.cpp theatrecueengine.h
     webaccesslive.qrc
     ${QM_FILES}

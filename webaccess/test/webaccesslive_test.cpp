@@ -27,6 +27,7 @@
 #undef protected
 #include "webaccesslive_test.h"
 #include "webaccesslive.h"
+#include "audiolab.h"
 #include "sequence.h"
 #include "chaser.h"
 #include "scene.h"
@@ -2915,4 +2916,121 @@ void WebAccessLive_Test::techNotes()
     QVERIFY(!QJsonDocument::fromJson(live.handleCommand(QStringList() << "cuepreview" << QString::number(hid)).mid(16).toUtf8()).object().contains("blackout"));
     live.handleCommand(QStringList() << "cuerelease");
     m_doc->setExtraData("live.script", QString());
+}
+
+void WebAccessLive_Test::audioLab()
+{
+    // --- history: merge within a quarter tone, keep the narrowest Q ---
+    AudioLabHistory h;
+    QCOMPARE(h.add(2500, -20, 12, 1000), 0);
+    QCOMPARE(h.add(2540, -14, 18, 2000), 0);     // 1.6 %: same feedback
+    QCOMPARE(h.add(2700, -30, 10, 3000), 1);     // 8 %: another one
+    QCOMPARE(h.add(5, -10, 10, 3000), -1);       // outside 20 Hz - 20 kHz
+    QCOMPARE(h.add(30000, -10, 10, 3000), -1);
+    QCOMPARE(h.entries().count(), 2);
+    QCOMPARE(h.entries().at(0).count, 2);
+    QCOMPARE(h.entries().at(0).freq, 2520.0);
+    QCOMPARE(h.entries().at(0).maxDb, -14.0);
+    QCOMPARE(h.entries().at(0).q, 18.0);
+    QCOMPARE(h.entries().at(0).first, qint64(1000));
+    QCOMPARE(h.entries().at(0).last, qint64(2000));
+
+    // marked as corrected, then it comes back: no longer "corrected"
+    QVERIFY(h.setCut(2530, true));
+    QVERIFY(h.entries().at(0).cut);
+    h.add(2510, -25, 0, 4000);
+    QVERIFY(!h.entries().at(0).cut);
+    QCOMPARE(h.entries().at(0).q, 18.0);          // Q 0 = unknown, kept
+    QVERIFY(!h.setCut(4000, true));
+
+    // save / load round trip, bad JSON = empty
+    AudioLabHistory h2;
+    h2.load(h.save());
+    QCOMPARE(h2.entries().count(), 2);
+    QCOMPARE(h2.entries().at(0).count, 3);
+    QCOMPARE(h2.entries().at(1).freq, 2700.0);
+    h2.load("not json");
+    QCOMPARE(h2.entries().count(), 0);
+    h2.load("{\"hist\":[{\"f\":1e9},{\"f\":440,\"n\":2}]}");
+    QCOMPARE(h2.entries().count(), 1);
+    QCOMPARE(h2.entries().at(0).count, 2);
+
+    // most frequent first
+    const QJsonArray arr = h.toJson();
+    QCOMPARE(arr.count(), 2);
+    QCOMPARE(arr.at(0).toObject().value("n").toInt(), 3);
+    QCOMPARE(arr.at(1).toObject().value("f").toDouble(), 2700.0);
+
+    // full: the one seen least goes
+    AudioLabHistory full;
+    for (int i = 0; i < AudioLabHistory::MaxEntries; i++)
+        full.add(100 * std::pow(1.07, i), -20, 10, 1000 + i);
+    full.add(100, -20, 10, 9000);   // the first one, seen twice
+    full.add(19000, -20, 10, 9001); // new: the oldest of those seen once goes
+    QCOMPARE(full.entries().count(), int(AudioLabHistory::MaxEntries));
+    QVERIFY(full.indexOf(100) >= 0);
+    QCOMPARE(full.indexOf(107), -1);
+    QVERIFY(full.indexOf(19000) >= 0);
+
+    // --- EQ advice ---
+    QCOMPARE(AudioLabHistory::nearestThirdOctave(2520), 2500.0);
+    QCOMPARE(AudioLabHistory::nearestThirdOctave(290), 315.0);
+    QCOMPARE(AudioLabHistory::nearestThirdOctave(8600), 8000.0);
+    QJsonObject a = AudioLabHistory::advice(2520, 18, 1);
+    QCOMPARE(a.value("cutDb").toDouble(), -3.0);
+    QCOMPARE(a.value("q").toDouble(), 18.0);
+    QCOMPARE(a.value("sweep").toDouble(), 2500.0);
+    QCOMPARE(a.value("band31").toDouble(), 2500.0);
+    QCOMPARE(a.value("label").toString(), QString::fromUtf8("2,52 kHz"));
+    QVERIFY(a.value("note").toString().contains("MID em 2,50 kHz"));
+    QCOMPARE(AudioLabHistory::advice(2520, 0, 2).value("cutDb").toDouble(), -6.0);
+    QCOMPARE(AudioLabHistory::advice(2520, 0, 2).value("q").toDouble(), 10.0);  // unknown Q
+    QCOMPARE(AudioLabHistory::advice(2520, 80, 5).value("q").toDouble(), 20.0); // limited
+    QCOMPARE(AudioLabHistory::advice(2520, 2, 5).value("cutDb").toDouble(), -9.0);
+    QVERIFY(AudioLabHistory::advice(2520, 2, 5).value("note").toString().contains("afasta o micro"));
+    QVERIFY(AudioLabHistory::advice(90, 10, 1).value("note").toString().contains("HPF"));
+    QVERIFY(AudioLabHistory::advice(11000, 10, 1).value("note").toString().contains("HI"));
+    QCOMPARE(AudioLabHistory::advice(347, 10, 1).value("sweep").toDouble(), 350.0);
+    QCOMPARE(AudioLabHistory::advice(347, 10, 1).value("label").toString(), QString("347 Hz"));
+
+    // --- commands: frames are shared, never stored; history lives in the project ---
+    WebAccessLive live(m_doc);
+    m_doc->setExtraData("live.audiolab", QString());
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "get"), QString("LIVE|audio|stop"));
+    const QString fr = live.handleCommand(QStringList() << "audio" << "frame" << "{\"src\":\"PC\",\"bands\":[-40,-30],\"cand\":[]}");
+    QVERIFY(fr.startsWith("LIVE|audio|frame|{"));
+    QCOMPARE(QJsonDocument::fromJson(fr.mid(17).toUtf8()).object().value("src").toString(), QString("PC"));
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "get"), fr);
+    QVERIFY(live.handleCommand(QStringList() << "audio" << "frame" << "nope").isEmpty());       // not JSON
+    QVERIFY(live.handleCommand(QStringList() << "audio" << "frame" << QString(20000, 'x')).isEmpty()); // too big
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "get"), fr);   // the last good one stays
+    QVERIFY(m_doc->extraData("live.audiolab").isEmpty());
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "stop"), QString("LIVE|audio|stop"));
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "get"), QString("LIVE|audio|stop"));
+
+    auto hist = [&live](const QStringList &a)
+    {
+        const QString r = live.handleCommand(QStringList() << "audio" << "hist" << a);
+        return QJsonDocument::fromJson(r.mid(16).toUtf8()).array();
+    };
+    QCOMPARE(hist({}).count(), 0);
+    QCOMPARE(hist({ "add", "1250", "-18", "14" }).count(), 1);
+    QCOMPARE(hist({ "add", "1260", "-12", "9" }).at(0).toObject().value("n").toInt(), 2);
+    QCOMPARE(hist({ "add", "630", "-25", "11" }).count(), 2);
+    QVERIFY(m_doc->extraData("live.audiolab").contains("1255"));
+    QVERIFY(hist({ "cut", "1255", "1" }).at(0).toObject().value("cut").toBool());
+    QCOMPARE(hist({ "del", "630" }).count(), 1);
+    QCOMPARE(hist({ "add", "5", "-10", "10" }).count(), 1);  // ignored
+    // the history survives another WebAccessLive (QLC+ restarted, same project)
+    {
+        WebAccessLive again(m_doc);
+        const QJsonArray a2 = QJsonDocument::fromJson(again.handleCommand(QStringList() << "audio" << "hist").mid(16).toUtf8()).array();
+        QCOMPARE(a2.count(), 1);
+        QCOMPARE(a2.at(0).toObject().value("n").toInt(), 2);
+    }
+    QCOMPARE(hist({ "clear" }).count(), 0);
+    const QJsonObject adv = QJsonDocument::fromJson(live.handleCommand(QStringList() << "audio" << "advice" << "3150" << "12" << "1").mid(18).toUtf8()).object();
+    QCOMPARE(adv.value("band31").toDouble(), 3150.0);
+    QCOMPARE(adv.value("cutDb").toDouble(), -3.0);
+    m_doc->setExtraData("live.audiolab", QString());
 }

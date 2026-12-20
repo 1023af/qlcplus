@@ -3,5 +3,6 @@
         <file alias="live.html">../res/live.html</file>
         <file alias="player.html">../res/player.html</file>
         <file alias="deixas.html">../res/deixas.html</file>
+        <file alias="audiolab.html">../res/audiolab.html</file>
     </qresource>
 </RCC>

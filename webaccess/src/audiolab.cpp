@@ -1,0 +1,212 @@
+/*
+  Q Light Controller Plus
+  audiolab.cpp
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0.txt
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+*/
+
+#include <QJsonDocument>
+#include <QLocale>
+#include <algorithm>
+#include <cmath>
+
+#include "audiolab.h"
+
+void AudioLabHistory::load(const QString &json)
+{
+    m_entries.clear();
+    const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+    for (const QJsonValue &v : root.value("hist").toArray())
+    {
+        const QJsonObject o = v.toObject();
+        Entry e;
+        e.freq = o.value("f").toDouble();
+        if (!(e.freq >= 20 && e.freq <= 20000))
+            continue;
+        e.count = qMax(1, o.value("n").toInt(1));
+        e.maxDb = o.value("max").toDouble(-120);
+        e.q = o.value("q").toDouble(0);
+        e.first = qint64(o.value("first").toDouble());
+        e.last = qint64(o.value("last").toDouble());
+        e.cut = o.value("cut").toBool();
+        m_entries.append(e);
+        if (m_entries.count() >= MaxEntries)
+            break;
+    }
+}
+
+QString AudioLabHistory::save() const
+{
+    QJsonArray arr;
+    for (const Entry &e : m_entries)
+        arr.append(QJsonObject{ { "f", std::round(e.freq * 10) / 10 }, { "n", e.count },
+                                { "max", std::round(e.maxDb * 10) / 10 }, { "q", std::round(e.q * 10) / 10 },
+                                { "first", double(e.first) }, { "last", double(e.last) }, { "cut", e.cut } });
+    return QString::fromUtf8(QJsonDocument(QJsonObject{ { "hist", arr } }).toJson(QJsonDocument::Compact));
+}
+
+int AudioLabHistory::indexOf(double freq) const
+{
+    int best = -1;
+    double bestDist = MergeTolerance;
+    for (int i = 0; i < m_entries.count(); i++)
+    {
+        const double d = std::fabs(m_entries.at(i).freq - freq) / freq;
+        if (d <= bestDist)
+        {
+            bestDist = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+int AudioLabHistory::add(double freq, double db, double q, qint64 nowMs)
+{
+    if (!(freq >= 20 && freq <= 20000))
+        return -1;
+    if (!std::isfinite(db))
+        db = -120;
+    if (!std::isfinite(q) || q < 0)
+        q = 0;
+
+    int i = indexOf(freq);
+    if (i >= 0)
+    {
+        Entry &e = m_entries[i];
+        // weighted average: the frequency of a feedback drifts a little
+        e.freq = (e.freq * e.count + freq) / (e.count + 1);
+        e.count++;
+        e.maxDb = qMax(e.maxDb, db);
+        if (q > 0)
+            e.q = e.q > 0 ? qMax(e.q, q) : q;
+        e.last = nowMs;
+        e.cut = false;   // it came back: the correction was not enough
+        return i;
+    }
+
+    Entry e;
+    e.freq = freq;
+    e.count = 1;
+    e.maxDb = db;
+    e.q = q;
+    e.first = e.last = nowMs;
+    if (m_entries.count() >= MaxEntries)
+    {
+        // forget the one seen least (oldest on a tie)
+        int drop = 0;
+        for (int k = 1; k < m_entries.count(); k++)
+        {
+            const Entry &a = m_entries.at(k), &b = m_entries.at(drop);
+            if (a.count < b.count || (a.count == b.count && a.last < b.last))
+                drop = k;
+        }
+        m_entries.removeAt(drop);
+    }
+    m_entries.append(e);
+    return m_entries.count() - 1;
+}
+
+bool AudioLabHistory::setCut(double freq, bool cut)
+{
+    const int i = indexOf(freq);
+    if (i < 0)
+        return false;
+    m_entries[i].cut = cut;
+    return true;
+}
+
+bool AudioLabHistory::remove(double freq)
+{
+    const int i = indexOf(freq);
+    if (i < 0)
+        return false;
+    m_entries.removeAt(i);
+    return true;
+}
+
+double AudioLabHistory::nearestThirdOctave(double freq)
+{
+    static const double bands[] = { 20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500,
+                                    630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300,
+                                    8000, 10000, 12500, 16000, 20000 };
+    double best = bands[0];
+    for (double b : bands)
+        if (std::fabs(std::log(b / freq)) < std::fabs(std::log(best / freq)))
+            best = b;
+    return best;
+}
+
+QString AudioLabHistory::freqLabel(double freq)
+{
+    const QLocale pt(QLocale::Portuguese, QLocale::Portugal);
+    if (freq >= 1000)
+    {
+        const double k = freq / 1000.0;
+        return pt.toString(k, 'f', k >= 10 ? 1 : 2) + " kHz";
+    }
+    return pt.toString(qRound(freq)) + " Hz";
+}
+
+QJsonObject AudioLabHistory::advice(double freq, double measuredQ, int count)
+{
+    // a feedback is a narrow peak: a notch narrow enough not to hollow the
+    // voice, but wide enough for the frequency drifting a little
+    double q = measuredQ > 0 ? measuredQ : 10;
+    q = std::round(qBound(6.0, q, 20.0));
+
+    const double cut = count <= 1 ? -3 : count <= 3 ? -6 : -9;
+
+    // value for the mid sweep knob: 2 significant digits
+    const double mag = std::pow(10.0, std::floor(std::log10(freq)) - 1);
+    const double sweep = std::round(freq / mag) * mag;
+
+    QString note;
+    if (freq < 150)
+        note = QString::fromUtf8("Grave: liga o corte de graves (HPF / LOW CUT) do micro ou baixa o LOW.");
+    else if (freq > 8000)
+        note = QString::fromUtf8("Muito agudo, acima do MID da mesa: baixa um pouco o HI ou usa o EQ gráfico.");
+    else
+        note = QString::fromUtf8("Mesa analógica: MID em %1, corta só o necessário (o Q do MID é largo). "
+                                 "EQ gráfico: banda %2.")
+                   .arg(freqLabel(sweep), freqLabel(nearestThirdOctave(freq)));
+    if (count >= 4)
+        note += QString::fromUtf8(" Repete-se muito: afasta o micro da coluna/monitor ou baixa o ganho.");
+
+    return QJsonObject{ { "f", std::round(freq * 10) / 10 }, { "q", q }, { "cutDb", cut },
+                        { "band31", nearestThirdOctave(freq) }, { "sweep", sweep },
+                        { "label", freqLabel(freq) }, { "note", note } };
+}
+
+QJsonArray AudioLabHistory::toJson() const
+{
+    QList<Entry> sorted = m_entries;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const Entry &a, const Entry &b)
+    {
+        if (a.count != b.count)
+            return a.count > b.count;
+        return a.last > b.last;
+    });
+    QJsonArray arr;
+    for (const Entry &e : sorted)
+    {
+        QJsonObject o = advice(e.freq, e.q, e.count);
+        o.insert("n", e.count);
+        o.insert("max", std::round(e.maxDb * 10) / 10);
+        o.insert("first", double(e.first));
+        o.insert("last", double(e.last));
+        o.insert("cut", e.cut);
+        arr.append(o);
+    }
+    return arr;
+}

@@ -40,6 +40,7 @@ add_executable(webaccesslive_test WIN32 MACOSX_BUNDLE
     ../src/scriptlighting.cpp
     ../src/showsync.cpp
     ../src/theatrecueengine.cpp
+    ../src/audiolab.cpp
     webaccesslive_test.cpp webaccesslive_test.h
 )
 target_include_directories(webaccesslive_test PRIVATE

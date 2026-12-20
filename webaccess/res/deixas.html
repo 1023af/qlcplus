@@ -63,6 +63,7 @@
     <span id="conn" class="pill">a ligar…</span>
   </div>
   <div id="banner"></div>
+  <div id="fbAlarm" style="display:none;text-align:center;font-size:clamp(22px,5vw,48px);font-weight:900;border-radius:16px;padding:10px;background:#3a0c0c;border:3px solid #ff3b3b;color:#fff"></div>
   <div id="now">
     <div class="lbl">AGORA</div>
     <div id="nowName">—</div>
@@ -92,10 +93,28 @@
     ws.onclose = () => { $("conn").textContent = "desligado"; $("conn").className = "pill bad"; setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onmessage = (ev) => {
       const m = String(ev.data);
+      if (m.startsWith("LIVE|audio|")) { audioAlarm(m.slice(11)); return; }
       if (!m.startsWith("LIVE|cueview|")) return;
       try { render(JSON.parse(m.slice(13))); } catch (e) {}
     };
   }
+  // feedback alarm from the Audio Lab (another PC measures, this one only shows)
+  let fbAt = 0;
+  function audioAlarm(rest) {
+    let c = null;
+    if (rest.startsWith("frame|")) {
+      try { c = (JSON.parse(rest.slice(6)).cand || []).find((x) => x && x.st === "fb"); } catch (e) {}
+    }
+    const el = $("fbAlarm");
+    if (!c) { if (Date.now() - fbAt > 1500) el.style.display = "none"; return; }
+    fbAt = Date.now();
+    const f = +c.f, lab = f >= 1000 ? (f / 1000).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kHz" : Math.round(f) + " Hz";
+    const mag = Math.pow(10, Math.floor(Math.log10(f)) - 1), sw = Math.round(f / mag) * mag;
+    const swl = sw >= 1000 ? (sw / 1000).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kHz" : sw + " Hz";
+    el.textContent = "⚠ FEEDBACK " + lab + " · MID " + swl + " · corta 3 a 6 dB";
+    el.style.display = "block";
+  }
+  setInterval(() => { if (Date.now() - fbAt > 1500) $("fbAlarm").style.display = "none"; }, 500);
   // read only: the page only ever asks for the view
   function ask() { if (ws && ws.readyState === 1) ws.send("QLC+LIVE|cueview"); }
   setInterval(ask, 500);

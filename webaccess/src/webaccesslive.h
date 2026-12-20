@@ -290,6 +290,13 @@ public:
      *  is, the cue line of the next cues, clocks */
     QString cueViewMessage();
 
+    /** Audio Lab (/audiolab), the lights are never touched:
+     *  audio|frame|json (RTA + feedback candidates from the page that has
+     *  the microphone, sent to every page), audio|stop, audio|get,
+     *  audio|hist[|add|f|dB|Q / cut|f|0-1 / del|f / clear] (kept in the
+     *  project, "live.audiolab"), audio|advice|f|Q|count */
+    QString audioCommand(const QStringList &args);
+
     /** Interval / countdown timer: @a secs to go, optional work light */
     QString intervalCommand(const QStringList &args);
     /** Seconds left (negative: overtime), or INT_MIN when not running */
@@ -355,6 +362,8 @@ public:
     QString padCommand(const QStringList &args);
     QString padsMessage() const;
 private:
+    QString m_audioFrame;           //! last Audio Lab frame (JSON), shared with every page
+    qint64 m_audioAt = 0;           //! when it came (ms), 0 = nobody is measuring
     QString m_pad;                  //! active pad id, empty = none
     QSet<quint32> m_padTargets;     //! lights a pad rules (dimmers too, not merged)
     QSet<quint32> m_padOverride;    //! copy for the MasterTimer thread
