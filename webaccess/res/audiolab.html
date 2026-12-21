@@ -6,181 +6,234 @@
 <meta name="theme-color" content="#000000">
 <title>Audio Lab · QLC+</title>
 <style>
-  :root { --warn: #ffd36b; --on: #33d17a; --bad: #ff3b3b; --line: #222831; --dim: #8892a6; --card: #0c1118; --acc: #3ca8ff; }
+  /* Audio Lab — painel de medição escuro e denso (estilo analisadores profissionais).
+     Só fontes do sistema: funciona sem internet. */
+  :root {
+    --bg: #07090c; --panel: #0d1218; --panel2: #111821; --line: #1e2834; --line2: #2a3646;
+    --fg: #eef2f7; --dim: #93a1b5; --faint: #5f6d80;
+    --acc: #3ca8ff; --acc2: #7cc6ff; --on: #33d17a; --warn: #ffd36b; --bad: #ff4d4d; --ring: #ff9f43;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --r: 8px;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: #000; color: #fff; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  body { display: flex; flex-direction: column; padding: 12px 14px 24px; gap: 10px; min-height: 100vh; }
-  .top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .top h1 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: .06em; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); -webkit-text-size-adjust: 100%; }
+  body { display: flex; flex-direction: column; gap: 8px; min-height: 100vh; padding: 0 10px 20px; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  :focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+
+  /* barra de topo */
+  .top { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+         margin: 0 -10px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top));
+         background: rgba(7,9,12,.94); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: .12em; font-size: 15px; margin-right: 4px; }
+  .brand .ic { color: var(--acc); width: 20px; height: 20px; }
   .sp { flex: 1; }
-  .pill { padding: 3px 10px; border-radius: 999px; border: 1px solid #333; font-weight: 700; font-size: 13px; color: var(--dim); white-space: nowrap; }
-  .pill.ok { color: #000; background: var(--on); border-color: var(--on); }
+  .pill { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line2); font: 700 12px var(--mono); color: var(--dim); white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+  .pill.ok { color: #04130a; background: var(--on); border-color: var(--on); }
   .pill.bad { color: #fff; background: #b3261e; border-color: #b3261e; }
-  .pill.rec { color: #fff; background: #7a1010; border-color: var(--bad); }
-  .btn { min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 2px solid #2b3442; background: #121822; color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
-  .btn:active { transform: scale(.97); }
-  .btn.go { border-color: var(--on); background: #0f3a24; }
-  .btn.stop { border-color: var(--bad); background: #3a0c0c; }
-  .btn.sel { border-color: var(--acc); background: #08202f; }
-  .btn.small { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 9px; }
-  select { min-height: 44px; border-radius: 12px; border: 2px solid #2b3442; background: #121822; color: #fff; font-size: 14px; padding: 0 8px; max-width: 260px; }
-  .card { background: var(--card); border: 1px solid #1d2733; border-radius: 14px; padding: 10px 12px; }
-  .lbl { font-size: 12px; font-weight: 800; letter-spacing: .14em; color: var(--dim); }
-  .hint { color: var(--dim); font-size: 13px; line-height: 1.35; }
-  #alarm { display: none; border-radius: 16px; padding: 12px 16px; }
-  #alarm.fb { display: block; background: #3a0c0c; border: 3px solid var(--bad); animation: blink .8s steps(2) infinite; }
-  #alarm.maybe { display: block; background: #2a2208; border: 2px solid var(--warn); }
-  @keyframes blink { 50% { background: #140000; } }
-  #alarmMain { font-size: clamp(26px, 6vw, 58px); font-weight: 900; line-height: 1.05; }
-  #alarm.maybe #alarmMain { color: var(--warn); font-size: clamp(20px, 4vw, 36px); }
-  #alarmAdv { font-size: clamp(16px, 3vw, 28px); font-weight: 700; margin-top: 6px; color: #ffd0d0; }
+  .pill.rec { color: #fff; background: #6e1010; border-color: var(--bad); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 14px; border-radius: var(--r);
+         border: 1px solid var(--line2); background: var(--panel2); color: var(--fg); font: 700 14px var(--sans); letter-spacing: .02em;
+         cursor: pointer; touch-action: manipulation; text-decoration: none; transition: background .15s, border-color .15s; }
+  .btn:hover { border-color: #3a4a5e; background: #16202b; }
+  .btn:active { transform: translateY(1px); }
+  .btn.go { border-color: var(--on); background: #0c2c1b; color: #d8ffe8; }
+  .btn.stop { border-color: var(--bad); background: #2e0b0b; color: #ffe0e0; }
+  .btn.sel, .btn.on { border-color: var(--acc); background: #0a2133; color: #fff; }
+  .btn.small { min-height: 36px; padding: 4px 10px; font-size: 12px; letter-spacing: .06em; }
+  .btn.icon { min-width: 36px; padding: 4px 8px; }
+  select, input[type=number], textarea { border-radius: var(--r); border: 1px solid var(--line2); background: var(--panel2); color: var(--fg); font: 14px var(--sans); }
+  select { min-height: 44px; padding: 0 8px; max-width: 240px; }
+
+  /* painéis */
+  .card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+  .ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; }
+  .lbl { font: 700 11px var(--mono); letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+  .hint { color: var(--dim); font-size: 13px; line-height: 1.45; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
+  .seg button { min-height: 36px; padding: 4px 10px; background: var(--panel2); color: var(--dim); border: none; border-left: 1px solid var(--line); font: 700 12px var(--mono); cursor: pointer; }
+  .seg button:first-child { border-left: none; }
+  .seg button.on { background: #0a2133; color: #fff; box-shadow: inset 0 -2px 0 var(--acc); }
+
+  /* alarme */
+  #alarm { display: none; border-radius: var(--r); padding: 10px 16px; }
+  #alarm.fb { display: block; background: #2a0909; border: 2px solid var(--bad); animation: blink .8s steps(2) infinite; }
+  #alarm.maybe { display: block; background: #221c07; border: 1px solid var(--warn); }
+  @keyframes blink { 50% { background: #120202; } }
+  @media (prefers-reduced-motion: reduce) { #alarm.fb { animation: none; } .btn { transition: none; } }
+  #alarmMain { font: 800 clamp(26px, 6vw, 56px)/1.05 var(--sans); }
+  #alarm.maybe #alarmMain { color: var(--warn); font-size: clamp(20px, 4vw, 34px); }
+  #alarmAdv { font: 700 clamp(15px, 2.6vw, 26px) var(--mono); margin-top: 6px; color: #ffd0d0; }
   #alarm.maybe #alarmAdv { color: #f3e3b0; }
-  #alarmMore { font-size: 15px; color: #e8b9b9; margin-top: 4px; }
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  canvas { width: 100%; display: block; border-radius: 10px; background: #05070a; }
-  #rta { height: 300px; }
-  #wf { height: 150px; image-rendering: pixelated; margin-top: 8px; }
-  @media (max-width: 600px) { #rta { height: 230px; } #wf { height: 110px; } }
-  .meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--dim); }
-  .meter .m { flex: 1; height: 10px; border-radius: 5px; background: #1a1f27; overflow: hidden; position: relative; }
-  .meter .m div { height: 100%; width: 0; background: linear-gradient(90deg, #33d17a 0%, #33d17a 70%, #ffd36b 85%, #ff3b3b 100%); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #alarmMore { font-size: 14px; color: #e8b9b9; margin-top: 4px; }
+
+  /* área de medição */
+  .shell { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 8px; align-items: start; }
+  @media (max-width: 1000px) { .shell { grid-template-columns: 1fr; } }
+  .side { display: flex; flex-direction: column; gap: 8px; }
+  .plot { position: relative; border: 1px solid var(--line); border-radius: 6px; background: #000; overflow: hidden; }
+  .plot .tag { position: absolute; left: 6px; top: 5px; z-index: 1; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.7); font: 700 10px var(--mono); letter-spacing: .14em; color: var(--dim); pointer-events: none; }
+  canvas { width: 100%; display: block; background: #000; }
+  #rta { height: clamp(240px, 44vh, 560px); touch-action: none; cursor: crosshair; }
+  #wf { height: clamp(90px, 17vh, 200px); image-rendering: pixelated; }
+  .traces { min-height: 0; margin: 6px 0; }
+  .traces:empty { display: none; }
+  .meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 12px var(--mono); color: var(--dim); }
+  .meter .m { flex: 1; height: 8px; border-radius: 4px; background: #141b24; overflow: hidden; }
+  .meter .m div { height: 100%; width: 0; background: linear-gradient(90deg, var(--on) 0%, var(--on) 70%, var(--warn) 85%, var(--bad) 100%); }
+  #lvlTxt { min-width: 120px; text-align: right; }
+
+  /* picos */
   .cand { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-  .cand:first-child { border-top: none; }
-  .cand .f { font-size: 22px; font-weight: 900; min-width: 104px; font-variant-numeric: tabular-nums; }
+  .cand:first-child { border-top: none; padding-top: 2px; }
+  .cand .f { font: 800 20px var(--mono); min-width: 108px; letter-spacing: -.02em; }
   .cand.fb .f { color: var(--bad); }
   .cand.maybe .f { color: var(--warn); }
-  .cand .d { flex: 1; font-size: 13px; color: var(--dim); }
+  .cand.ring .f { color: var(--ring); }
+  .cand .d { flex: 1; font-size: 13px; color: var(--dim); line-height: 1.4; }
   .cand .d b { color: #dfe6f2; }
+  .empty { color: var(--faint); padding: 8px 0; font-size: 13px; }
+
+  /* curvas (traces) */
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 10px; border-radius: 6px; border: 1px solid; font: 700 12px var(--mono); background: #05080b; cursor: pointer; user-select: none; min-height: 32px; }
+  .chip.off { opacity: .4; }
+  .chip button { background: none; border: none; color: var(--dim); font-size: 15px; cursor: pointer; min-width: 28px; min-height: 28px; }
+  #freezeBtn.on { border-color: var(--acc2); background: #0a2133; }
+
+  /* perfil + ring-out */
+  #profNote { width: 100%; margin-top: 8px; padding: 8px; resize: vertical; font-size: 14px; }
+  #ringCard { border: 1px solid var(--acc); background: linear-gradient(180deg, #0a1826, var(--panel)); }
+  #ringStep { font: 800 clamp(18px, 3vw, 26px)/1.25 var(--sans); margin-top: 4px; }
+  #ringHint { margin-top: 6px; font-size: 15px; }
+  #ringFader { width: 100px; min-height: 40px; padding: 0 8px; font: 16px var(--mono); }
+  #ringList { margin-top: 8px; font-family: var(--mono); }
+
+  /* histórico */
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; color: var(--dim); font-size: 11px; letter-spacing: .1em; font-weight: 800; padding: 4px 4px; border-bottom: 1px solid var(--line); }
-  td { padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--dim); font: 700 11px var(--mono); letter-spacing: .1em; padding: 6px 4px; border-bottom: 1px solid var(--line2); }
+  td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+  tbody tr:hover td { background: #0b1118; }
   tr.cut td { color: #5d7284; }
   tr.cut td.fq { text-decoration: line-through; }
   tr.hl td { background: #0b2433; }
-  td.fq { font-weight: 900; font-size: 17px; white-space: nowrap; }
+  td.fq { font: 800 16px var(--mono); white-space: nowrap; }
   td.adv { color: #bfe3ff; }
   td.adv small { color: var(--dim); display: block; margin-top: 2px; }
-  .empty { color: #555c6a; padding: 10px 0; }
   @media (max-width: 600px) {
     #histTable thead { display: none; }
     #histTable tr { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 10px; border-bottom: 1px solid var(--line); padding: 8px 0; }
     #histTable td { border: none; padding: 0; }
-    #histTable td.adv { grid-column: 1 / -1; }
-    #histTable td.act { grid-column: 1 / -1; }
+    #histTable td.adv, #histTable td.act { grid-column: 1 / -1; }
+    .pill { max-width: 60vw; }
+    .top { position: static; }
+    select { max-width: 58vw; }
   }
-  details.help summary { cursor: pointer; color: var(--acc); font-weight: 700; }
-  details.help li { margin: 4px 0; }
-  .seg { display: inline-flex; border: 2px solid #2b3442; border-radius: 12px; overflow: hidden; }
-  .seg button { min-height: 38px; padding: 4px 12px; background: #121822; color: #ccd; border: none; font-weight: 800; font-size: 13px; cursor: pointer; }
-  .seg button.on { background: #08202f; color: #fff; box-shadow: inset 0 -3px 0 var(--acc); }
+  details.help summary { cursor: pointer; color: var(--acc2); font-weight: 700; min-height: 32px; display: flex; align-items: center; }
+  details.help li { margin: 5px 0; }
+  code { font-family: var(--mono); font-size: .92em; color: #cfe6ff; }
   #capNote:not(:empty) { display: block !important; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; border: 2px solid; font-size: 13px; font-weight: 800; background: #0b0f15; cursor: pointer; user-select: none; }
-  .chip.off { opacity: .4; }
-  .chip button { background: none; border: none; color: #8892a6; font-size: 15px; cursor: pointer; padding: 0 6px; }
-  .cand.ring .f { color: #ff9f43; }
-  #freezeBtn.on { border-color: #7cc6ff; background: #08202f; }
-  .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
-  a { color: var(--acc); }
+  .foot { margin-top: auto; color: var(--faint); font: 12px var(--mono); text-align: center; }
+  a { color: var(--acc2); }
 </style>
 </head>
 <body>
-  <div class="top">
-    <h1>🎤 AUDIO LAB</h1>
-    <span id="srcPill" class="pill">sem captura</span>
+  <header class="top">
+    <div class="brand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>AUDIO LAB</div>
+    <span id="srcPill" class="pill" role="status">sem captura</span>
     <span class="sp"></span>
-    <select id="dev" title="Entrada de áudio"></select>
+    <select id="dev" aria-label="Entrada de áudio"></select>
     <button class="btn go" id="capBtn">▶ CAPTAR</button>
-    <button class="btn" id="ringBtn" title="Assistente de ring-out">🎯 RING-OUT</button>
-    <a class="btn small qlc-only" href="/live" style="text-decoration:none;display:inline-flex;align-items:center">← Luzes</a>
-    <span id="conn" class="pill">a ligar…</span>
-  </div>
+    <button class="btn" id="ringBtn" aria-label="Assistente de ring-out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>RING-OUT</button>
+    <a class="btn small qlc-only" href="/live"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Luzes</a>
+    <span id="conn" class="pill" role="status">a ligar…</span>
+  </header>
 
-  <div id="alarm">
+  <div id="alarm" role="alert" aria-live="assertive">
     <div id="alarmMain"></div>
     <div id="alarmAdv"></div>
     <div id="alarmMore"></div>
   </div>
   <div id="secureNote" class="card hint" style="display:none"></div>
-  <div id="capNote" class="card" style="display:none;border-color:#ffd36b;color:#ffd36b;font-weight:700"></div>
+  <div id="capNote" class="card" role="status" style="display:none;border-color:var(--warn);color:var(--warn);font-weight:700"></div>
 
-  <div class="card" id="ringCard" style="display:none;border:2px solid #3ca8ff">
-    <div class="row" style="justify-content:space-between">
-      <span class="lbl" style="color:#7cc6ff">🎯 ASSISTENTE DE RING-OUT · <span id="ringProf" style="color:#fff"></span></span>
+  <section class="card" id="ringCard" style="display:none" aria-label="Assistente de ring-out">
+    <div class="ph">
+      <span class="lbl" style="color:var(--acc2)">Assistente de ring-out · <span id="ringProf" style="color:#fff"></span></span>
       <span class="row"><span id="ringCount" class="pill"></span><button class="btn small" id="ringClose">FECHAR</button></span>
     </div>
-    <div id="ringStep" style="font-size:clamp(18px,3.2vw,28px);font-weight:800;line-height:1.25;margin-top:8px"></div>
-    <div id="ringHint" class="hint" style="margin-top:6px;font-size:15px"></div>
+    <div id="ringStep" aria-live="polite"></div>
+    <div id="ringHint" class="hint"></div>
     <div class="row" id="ringFaderRow" style="margin-top:10px">
-      <span class="hint" id="ringFaderLbl">Fader/ganho do micro agora (dB, opcional):</span>
-      <input id="ringFader" type="number" step="0.5" inputmode="decimal" style="width:96px;min-height:40px;border-radius:10px;border:2px solid #2b3442;background:#121822;color:#fff;font:inherit;font-size:16px;padding:0 8px">
+      <label class="hint" id="ringFaderLbl" for="ringFader">Fader/ganho do micro agora (dB, opcional):</label>
+      <input id="ringFader" type="number" step="0.5" inputmode="decimal">
     </div>
     <div class="row" id="ringBtns" style="margin-top:10px"></div>
-    <div id="ringList" class="hint" style="margin-top:8px"></div>
-  </div>
+    <div id="ringList" class="hint"></div>
+  </section>
 
-  <div class="card" id="profCard">
-    <div class="row">
-      <span class="lbl">PERFIL</span>
-      <select id="prof" title="Perfil (micro / sala)" style="flex:1;min-width:180px;max-width:none"></select>
-      <button class="btn small" id="profNew">＋ NOVO</button>
-      <button class="btn small" id="profRen">✏️</button>
-      <button class="btn small" id="profDel" title="Apagar perfil">🗑</button>
-    </div>
-    <textarea id="profNote" rows="2" maxlength="1000" placeholder="Notas deste perfil: ganho, HPF, onde estava o micro, colunas…" style="width:100%;margin-top:8px;border-radius:10px;border:2px solid #2b3442;background:#121822;color:#fff;font:inherit;font-size:14px;padding:8px;resize:vertical"></textarea>
-    <div id="deskPlan" class="hint" style="margin-top:6px"></div>
-  </div>
-
-
-  <div class="grid">
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <span class="lbl">RTA · 20 Hz – 20 kHz</span>
+  <main class="shell">
+    <section class="panel" aria-label="Analisador">
+      <div class="ph">
+        <span class="lbl">RTA · 20 Hz – 20 kHz · dBFS</span>
         <span class="row">
-          <span class="seg" id="viewSeg"><button data-v="line" class="on">LINHA</button><button data-v="bars">1/3 OITAVA</button></span>
-          <button class="btn small" id="holdReset">LIMPAR PICOS</button>
+          <span class="seg" id="viewSeg" role="group" aria-label="Vista"><button data-v="line" class="on">LINHA</button><button data-v="bars">1/3 OIT</button></span>
+          <span class="seg" id="avgSeg" role="group" aria-label="Média"><button data-a="fast" class="on">RÁPIDA</button><button data-a="slow">LENTA</button><button data-a="inf" aria-label="Média infinita">∞</button></span>
+          <span class="seg" id="smSeg" role="group" aria-label="Suavização"><button data-m="0" class="on" aria-label="Sem suavização">—</button><button data-m="12">1/12</button><button data-m="6">1/6</button><button data-m="3">1/3</button></span>
         </span>
       </div>
-      <div class="row" style="margin-top:8px">
-        <button class="btn small" id="freezeBtn">❄️ CONGELAR</button>
-        <span class="seg" id="avgSeg" title="Média"><button data-a="fast" class="on">RÁPIDA</button><button data-a="slow">LENTA</button><button data-a="inf">∞</button></span>
-        <span class="seg" id="smSeg" title="Suavização"><button data-m="0" class="on">—</button><button data-m="12">1/12</button><button data-m="6">1/6</button><button data-m="3">1/3</button></span>
-        <button class="btn small" id="curveSave">💾 GUARDAR CURVA</button>
+      <div class="row">
+        <button class="btn small" id="freezeBtn" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10"/></svg><span id="freezeLbl">CONGELAR</span></button>
+        <button class="btn small" id="curveSave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>GUARDAR CURVA</button>
+        <button class="btn small" id="holdReset">LIMPAR PICOS</button>
       </div>
-      <div class="row" id="curveChips" style="margin-top:6px"></div>
-      <canvas id="rta" style="margin-top:8px;touch-action:none"></canvas>
-      <canvas id="wf"></canvas>
-      <div class="meter"><span>Nível</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt" style="min-width:110px;text-align:right">— dBFS</span></div>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:10px">
-      <div class="card">
-        <div class="lbl">AGORA — FREQUÊNCIAS SUSPEITAS</div>
-        <div id="cands"><div class="empty">Nada suspeito.</div></div>
-      </div>
-      <div class="card">
-        <div class="lbl" style="margin-bottom:6px">SENSIBILIDADE DO DETETOR</div>
-        <span class="seg" id="sensSeg"><button data-s="low">BAIXA</button><button data-s="normal" class="on">NORMAL</button><button data-s="high">ALTA</button></span>
-        <div class="hint" style="margin-top:6px" id="sensHint"></div>
-      </div>
-    </div>
-  </div>
+      <div class="row traces" id="curveChips" aria-label="Curvas guardadas"></div>
+      <div class="plot" style="margin-top:6px"><span class="tag">SPECTRUM</span><canvas id="rta" role="img" aria-label="Analisador de espetro em tempo real"></canvas></div>
+      <div class="plot" style="margin-top:6px"><span class="tag">SPECTROGRAPH · ~8 s</span><canvas id="wf" role="img" aria-label="Espectrograma dos últimos segundos"></canvas></div>
+      <div class="meter"><span>NÍVEL</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt">— dBFS</span></div>
+    </section>
 
-  <div class="card">
-    <div class="row" style="justify-content:space-between">
-      <span class="lbl">HISTÓRICO DE FREQUÊNCIAS · <span id="histProf" style="color:#fff"></span></span>
+    <aside class="side">
+      <section class="panel" aria-label="Frequências suspeitas">
+        <div class="ph"><span class="lbl">Picos · feedback</span></div>
+        <div id="cands" aria-live="polite"><div class="empty">Nada suspeito.</div></div>
+      </section>
+      <section class="panel" aria-label="Detetor">
+        <div class="ph"><span class="lbl">Sensibilidade do detetor</span></div>
+        <span class="seg" id="sensSeg" role="group" aria-label="Sensibilidade"><button data-s="low">BAIXA</button><button data-s="normal" class="on">NORMAL</button><button data-s="high">ALTA</button></span>
+        <div class="hint" style="margin-top:6px" id="sensHint"></div>
+      </section>
+      <section class="panel" id="profCard" aria-label="Perfil">
+        <div class="ph"><span class="lbl">Perfil (micro · sala)</span></div>
+        <div class="row">
+          <select id="prof" aria-label="Perfil" style="flex:1;min-width:150px;max-width:none"></select>
+          <button class="btn small" id="profNew"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>NOVO</button>
+          <button class="btn small icon" id="profRen" aria-label="Renomear perfil" title="Renomear perfil"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+          <button class="btn small icon" id="profDel" aria-label="Apagar perfil" title="Apagar perfil"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
+        </div>
+        <textarea id="profNote" rows="2" maxlength="1000" aria-label="Notas do perfil" placeholder="Notas deste perfil: ganho, HPF, onde estava o micro, colunas…"></textarea>
+        <div id="deskPlan" class="hint" style="margin-top:6px"></div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card" aria-label="Histórico de frequências">
+    <div class="ph">
+      <span class="lbl">Histórico de frequências · <span id="histProf" style="color:#fff"></span></span>
       <button class="btn small" id="histClear">LIMPAR ESTE PERFIL</button>
     </div>
     <div style="overflow-x:auto">
       <table id="histTable">
-        <thead><tr><th>FREQUÊNCIA</th><th>VEZES</th><th>ÚLTIMA</th><th>CONSELHO DE EQ</th><th></th></tr></thead>
+        <thead><tr><th>FREQUÊNCIA</th><th>VEZES</th><th>ÚLTIMA</th><th>CONSELHO DE EQ</th><th><span style="position:absolute;left:-9999px">Ações</span></th></tr></thead>
         <tbody id="hist"></tbody>
       </table>
     </div>
     <div id="histEmpty" class="empty">Ainda nenhum feedback registado neste perfil.</div>
-  </div>
+  </section>
 
-  <div class="card">
+  <section class="card">
     <details class="help">
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
@@ -190,15 +243,15 @@
         <li class="qlc-only">No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
         <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
         <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas (no PC do QLC+ ou no servidor do site): na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
-        <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Quando aparecer um feedback, faz o corte que a página sugere, marca ✓ e continua a subir. Repete até teres margem.</li>
+        <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Usa o assistente RING-OUT: ele apanha cada feedback, diz o corte a fazer e no fim mostra a margem ganha. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
         <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
         <li>Os valores são dBFS do micro que capta, não dB SPL: servem para comparar, não para medir volume.</li>
         <li>Deixa esta janela à vista no PC que capta: com a janela escondida o browser abranda a análise.</li>
       </ul>
     </details>
-  </div>
-  <div class="foot"><span class="qlc-only">Audio Lab · QLC+ Ultimate — só som, não mexe nas luzes.</span><span class="site-only">Audio Lab — só som, não mexe na mesa. · atualizado pelo GitHub</span></div>
+  </section>
+  <div class="foot"><span class="qlc-only">Audio Lab · QLC+ Ultimate — só som, não mexe nas luzes.</span><span class="site-only">Audio Lab — só som, não mexe na mesa.</span></div>
 
 <script>
 (() => {
@@ -418,7 +471,7 @@
     }
     if (frozen) {
       rctx.font = "bold " + (12 * dpr) + "px system-ui"; rctx.fillStyle = "#7cc6ff"; rctx.textBaseline = "top";
-      rctx.fillText("❄️ CONGELADO", W - 110 * dpr, 4 * dpr);
+      rctx.fillText("CONGELADO", W - 90 * dpr, 4 * dpr);
     }
     if (hlFreq) {
       const x = Math.round(xOf(hlFreq, W)) + .5;
@@ -912,7 +965,8 @@
   $("freezeBtn").addEventListener("click", () => {
     frozen = !frozen;
     $("freezeBtn").classList.toggle("on", frozen);
-    $("freezeBtn").textContent = frozen ? "▶ CONTINUAR" : "❄️ CONGELAR";
+    $("freezeBtn").setAttribute("aria-pressed", String(frozen));
+    $("freezeLbl").textContent = frozen ? "CONTINUAR" : "CONGELAR";
     redraw();
   });
   $("avgSeg").addEventListener("click", (ev) => {
@@ -946,8 +1000,8 @@
   });
   function renderCurveChips() {
     $("curveChips").innerHTML = curves.map((c, i) =>
-      '<span class="chip' + (curveHidden.has(c.id) ? " off" : "") + '" data-id="' + esc(c.id) + '" style="border-color:' + CURVE_COLORS[i % CURVE_COLORS.length] + ';color:' + CURVE_COLORS[i % CURVE_COLORS.length] + '">' +
-      esc(c.name) + '<button data-del="' + esc(c.id) + '" title="Apagar curva">✕</button></span>').join("");
+      '<span class="chip' + (curveHidden.has(c.id) ? " off" : "") + '" role="button" tabindex="0" aria-pressed="' + !curveHidden.has(c.id) + '" data-id="' + esc(c.id) + '" style="border-color:' + CURVE_COLORS[i % CURVE_COLORS.length] + ';color:' + CURVE_COLORS[i % CURVE_COLORS.length] + '">' +
+      esc(c.name) + '<button data-del="' + esc(c.id) + '" aria-label="Apagar curva ' + esc(c.name) + '" title="Apagar curva">✕</button></span>').join("");
   }
   $("curveChips").addEventListener("click", (ev) => {
     const del = ev.target.dataset && ev.target.dataset.del;
@@ -956,6 +1010,9 @@
     const id = chip.dataset.id;
     curveHidden.has(id) ? curveHidden.delete(id) : curveHidden.add(id);
     renderCurveChips(); redraw();
+  });
+  $("curveChips").addEventListener("keydown", (ev) => {
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target.classList.contains("chip")) { ev.preventDefault(); ev.target.click(); }
   });
   // cursor: mouse follows; a tap shows it, a second tap near the same place hides it
   function canvasX(ev) { const r = rta.getBoundingClientRect(); return (ev.clientX - r.left) * (W / r.width); }
@@ -1008,7 +1065,7 @@
         "Quando aparecer um feedback a página apanha-o sozinha. Se ouvires um apito e ela não o mostrar, carrega em APANHAR." +
         (cuts.length >= 6 ? " <b style=\"color:#ffd36b\">Já tens " + cuts.length + " cortes: mais do que isto começa a estragar o som. Melhor mexer na posição do micro/colunas e terminar.</b>" : "");
       fr.style.display = "none";
-      ringButtons([["catch", "🎯 APANHAR O PICO AGORA"], ["end", "■ TERMINAR", "stop"]]);
+      ringButtons([["catch", "APANHAR O PICO AGORA"], ["end", "■ TERMINAR", "stop"]]);
     } else if (ring.step === "cut" && ring.cur) {
       const a = cutFor(ring.cur.f, ring.cur.q);
       $("ringStep").innerHTML = "⚠ Feedback em <span style=\"color:#ff3b3b\">" + esc(fLabel(ring.cur.f)) + "</span> → corta <b>" + a.cutDb + " dB</b>, Q " + a.q;
@@ -1023,7 +1080,7 @@
         (fs.length ? "No espetáculo usa o fader até ~<b>" + nf(fs[fs.length - 1] - 3, 1) + " dB</b> (3 dB de margem). " : "") +
         "Os cortes ficam no histórico do perfil e na linha «Para a mesa».";
       fr.style.display = "none";
-      ringButtons([["note", "📝 GUARDAR NAS NOTAS DO PERFIL", "go"], ["again", "↺ CONTINUAR"]]);
+      ringButtons([["note", "GUARDAR NAS NOTAS DO PERFIL", "go"], ["again", "CONTINUAR"]]);
     }
   }
   $("ringBtn").addEventListener("click", () => {
