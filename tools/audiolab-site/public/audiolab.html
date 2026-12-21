@@ -136,6 +136,15 @@
   code { font-family: var(--mono); font-size: .92em; color: #cfe6ff; }
   #capNote:not(:empty) { display: block !important; }
   body.mode-pc .phone-only, body.mode-phone .pc-only { display: none !important; }
+  body.show-mode main, body.show-mode #ringCard, body.show-mode #histSection, body.show-mode #helpSection, body.show-mode #secureNote { display: none !important; }
+  body.show-mode #showPanel { display: block !important; }
+  #showPanel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 24px 20px; text-align: center; }
+  #showStatus { font: 800 clamp(30px, 7vw, 72px)/1.1 var(--sans); }
+  #showStatus.ok { color: var(--on); } #showStatus.warn { color: var(--warn); } #showStatus.bad { color: var(--bad); } #showStatus.off { color: var(--dim); }
+  #showSub { font-size: 18px; margin-top: 8px; }
+  #showBtn.on { border-color: var(--on); background: #0c2c1b; }
+  #micQ.good { color: #04130a; background: var(--on); border-color: var(--on); }
+  #micQ.lim { color: #1c1500; background: var(--warn); border-color: var(--warn); }
   #modePick { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(4,6,9,.97); }
   #modePick.show { display: flex; }
   #modePick .box { width: min(720px, 100%); }
@@ -164,12 +173,14 @@
   <header class="top">
     <div class="brand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>AUDIO LAB</div>
     <span id="srcPill" class="pill" role="status">sem captura</span>
+    <span id="micQ" class="pill" style="display:none" title="Qualidade da medição"></span>
     <span class="sp"></span>
     <select id="dev" class="phone-only" aria-label="Entrada de áudio"></select>
     <button class="btn go phone-only" id="capBtn">▶ CAPTAR</button>
     <button class="btn" id="ringBtn" aria-label="Assistente de ring-out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>RING-OUT</button>
     <a class="btn small qlc-only" href="/live"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Luzes</a>
     <button class="btn small stop phone-only" id="genStopRemote" style="display:none">■ PARAR RUÍDO</button>
+    <button class="btn small" id="showBtn" aria-pressed="false" title="Ecrã simples para durante a peça">ESPETÁCULO</button>
     <button class="btn small" id="modeBtn" aria-label="Trocar entre telemóvel e PC">PC</button>
     <span id="conn" class="pill" role="status">a ligar…</span>
   </header>
@@ -178,7 +189,14 @@
     <div id="alarmMain"></div>
     <div id="alarmAdv"></div>
     <div id="alarmMore"></div>
+    <canvas id="alarmSpark" width="360" height="56" aria-label="Nível do pico nos últimos segundos" role="img" style="display:none;width:min(360px,100%);height:56px;margin-top:8px;background:transparent;border-radius:4px"></canvas>
   </div>
+  <div id="lostNote" class="card" role="alert" style="display:none;border:2px solid var(--bad);background:#2a0909;font-weight:800;font-size:18px"></div>
+  <section id="showPanel" aria-label="Modo espetáculo" style="display:none">
+    <div id="showStatus">A ligar…</div>
+    <div id="showSub" class="hint"></div>
+    <div class="meter" style="margin-top:14px"><span>NÍVEL</span><div class="m" style="height:16px"><div id="showLvl"></div></div><span id="showLvlTxt">— dBFS</span></div>
+  </section>
   <div id="secureNote" class="card hint phone-only" style="display:none"></div>
   <div id="capNote" class="card" role="status" style="display:none;border-color:var(--warn);color:var(--warn);font-weight:700"></div>
 
@@ -264,7 +282,7 @@
     </aside>
   </main>
 
-  <section class="card" aria-label="Histórico de frequências">
+  <section class="card" id="histSection" aria-label="Histórico de frequências">
     <div class="ph">
       <span class="lbl">Histórico de frequências · <span id="histProf" style="color:#fff"></span></span>
       <button class="btn small" id="histClear">LIMPAR ESTE PERFIL</button>
@@ -278,7 +296,7 @@
     <div id="histEmpty" class="empty">Ainda nenhum feedback registado neste perfil.</div>
   </section>
 
-  <section class="card">
+  <section class="card" id="helpSection">
     <details class="help">
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
@@ -291,6 +309,8 @@
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Usa o assistente RING-OUT: ele apanha cada feedback, diz o corte a fazer e no fim mostra a margem ganha. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
         <li><b>Gerador</b>: ruído rosa/branco, tom ou sweep pela saída deste aparelho (PC → entrada de linha da mesa) para afinar o PA com o RTA. Entra sempre devagar desde o silêncio, no máximo −6 dBFS, e pára sozinho aos 5 min. Qualquer aparelho com o Audio Lab aberto o pode PARAR.</li>
+        <li><b>Modo ESPETÁCULO</b> (botão no topo): só o estado (✓ tudo calmo / ⚠ feedback), a recomendação e o nível, em grande. Ideal durante a peça.</li>
+        <li><b>Medição: boa / limitada</b>: diz se o micro está mesmo sem processamento de voz. «Micro sem sinal» = há 5 s que não chega som. O PC avisa em grande se perder o telemóvel.</li>
         <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
         <li>Os valores são dBFS do micro que capta, não dB SPL: servem para comparar, não para medir volume.</li>
         <li>Deixa esta janela à vista no PC que capta: com a janela escondida o browser abranda a análise.</li>
@@ -357,11 +377,12 @@
     if (!msg.startsWith("LIVE|audio|")) return;
     const rest = msg.slice(11);
     if (rest.startsWith("frame|")) {
-      if (capturing) return;          // this page is the one measuring
-      try { remote = JSON.parse(rest.slice(6)); remoteAt = performance.now(); idle = false; } catch (e) { return; }
+      if (capturing) { lastEcho = performance.now(); return; }   // our own frame came back: the server has it
+      try { remote = JSON.parse(rest.slice(6)); remoteAt = performance.now(); idle = false; lostShown = false; $("lostNote").style.display = "none"; } catch (e) { return; }
+      renderMicQ(remote.mq || null, !!remote.silent);
       drawRemote();
     } else if (rest === "stop") {
-      if (!capturing) { remote = null; showIdle(); }
+      if (!capturing) { remote = null; showIdle(); $("micQ").style.display = "none"; }
     } else if (rest.startsWith("hist|")) {
       let o = null;
       try { o = JSON.parse(rest.slice(5)); } catch (e) {}
@@ -555,6 +576,9 @@
   }
 
   function setLevel(rms, peak) {
+    const sp = Math.max(0, Math.min(100, (rms + 80) / 80 * 100));
+    $("showLvl").style.width = (isFinite(sp) ? sp : 0) + "%";
+    $("showLvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" : "— dBFS";
     const pct = Math.max(0, Math.min(100, (rms + 80) / 80 * 100));
     $("lvlBar").style.width = pct + "%";
     $("lvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" + (peak > -1 ? " CLIP!" : "") : "— dBFS";
@@ -601,7 +625,7 @@
     try { localStorage.setItem("audiolab.dev", devId || ""); } catch (e) {}
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
     if (ctx.state === "suspended") await ctx.resume();
-    sr = ctx.sampleRate; idle = false;
+    sr = ctx.sampleRate; idle = false; captureAt = performance.now();
     const srcNode = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = FFT;
@@ -617,6 +641,7 @@
     if (/iphone|ipad|android/i.test(navigator.userAgent)) srcName = "Telemóvel · " + srcName;
     // iPhone: locking the screen, a call or another app with the mic stops it
     if (track) track.onended = () => stopCapture("A captura parou (ecrã bloqueado, chamada ou outra app com o micro). Toca em ▶ CAPTAR.");
+    micQuality = checkMic(track);
     ctx.onstatechange = () => {
       if (!capturing) return;
       if (ctx.state === "suspended" || ctx.state === "interrupted") ctx.resume().catch(() => {});
@@ -641,6 +666,31 @@
     live("audio", "stop");
     $("capBtn").textContent = "▶ CAPTAR"; $("capBtn").className = "btn go";
     showIdle();
+  }
+
+  // ---------- measurement quality (phone) ----------
+  // The browser may ignore what we ask (echo cancellation, noise suppression,
+  // auto gain): read back what the microphone really does.
+  let micQuality = null, silentSince = 0, captureAt = 0;
+  function checkMic(track) {
+    let st = {};
+    try { st = track && track.getSettings ? track.getSettings() : {}; } catch (e) {}
+    const on = [];
+    if (st.echoCancellation === true) on.push("cancelamento de eco");
+    if (st.noiseSuppression === true) on.push("supressão de ruído");
+    if (st.autoGainControl === true) on.push("ganho automático");
+    const q = { good: on.length === 0, issues: on, sr: Math.round(sr), dev: st.sampleRate || null };
+    renderMicQ(q, false);
+    return q;
+  }
+  function renderMicQ(q, silent) {
+    const el = $("micQ");
+    if (!q) { el.style.display = "none"; return; }
+    el.style.display = "";
+    if (silent) { el.textContent = "⚠ micro sem sinal"; el.className = "pill bad"; el.title = "Há mais de 5 s que não chega som ao micro"; return; }
+    el.textContent = q.good ? "medição: boa" : "medição: limitada";
+    el.className = "pill " + (q.good ? "good" : "lim");
+    el.title = q.good ? "Micro sem processamento de voz · " + q.sr + " Hz" : "O aparelho mantém ligado: " + q.issues.join(", ") + ". Os picos podem aparecer mais baixos.";
   }
 
   function buildColumns(ncol) {
@@ -761,7 +811,7 @@
       best.f = best.f * 0.7 + p.f * 0.3;
       best.last = now; best.hits++; if (p.harm) best.harm++;
       best.pts.push([now, p.db]); best.fs.push(p.f);
-      if (best.pts.length > 60) { best.pts.shift(); best.fs.shift(); }
+      if (best.pts.length > 90) { best.pts.shift(); best.fs.shift(); }
       best.db = p.db; best.maxDb = Math.max(best.maxDb, p.db);
       best.q = Math.max(best.q, Math.min(200, p.q)); best.pnpr = p.pnpr;
       best.seen = true;
@@ -842,8 +892,14 @@
 
     const peaks = findPeaks(cfg);
     updateTracks(peaks, now, cfg);
+    // no sound reaching the microphone for 5 s: something is wrong (muted, unplugged, taken by another app)
+    if (rms < -95) { if (!silentSince) silentSince = now; } else silentSince = 0;
+    const silent = silentSince && now - silentSince > 5000;
+    renderMicQ(micQuality, silent);
     let cands = tracks.filter((t) => t.st).sort((a, b) => (b.st === "fb") - (a.st === "fb") || b.db - a.db).slice(0, 6)
-      .map((t) => ({ f: Math.round(t.f * 10) / 10, db: Math.round(t.db * 10) / 10, st: t.st, q: Math.round(Math.min(60, t.q)), age: Math.round(t.age * 10) / 10, sl: Math.round(t.slope), conf: t.conf || 0 }));
+      .map((t, i) => ({ f: Math.round(t.f * 10) / 10, db: Math.round(t.db * 10) / 10, st: t.st, q: Math.round(Math.min(60, t.q)), age: Math.round(t.age * 10) / 10, sl: Math.round(t.slope), conf: t.conf || 0,
+        // the first one carries its level over the last ~3 s (alarm graph)
+        h: i === 0 ? t.pts.filter((_, k) => k % 2 === 0).slice(-30).map((pt) => Math.round(pt[1])) : undefined }));
     for (const r of ringCands(Date.now()))
       if (cands.length < 6 && !cands.some((c) => Math.abs(c.f - r.f) / r.f < 0.03)) cands.push(r);
     lastCands = cands;
@@ -874,7 +930,8 @@
       const n = 240, sp = [];
       for (let i = 0; i < n; i++) sp.push(Math.round(colFast[Math.min(ncol - 1, Math.floor(i * ncol / n))]));
       live("audio", "frame", JSON.stringify({ src: srcName, prof: profName(), t: Date.now(), lvl: Math.round(rms * 10) / 10, pk: Math.round(peak * 10) / 10,
-        sp, bands: bands.map((b) => Math.round(b)), cand: cands, sens }));
+        sp, bands: bands.map((b) => Math.round(b)), cand: cands, sens, mq: micQuality, silent: !!silent }));
+      ringCheck();
     }
   }
 
@@ -926,9 +983,33 @@
     grid(); showCands([]);
     if (idle) $("srcPill").textContent = "sem captura";
   }
+  // the phone stopped sending without saying "stop" (screen locked, no network,
+  // battery…): the PC must make it obvious, not keep showing old data as live
+  let lostShown = false, lastEcho = 0;
   setInterval(() => {
-    if (!capturing && remote && performance.now() - remoteAt > 3000) { remote = null; showIdle(); $("srcPill").textContent = "captura parada (sem dados) · última medição no ecrã"; }
-  }, 1000);
+    if (!capturing && remote) {
+      const age = (performance.now() - remoteAt) / 1000;
+      if (age > 3) {
+        remote = null; showIdle(); $("micQ").style.display = "none";
+        $("srcPill").textContent = "SEM DADOS DO TELEMÓVEL · última medição no ecrã"; $("srcPill").className = "pill bad";
+        if (!lostShown) {
+          lostShown = true;
+          $("lostNote").textContent = "⚠ Perdi a ligação ao telemóvel que estava a medir (ecrã bloqueado, sem rede ou bateria?). O alarme de feedback não está a funcionar.";
+          $("lostNote").style.display = "";
+          if (navigator.vibrate) try { navigator.vibrate(300); } catch (e) {}
+        }
+      } else if (remote) {
+        $("srcPill").textContent = "▶ " + (remote.src || "telemóvel") + (remote.prof ? " · " + remote.prof : "") + " · há " + nf(age, 1) + " s";
+        $("srcPill").className = "pill ok";
+      }
+    }
+    // the phone that measures: tell when the server is unreachable (the PC is not seeing it)
+    const noEcho = capturing && performance.now() - Math.max(lastEcho, captureAt) > 3000;
+    if (capturing && (!ws || ws.readyState !== 1 || noEcho)) $("capNote").textContent = "Sem ligação ao servidor: o PC não está a ver esta medição. A tentar de novo…";
+    else if (capturing && $("capNote").textContent.startsWith("Sem ligação ao servidor")) $("capNote").textContent = "";
+    renderShow();
+  }, 500);
+  $("lostNote").addEventListener("click", () => { $("lostNote").style.display = "none"; });
 
   // ---------- candidates + alarm ----------
   const adviceCache = new Map();
@@ -953,12 +1034,27 @@
     }).join("");
     const top = cands.find((c) => c.st === "fb") || cands.find((c) => c.st === "maybe");
     const al = $("alarm");
-    if (!top) { al.className = ""; return; }
+    if (!top) { al.className = ""; $("alarmSpark").style.display = "none"; return; }
     const h = histFor(top.f), a = h ? h : advice(top.f, top.q, 1);
     al.className = top.st === "fb" ? "fb" : "maybe";
     $("alarmMain").textContent = (top.st === "fb" ? "⚠ FEEDBACK " : "Suspeito: ") + fLabel(top.f);
     $("alarmAdv").textContent = "Corta " + a.cutDb + " dB · Q " + a.q + " · MID da mesa em " + fLabel(a.sweep) + " · gráfico " + fLabel(nearestThird(top.f));
     $("alarmMore").textContent = top.st === "fb" ? (h && h.n > 1 ? "Já apareceu " + h.n + " vezes. " : "") + "Se não der para cortar já: baixa o fader/ganho do micro que está aberto." : "Pode ser uma nota longa da música. Fica atento.";
+    drawSpark(top);
+  }
+  function drawSpark(c) {
+    const cv = $("alarmSpark");
+    if (!c || !Array.isArray(c.h) || c.h.length < 4) { cv.style.display = "none"; return; }
+    cv.style.display = "";
+    const g = cv.getContext("2d"), w = cv.width, hh = cv.height, v = c.h;
+    const lo = Math.min(...v) - 3, hi = Math.max(...v) + 3, y = (d) => hh - 6 - (d - lo) / (hi - lo) * (hh - 18);
+    g.clearRect(0, 0, w, hh);
+    g.strokeStyle = c.st === "fb" ? "#ff4d4d" : "#ffd36b"; g.lineWidth = 2.5; g.beginPath();
+    v.forEach((d, i) => { const x = 4 + i / (v.length - 1) * (w - 70); i ? g.lineTo(x, y(d)) : g.moveTo(x, y(d)); });
+    g.stroke();
+    g.fillStyle = "#e8b9b9"; g.font = "bold 12px ui-monospace, monospace"; g.textBaseline = "middle";
+    g.fillText(Math.round(v[v.length - 1]) + " dB", w - 62, y(v[v.length - 1]));
+    g.fillText("~3 s", 4, 8);
   }
   function nearestThird(f) {
     const all = [20].concat(THIRDS);
@@ -1226,7 +1322,19 @@
     const now = Date.now();
     const ign = (ring.ignored || []).filter((x) => x.until > now);
     const fb = cands.find((c) => c.st === "fb" && !ign.some((x) => Math.abs(x.f - c.f) / c.f < 0.03));
-    if (fb) setRing(Object.assign({}, ring, { step: "cut", cur: { f: fb.f, q: fb.q, at: now } }));
+    if (fb) setRing(Object.assign({}, ring, { step: "cut", cur: { f: fb.f, q: fb.q, db: fb.db, at: now }, result: ring.check ? null : ring.result }));
+  }
+  // the measuring page checks, ~4 s after CORTEI, how much the peak went down
+  function ringCheck() {
+    if (!capturing || !ring.on || !ring.check || ring.result || Date.now() - ring.check.at < 4000) return;
+    const f = ring.check.f, now = spec ? (() => { let m = -300; for (let i = Math.floor(f * 0.98 / binHz); i <= Math.ceil(f * 1.02 / binHz); i++) m = Math.max(m, spec[i]); return m; })() : null;
+    if (now === null || ring.check.before === undefined || ring.check.before === null) { setRing(Object.assign({}, ring, { check: null })); return; }
+    const drop = ring.check.before - now, still = (lastCands || []).some((c) => c.st === "fb" && Math.abs(c.f - f) / f < 0.03);
+    const ok = drop >= 6 && !still;
+    const result = ok ? "O corte resultou: " + fLabel(f) + " desceu " + nf(drop, 0) + " dB ✓"
+      : still ? fLabel(f) + " continua lá: corta mais um pouco ou baixa o ganho."
+      : fLabel(f) + " só desceu " + nf(Math.max(0, drop), 0) + " dB: confirma o corte na mesa.";
+    setRing(Object.assign({}, ring, { check: null, result, resultOk: ok }));
   }
   function ringButtons(list) {
     $("ringBtns").innerHTML = list.map((b) => '<button class="btn ' + (b[2] || "") + '" data-r="' + b[0] + '">' + b[1] + "</button>").join("");
@@ -1255,13 +1363,16 @@
         "Quando aparecer um feedback a página apanha-o sozinha. Se ouvires um apito e ela não o mostrar, carrega em APANHAR." +
         (cuts.length >= 6 ? " <b style=\"color:#ffd36b\">Já tens " + cuts.length + " cortes: mais do que isto começa a estragar o som. Melhor mexer na posição do micro/colunas e terminar.</b>" : "");
       fr.style.display = "none";
-      ringButtons([["catch", "APANHAR O PICO AGORA"], ["end", "■ TERMINAR", "stop"]]);
+      if (ring.result) $("ringHint").innerHTML = "<b style=\"color:" + (ring.resultOk === false ? "var(--warn)" : "var(--on)") + "\">" + esc(ring.result) + "</b><br>" + $("ringHint").innerHTML;
+      else if (ring.check) $("ringHint").innerHTML = "<b>A confirmar se o corte em " + esc(fLabel(ring.check.f)) + " resultou…</b><br>" + $("ringHint").innerHTML;
+      ringButtons([["catch", "APANHAR O PICO AGORA"]].concat(ring.undo ? [["undo", "↶ DESFAZER ÚLTIMO CORTE"]] : []).concat([["end", "■ TERMINAR", "stop"]]));
     } else if (ring.step === "cut" && ring.cur) {
       const a = cutFor(ring.cur.f, ring.cur.q);
       $("ringStep").innerHTML = "⚠ Feedback em <span style=\"color:#ff3b3b\">" + esc(fLabel(ring.cur.f)) + "</span> → corta <b>" + a.cutDb + " dB</b>, Q " + a.q;
       $("ringHint").innerHTML = "Mesa analógica: MID em <b>" + esc(fLabel(a.sweep)) + "</b> (corta só o necessário). EQ gráfico: banda <b>" + esc(fLabel(nearestThird(ring.cur.f))) + "</b>. Depois de cortar, baixa ~3 dB o ganho e volta a subir.";
       fr.style.display = ""; $("ringFaderLbl").textContent = "Fader/ganho quando apareceu (dB, opcional):";
-      ringButtons([["done", "✓ CORTEI", "go"], ["ignore", "✗ NÃO ERA FEEDBACK"], ["end", "■ TERMINAR", "stop"]]);
+      if (ring.result) $("ringHint").innerHTML = "<b style=\"color:" + (ring.resultOk === false ? "var(--warn)" : "var(--on)") + "\">" + esc(ring.result) + "</b><br>" + $("ringHint").innerHTML;
+      ringButtons([["done", "✓ CORTEI", "go"], ["ignore", "✗ NÃO ERA FEEDBACK"]].concat(ring.undo ? [["undo", "↶ DESFAZER ÚLTIMO CORTE"]] : []).concat([["end", "■ TERMINAR", "stop"]]));
     } else if (ring.step === "done") {
       const fs = (ring.faders || []).filter((v) => v !== null && v !== undefined);
       const margin = fs.length >= 2 ? fs[fs.length - 1] - fs[0] : null;
@@ -1286,9 +1397,11 @@
       const c = lastCands.filter((x) => x.st !== "ring").sort((a, b) => b.db - a.db)[0] || lastCands[0];
       if (!c) { alert("Não vejo nenhum pico estreito agora. Sobe um pouco mais o ganho."); return; }
       live("audio", "hist", "add", String(c.f), String(c.db), String(c.q || 0));
-      setRing(Object.assign({}, ring, { step: "cut", cur: { f: c.f, q: c.q, at: Date.now() } }));
+      setRing(Object.assign({}, ring, { step: "cut", cur: { f: c.f, q: c.q, db: c.db, at: Date.now() } }));
     } else if (r === "done" && ring.cur) {
       const a = cutFor(ring.cur.f, ring.cur.q), fv = faderVal();
+      const undo = { cuts: JSON.parse(JSON.stringify(cuts)), faders: (ring.faders || []).slice(), f: ring.cur.f,
+        wasNew: !cuts.some((c) => Math.abs(c.f - ring.cur.f) / ring.cur.f < 0.03) };
       // the same frequency again: one line, deeper cut
       const same = cuts.find((c) => Math.abs(c.f - ring.cur.f) / ring.cur.f < 0.03);
       if (same) { same.cutDb = Math.min(same.cutDb, a.cutDb); same.n = (same.n || 1) + 1; if (fv !== null) same.fader = fv; }
@@ -1298,13 +1411,20 @@
       const ignored = (ring.ignored || []).filter((x) => x.until > Date.now());
       ignored.push({ f: ring.cur.f, until: Date.now() + 8000 });
       live("audio", "hist", "cut", String(ring.cur.f), "1");
-      setRing(Object.assign({}, ring, { step: "raise", cuts, faders, ignored, cur: null }));
+      // after a few seconds the measuring page checks the peak really went down
+      const check = { f: ring.cur.f, before: ring.cur.db, at: Date.now() };
+      setRing(Object.assign({}, ring, { step: "raise", cuts, faders, ignored, cur: null, undo, check, result: null }));
     } else if (r === "ignore" && ring.cur) {
       const ignored = (ring.ignored || []).filter((x) => x.until > Date.now());
       ignored.push({ f: ring.cur.f, until: Date.now() + 60000 });
       setRing(Object.assign({}, ring, { step: "raise", cur: null, ignored }));
     } else if (r === "end") setRing(Object.assign({}, ring, { step: "done", cur: null }));
     else if (r === "again") setRing(Object.assign({}, ring, { step: "raise" }));
+    else if (r === "undo" && ring.undo) {
+      const u = ring.undo;
+      if (u.wasNew) live("audio", "hist", "cut", String(u.f), "0");
+      setRing(Object.assign({}, ring, { step: "raise", cuts: u.cuts, faders: u.faders, undo: null, check: null, result: "Último corte desfeito (" + fLabel(u.f) + "). Repõe a EQ da mesa como estava." }));
+    }
     else if (r === "note") {
       const p = profiles.find((x) => x.id === activeProf);
       const d = new Date(), day = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
@@ -1351,6 +1471,32 @@
     listDevices();
     if (navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listDevices);
   }
+  // ---------- show mode: only what matters during the play ----------
+  let showMode = false;
+  try { showMode = localStorage.getItem("audiolab.show") === "1"; } catch (e) {}
+  function setShow(on) {
+    showMode = on;
+    document.body.classList.toggle("show-mode", on);
+    $("showBtn").classList.toggle("on", on); $("showBtn").setAttribute("aria-pressed", String(on));
+    try { localStorage.setItem("audiolab.show", on ? "1" : "0"); } catch (e) {}
+    renderShow();
+  }
+  $("showBtn").addEventListener("click", () => setShow(!showMode));
+  function renderShow() {
+    if (!showMode) return;
+    const live = capturing || (remote && performance.now() - remoteAt < 3000);
+    const cs = (lastCands || []);
+    const fb = cs.find((c) => c.st === "fb"), mb = cs.find((c) => c.st === "maybe");
+    const st = $("showStatus"), sub = $("showSub");
+    if (!live) {
+      st.textContent = mode === "phone" ? "Carrega em ▶ CAPTAR" : "À espera do telemóvel"; st.className = "off";
+      sub.textContent = mode === "phone" ? "O telemóvel mede; o PC só vê." : "Ninguém está a medir: o alarme não está a funcionar.";
+    } else if (fb || mb) {
+      // the big alarm above already says it all (frequency, cut, graph)
+      st.textContent = ""; st.className = ""; sub.textContent = "";
+    } else { st.textContent = "✓ Tudo calmo"; st.className = "ok"; sub.textContent = "Sem feedback."; }
+  }
+
   // ---------- this device: phone (measures) or PC (only watches and controls) ----------
   let mode = "";
   try { mode = new URLSearchParams(location.search).get("modo") || localStorage.getItem("audiolab.mode") || ""; } catch (e) {}
@@ -1381,6 +1527,7 @@
   window.addEventListener("resize", () => { resize(); if (!capturing) { if (remote) drawRemote(); else grid(); } });
   resize(); grid(); showCands([]);
   if (mode === "phone" || mode === "pc") setMode(mode, false); else { setMode("pc", false); askMode(); }
+  setShow(showMode);
   connect();
 
   // tests: feed a spectrum by hand (no microphone)
