@@ -25,6 +25,25 @@ Fica em `http://<ip-do-lxc>:8088/?k=<chave>` (só rede de casa, sem micro no tel
 Atualizar: `cd /opt/audiolab-src && git pull && cd tools/audiolab-site && docker compose up -d --build`.
 Os perfis e o histórico ficam no volume `audiolab-data` (não se perdem ao atualizar).
 
+## Instalar sem Docker (Node + systemd) — o que está no LXC `sites`
+
+```sh
+cd /opt && git clone --depth 1 --filter=blob:none --sparse -b ultimate https://github.com/1023af/qlcplus audiolab-src
+cd audiolab-src && git sparse-checkout set tools/audiolab-site && cd tools/audiolab-site
+cp .env.example .env && sed -i "s/^AUDIOLAB_KEY=.*/AUDIOLAB_KEY=$(openssl rand -hex 16)/" .env
+npm install --omit=dev && mkdir -p /var/lib/audiolab
+# serviço: /etc/systemd/system/audiolab.service com EnvironmentFile=.env,
+# Environment=PORT=8088 DATA_DIR=/var/lib/audiolab, ExecStart=/usr/bin/env node server.js
+systemctl enable --now audiolab
+```
+
+Atualizar: `cd /opt/audiolab-src && git pull && cd tools/audiolab-site && npm install --omit=dev && systemctl restart audiolab`.
+Perfis e histórico: `/var/lib/audiolab/profiles.json`.
+
+https fixo sem Docker: Tailscale no próprio LXC em modo userspace
+(`FLAGS="--tun=userspace-networking"` em `/etc/default/tailscaled`), `tailscale up --hostname=audiolab`,
+`tailscale funnel --bg 8088`. Desligar a expiração da chave do aparelho na consola do Tailscale.
+
 ## https com endereço fixo e grátis
 
 **A) Cloudflare Tunnel (o que já tens no LXC):** Zero Trust → Networks → Tunnels →
