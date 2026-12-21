@@ -87,7 +87,7 @@
     <span class="sp"></span>
     <select id="dev" title="Entrada de áudio"></select>
     <button class="btn go" id="capBtn">▶ CAPTAR</button>
-    <a class="btn small" href="/live" style="text-decoration:none;display:inline-flex;align-items:center">← Luzes</a>
+    <a class="btn small qlc-only" href="/live" style="text-decoration:none;display:inline-flex;align-items:center">← Luzes</a>
     <span id="conn" class="pill">a ligar…</span>
   </div>
 
@@ -156,10 +156,11 @@
     <details class="help">
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
-        <li><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
-        <li>No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
+        <li class="site-only"><b>Captar</b>: no telemóvel na plateia abre este site (link com a chave) e toca em ▶ CAPTAR. No PC da sala de som abre o mesmo link: vês o RTA, os alarmes e o histórico do telemóvel ao mesmo tempo. Os perfis e o histórico ficam guardados no servidor.</li>
+        <li class="qlc-only"><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
+        <li class="qlc-only">No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
         <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
-        <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas neste PC, fora do projeto: na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
+        <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas (no PC do QLC+ ou no servidor do site): na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Quando aparecer um feedback, faz o corte que a página sugere, marca ✓ e continua a subir. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
         <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
@@ -168,7 +169,7 @@
       </ul>
     </details>
   </div>
-  <div class="foot">Audio Lab · QLC+ Ultimate — só som, não mexe nas luzes.</div>
+  <div class="foot"><span class="qlc-only">Audio Lab · QLC+ Ultimate — só som, não mexe nas luzes.</span><span class="site-only">Audio Lab — só som, não mexe na mesa.</span></div>
 
 <script>
 (() => {
@@ -197,13 +198,25 @@
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+  // ---------- site sozinho (sem QLC+) ----------
+  const SITE = !!window.AUDIOLAB_SITE;
+  let siteKey = "";
+  if (SITE) {
+    const k = new URLSearchParams(location.search).get("k");
+    try { if (k) localStorage.setItem("audiolab.key", k); siteKey = k || localStorage.getItem("audiolab.key") || ""; } catch (e) { siteKey = k || ""; }
+    for (const el of document.querySelectorAll(".qlc-only")) el.style.display = "none";
+  } else {
+    for (const el of document.querySelectorAll(".site-only")) el.style.display = "none";
+  }
+
   // ---------- websocket ----------
   let ws = null, retry = 0;
   function send(msg) { if (ws && ws.readyState === 1) ws.send(msg); }
   function live(...parts) { send(["QLC+LIVE"].concat(parts).join("|")); }
   function connect() {
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
-    ws = new WebSocket(proto + location.host + "/qlcplusWS");
+    // site sozinho (tools/audiolab-site): /ws com a chave; dentro do QLC+: /qlcplusWS
+    ws = new WebSocket(proto + location.host + (SITE ? "/ws?k=" + encodeURIComponent(siteKey) : "/qlcplusWS"));
     ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "prof"); };
     ws.onclose = () => { setConn("desligado — a tentar…", "bad"); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onmessage = (ev) => handle(String(ev.data));
@@ -783,7 +796,8 @@
   if (!canCapture) {
     $("capBtn").style.display = "none"; $("dev").style.display = "none";
     const n = $("secureNote"); n.style.display = "";
-    n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar com o telemóvel</b> abre o Audio Lab pelo endereço <b>https</b> do Tailscale do PC do QLC+ (<code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code>, com <code>tailscale serve --bg " + esc(location.port || "9999") + "</code> ligado nesse PC). No próprio PC: <code>http://localhost:" + esc(location.port || "9999") + "/audiolab</code>. O browser só dá o microfone em https ou localhost.";
+    if (SITE) n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar</b> abre o site pelo endereço <b>https</b> (o browser só dá o microfone em https).";
+    else n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar com o telemóvel</b> abre o Audio Lab pelo endereço <b>https</b> do Tailscale do PC do QLC+ (<code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code>, com <code>tailscale serve --bg " + esc(location.port || "9999") + "</code> ligado nesse PC). No próprio PC: <code>http://localhost:" + esc(location.port || "9999") + "/audiolab</code>. O browser só dá o microfone em https ou localhost.";
   } else {
     listDevices();
     if (navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listDevices);

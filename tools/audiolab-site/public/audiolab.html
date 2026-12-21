@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Audio Lab · QLC+</title>
+<style>
+  :root { --warn: #ffd36b; --on: #33d17a; --bad: #ff3b3b; --line: #222831; --dim: #8892a6; --card: #0c1118; --acc: #3ca8ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #000; color: #fff; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; padding: 12px 14px 24px; gap: 10px; min-height: 100vh; }
+  .top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .top h1 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: .06em; }
+  .sp { flex: 1; }
+  .pill { padding: 3px 10px; border-radius: 999px; border: 1px solid #333; font-weight: 700; font-size: 13px; color: var(--dim); white-space: nowrap; }
+  .pill.ok { color: #000; background: var(--on); border-color: var(--on); }
+  .pill.bad { color: #fff; background: #b3261e; border-color: #b3261e; }
+  .pill.rec { color: #fff; background: #7a1010; border-color: var(--bad); }
+  .btn { min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 2px solid #2b3442; background: #121822; color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; touch-action: manipulation; }
+  .btn:active { transform: scale(.97); }
+  .btn.go { border-color: var(--on); background: #0f3a24; }
+  .btn.stop { border-color: var(--bad); background: #3a0c0c; }
+  .btn.sel { border-color: var(--acc); background: #08202f; }
+  .btn.small { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 9px; }
+  select { min-height: 44px; border-radius: 12px; border: 2px solid #2b3442; background: #121822; color: #fff; font-size: 14px; padding: 0 8px; max-width: 260px; }
+  .card { background: var(--card); border: 1px solid #1d2733; border-radius: 14px; padding: 10px 12px; }
+  .lbl { font-size: 12px; font-weight: 800; letter-spacing: .14em; color: var(--dim); }
+  .hint { color: var(--dim); font-size: 13px; line-height: 1.35; }
+  #alarm { display: none; border-radius: 16px; padding: 12px 16px; }
+  #alarm.fb { display: block; background: #3a0c0c; border: 3px solid var(--bad); animation: blink .8s steps(2) infinite; }
+  #alarm.maybe { display: block; background: #2a2208; border: 2px solid var(--warn); }
+  @keyframes blink { 50% { background: #140000; } }
+  #alarmMain { font-size: clamp(26px, 6vw, 58px); font-weight: 900; line-height: 1.05; }
+  #alarm.maybe #alarmMain { color: var(--warn); font-size: clamp(20px, 4vw, 36px); }
+  #alarmAdv { font-size: clamp(16px, 3vw, 28px); font-weight: 700; margin-top: 6px; color: #ffd0d0; }
+  #alarm.maybe #alarmAdv { color: #f3e3b0; }
+  #alarmMore { font-size: 15px; color: #e8b9b9; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 10px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  canvas { width: 100%; display: block; border-radius: 10px; background: #05070a; }
+  #rta { height: 300px; }
+  #wf { height: 150px; image-rendering: pixelated; margin-top: 8px; }
+  @media (max-width: 600px) { #rta { height: 230px; } #wf { height: 110px; } }
+  .meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--dim); }
+  .meter .m { flex: 1; height: 10px; border-radius: 5px; background: #1a1f27; overflow: hidden; position: relative; }
+  .meter .m div { height: 100%; width: 0; background: linear-gradient(90deg, #33d17a 0%, #33d17a 70%, #ffd36b 85%, #ff3b3b 100%); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cand { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .cand:first-child { border-top: none; }
+  .cand .f { font-size: 22px; font-weight: 900; min-width: 104px; font-variant-numeric: tabular-nums; }
+  .cand.fb .f { color: var(--bad); }
+  .cand.maybe .f { color: var(--warn); }
+  .cand .d { flex: 1; font-size: 13px; color: var(--dim); }
+  .cand .d b { color: #dfe6f2; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--dim); font-size: 11px; letter-spacing: .1em; font-weight: 800; padding: 4px 4px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 4px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+  tr.cut td { color: #5d7284; }
+  tr.cut td.fq { text-decoration: line-through; }
+  tr.hl td { background: #0b2433; }
+  td.fq { font-weight: 900; font-size: 17px; white-space: nowrap; }
+  td.adv { color: #bfe3ff; }
+  td.adv small { color: var(--dim); display: block; margin-top: 2px; }
+  .empty { color: #555c6a; padding: 10px 0; }
+  @media (max-width: 600px) {
+    #histTable thead { display: none; }
+    #histTable tr { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 10px; border-bottom: 1px solid var(--line); padding: 8px 0; }
+    #histTable td { border: none; padding: 0; }
+    #histTable td.adv { grid-column: 1 / -1; }
+    #histTable td.act { grid-column: 1 / -1; }
+  }
+  details.help summary { cursor: pointer; color: var(--acc); font-weight: 700; }
+  details.help li { margin: 4px 0; }
+  .seg { display: inline-flex; border: 2px solid #2b3442; border-radius: 12px; overflow: hidden; }
+  .seg button { min-height: 38px; padding: 4px 12px; background: #121822; color: #ccd; border: none; font-weight: 800; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: #08202f; color: #fff; box-shadow: inset 0 -3px 0 var(--acc); }
+  #capNote:not(:empty) { display: block !important; }
+  .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <h1>🎤 AUDIO LAB</h1>
+    <span id="srcPill" class="pill">sem captura</span>
+    <span class="sp"></span>
+    <select id="dev" title="Entrada de áudio"></select>
+    <button class="btn go" id="capBtn">▶ CAPTAR</button>
+    <a class="btn small qlc-only" href="/live" style="text-decoration:none;display:inline-flex;align-items:center">← Luzes</a>
+    <span id="conn" class="pill">a ligar…</span>
+  </div>
+
+  <div id="alarm">
+    <div id="alarmMain"></div>
+    <div id="alarmAdv"></div>
+    <div id="alarmMore"></div>
+  </div>
+  <div id="secureNote" class="card hint" style="display:none"></div>
+  <div id="capNote" class="card" style="display:none;border-color:#ffd36b;color:#ffd36b;font-weight:700"></div>
+
+  <div class="card" id="profCard">
+    <div class="row">
+      <span class="lbl">PERFIL</span>
+      <select id="prof" title="Perfil (micro / sala)" style="flex:1;min-width:180px;max-width:none"></select>
+      <button class="btn small" id="profNew">＋ NOVO</button>
+      <button class="btn small" id="profRen">✏️</button>
+      <button class="btn small" id="profDel" title="Apagar perfil">🗑</button>
+    </div>
+    <textarea id="profNote" rows="2" maxlength="1000" placeholder="Notas deste perfil: ganho, HPF, onde estava o micro, colunas…" style="width:100%;margin-top:8px;border-radius:10px;border:2px solid #2b3442;background:#121822;color:#fff;font:inherit;font-size:14px;padding:8px;resize:vertical"></textarea>
+    <div id="deskPlan" class="hint" style="margin-top:6px"></div>
+  </div>
+
+
+  <div class="grid">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <span class="lbl">RTA · 20 Hz – 20 kHz</span>
+        <span class="row">
+          <span class="seg" id="viewSeg"><button data-v="line" class="on">LINHA</button><button data-v="bars">1/3 OITAVA</button></span>
+          <button class="btn small" id="holdReset">LIMPAR PICOS</button>
+        </span>
+      </div>
+      <canvas id="rta" style="margin-top:8px"></canvas>
+      <canvas id="wf"></canvas>
+      <div class="meter"><span>Nível</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt" style="min-width:110px;text-align:right">— dBFS</span></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card">
+        <div class="lbl">AGORA — FREQUÊNCIAS SUSPEITAS</div>
+        <div id="cands"><div class="empty">Nada suspeito.</div></div>
+      </div>
+      <div class="card">
+        <div class="lbl" style="margin-bottom:6px">SENSIBILIDADE DO DETETOR</div>
+        <span class="seg" id="sensSeg"><button data-s="low">BAIXA</button><button data-s="normal" class="on">NORMAL</button><button data-s="high">ALTA</button></span>
+        <div class="hint" style="margin-top:6px" id="sensHint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <span class="lbl">HISTÓRICO DE FREQUÊNCIAS · <span id="histProf" style="color:#fff"></span></span>
+      <button class="btn small" id="histClear">LIMPAR ESTE PERFIL</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="histTable">
+        <thead><tr><th>FREQUÊNCIA</th><th>VEZES</th><th>ÚLTIMA</th><th>CONSELHO DE EQ</th><th></th></tr></thead>
+        <tbody id="hist"></tbody>
+      </table>
+    </div>
+    <div id="histEmpty" class="empty">Ainda nenhum feedback registado neste perfil.</div>
+  </div>
+
+  <div class="card">
+    <details class="help">
+      <summary>Como usar (e o que esta página não faz)</summary>
+      <ul class="hint">
+        <li class="site-only"><b>Captar</b>: no telemóvel na plateia abre este site (link com a chave) e toca em ▶ CAPTAR. No PC da sala de som abre o mesmo link: vês o RTA, os alarmes e o histórico do telemóvel ao mesmo tempo. Os perfis e o histórico ficam guardados no servidor.</li>
+        <li class="qlc-only"><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
+        <li class="qlc-only">No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
+        <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
+        <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas (no PC do QLC+ ou no servidor do site): na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
+        <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Quando aparecer um feedback, faz o corte que a página sugere, marca ✓ e continua a subir. Repete até teres margem.</li>
+        <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
+        <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
+        <li>Os valores são dBFS do micro que capta, não dB SPL: servem para comparar, não para medir volume.</li>
+        <li>Deixa esta janela à vista no PC que capta: com a janela escondida o browser abranda a análise.</li>
+      </ul>
+    </details>
+  </div>
+  <div class="foot"><span class="qlc-only">Audio Lab · QLC+ Ultimate — só som, não mexe nas luzes.</span><span class="site-only">Audio Lab — só som, não mexe na mesa.</span></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const FMIN = 20, FMAX = 20000, DBMIN = -110, DBMAX = 0;
+  const SENS = {
+    low:    { pnpr: 16, absMin: -60, possible: 0.6, confirm: 1.5, hint: "Só avisa feedbacks claros (menos alarmes falsos com música alta)." },
+    normal: { pnpr: 12, absMin: -70, possible: 0.35, confirm: 1.0, hint: "Equilíbrio para teatro e voz." },
+    high:   { pnpr: 9,  absMin: -80, possible: 0.25, confirm: 0.6, hint: "Apanha o feedback mais cedo, mais alarmes falsos com música. Bom para o ring-out." }
+  };
+  let sens = "normal";
+  try { const s = localStorage.getItem("audiolab.sens"); if (SENS[s]) sens = s; } catch (e) {}
+  let view = "line";
+  try { if (localStorage.getItem("audiolab.view") === "bars") view = "bars"; } catch (e) {}
+
+  // ---------- formatting ----------
+  const nf = (v, d) => v.toLocaleString("pt-PT", { minimumFractionDigits: d, maximumFractionDigits: d });
+  function fLabel(f) { return f >= 1000 ? nf(f / 1000, f >= 10000 ? 1 : 2) + " kHz" : Math.round(f) + " Hz"; }
+  function ago(ms) {
+    const s = Math.round((Date.now() - ms) / 1000);
+    if (s < 60) return "há " + s + " s";
+    if (s < 3600) return "há " + Math.round(s / 60) + " min";
+    if (s < 86400) return "há " + Math.round(s / 3600) + " h";
+    return new Date(ms).toLocaleDateString("pt-PT");
+  }
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---------- site sozinho (sem QLC+) ----------
+  const SITE = !!window.AUDIOLAB_SITE;
+  let siteKey = "";
+  if (SITE) {
+    const k = new URLSearchParams(location.search).get("k");
+    try { if (k) localStorage.setItem("audiolab.key", k); siteKey = k || localStorage.getItem("audiolab.key") || ""; } catch (e) { siteKey = k || ""; }
+    for (const el of document.querySelectorAll(".qlc-only")) el.style.display = "none";
+  } else {
+    for (const el of document.querySelectorAll(".site-only")) el.style.display = "none";
+  }
+
+  // ---------- websocket ----------
+  let ws = null, retry = 0;
+  function send(msg) { if (ws && ws.readyState === 1) ws.send(msg); }
+  function live(...parts) { send(["QLC+LIVE"].concat(parts).join("|")); }
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss://" : "ws://";
+    // site sozinho (tools/audiolab-site): /ws com a chave; dentro do QLC+: /qlcplusWS
+    ws = new WebSocket(proto + location.host + (SITE ? "/ws?k=" + encodeURIComponent(siteKey) : "/qlcplusWS"));
+    ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "prof"); };
+    ws.onclose = () => { setConn("desligado — a tentar…", "bad"); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
+    ws.onmessage = (ev) => handle(String(ev.data));
+  }
+  function setConn(t, c) { $("conn").textContent = t; $("conn").className = "pill " + c; }
+
+  let remote = null, remoteAt = 0;   // last frame from another page
+  let history = [];
+  function handle(msg) {
+    if (!msg.startsWith("LIVE|audio|")) return;
+    const rest = msg.slice(11);
+    if (rest.startsWith("frame|")) {
+      if (capturing) return;          // this page is the one measuring
+      try { remote = JSON.parse(rest.slice(6)); remoteAt = performance.now(); } catch (e) { return; }
+      drawRemote();
+    } else if (rest === "stop") {
+      if (!capturing) { remote = null; showIdle(); }
+    } else if (rest.startsWith("hist|")) {
+      let o = null;
+      try { o = JSON.parse(rest.slice(5)); } catch (e) {}
+      if (Array.isArray(o)) o = { hist: o };          // older QLC+
+      history = (o && Array.isArray(o.hist)) ? o.hist : [];
+      if (o && Array.isArray(o.profiles)) { profiles = o.profiles; activeProf = o.active || ""; renderProfiles(); }
+      renderHistory();
+    }
+  }
+
+  // ---------- canvases ----------
+  const rta = $("rta"), wf = $("wf");
+  const rctx = rta.getContext("2d"), wctx = wf.getContext("2d", { willReadFrequently: true });
+  let W = 0, H = 0, WW = 0, WH = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = rta.width = Math.max(200, Math.round(rta.clientWidth * dpr));
+    H = rta.height = Math.max(120, Math.round(rta.clientHeight * dpr));
+    // the waterfall keeps one pixel per screen pixel column, rows = time
+    const old = WW ? wctx.getImageData(0, 0, WW, WH) : null;
+    WW = wf.width = Math.max(200, Math.round(wf.clientWidth));
+    WH = wf.height = Math.max(60, Math.round(wf.clientHeight));
+    wctx.fillStyle = "#05070a"; wctx.fillRect(0, 0, WW, WH);
+    if (old && old.width === WW) wctx.putImageData(old, 0, 0);
+    columnsReady = false;
+  }
+  const lx = (f) => Math.log(f / FMIN) / Math.log(FMAX / FMIN);
+  const xOf = (f, w) => lx(f) * w;
+  const fOf = (x, w) => FMIN * Math.pow(FMAX / FMIN, x / w);
+  const yOf = (db) => H - (Math.min(DBMAX, Math.max(DBMIN, db)) - DBMIN) / (DBMAX - DBMIN) * H;
+
+  function grid() {
+    rctx.fillStyle = "#05070a"; rctx.fillRect(0, 0, W, H);
+    rctx.lineWidth = 1; rctx.font = (11 * dpr) + "px system-ui"; rctx.textBaseline = "top";
+    for (let db = DBMIN + 10; db < DBMAX; db += 10) {
+      const y = Math.round(yOf(db)) + .5;
+      rctx.strokeStyle = db % 20 === 0 ? "#1b222c" : "#10151c";
+      rctx.beginPath(); rctx.moveTo(0, y); rctx.lineTo(W, y); rctx.stroke();
+      if (db % 20 === 0) { rctx.fillStyle = "#4a5466"; rctx.fillText(db + "", 3 * dpr, y + 2); }
+    }
+    const marks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+    for (let f = 20; f <= 20000; f *= 10)
+      for (let m = 1; m < 10 && f * m <= 20000; m++) {
+        const x = Math.round(xOf(f * m, W)) + .5;
+        rctx.strokeStyle = m === 1 ? "#1b222c" : "#0e1318";
+        rctx.beginPath(); rctx.moveTo(x, 0); rctx.lineTo(x, H); rctx.stroke();
+      }
+    rctx.fillStyle = "#4a5466"; rctx.textBaseline = "bottom";
+    let lastX = -1e9;
+    for (const f of marks) {
+      const x = Math.min(W - 24 * dpr, xOf(f, W) + 3 * dpr), t = f >= 1000 ? (f / 1000) + "k" : f + "";
+      if (x - lastX < 30 * dpr) continue;   // narrow screen: no overlapping labels
+      rctx.fillText(t, x, H - 2); lastX = x;
+    }
+    // frequencies already in the history: faint ticks
+    for (const h of history) {
+      const x = Math.round(xOf(h.f, W)) + .5;
+      rctx.strokeStyle = h.cut ? "rgba(93,114,132,.35)" : "rgba(255,59,59,.28)";
+      rctx.setLineDash([3 * dpr, 4 * dpr]);
+      rctx.beginPath(); rctx.moveTo(x, 0); rctx.lineTo(x, H); rctx.stroke();
+      rctx.setLineDash([]);
+    }
+  }
+
+  // third octave bands (ISO centres)
+  const THIRDS = [25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000,
+    2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+
+  // display arrays, one value per canvas column
+  let colDb = null, colHold = null, colAvg = null;
+  function drawSpectrum(colsDb, holdDb, bands, cands) {
+    grid();
+    if (view === "bars" && bands) {
+      for (let i = 0; i < THIRDS.length; i++) {
+        const fc = THIRDS[i], x0 = xOf(fc / Math.pow(2, 1 / 6), W), x1 = xOf(Math.min(FMAX, fc * Math.pow(2, 1 / 6)), W);
+        const y = yOf(bands[i]);
+        rctx.fillStyle = "#1f6fb3"; rctx.fillRect(x0 + dpr, y, Math.max(1, x1 - x0 - 2 * dpr), H - y);
+      }
+    } else if (colsDb) {
+      rctx.beginPath(); rctx.moveTo(0, H);
+      for (let x = 0; x < colsDb.length; x++) rctx.lineTo(x * W / colsDb.length, yOf(colsDb[x]));
+      rctx.lineTo(W, H); rctx.closePath();
+      const g = rctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "rgba(60,168,255,.55)"); g.addColorStop(1, "rgba(60,168,255,.05)");
+      rctx.fillStyle = g; rctx.fill();
+      rctx.strokeStyle = "#7cc6ff"; rctx.lineWidth = 1.2 * dpr;
+      rctx.beginPath();
+      for (let x = 0; x < colsDb.length; x++) { const X = x * W / colsDb.length, Y = yOf(colsDb[x]); x ? rctx.lineTo(X, Y) : rctx.moveTo(X, Y); }
+      rctx.stroke();
+    }
+    if (holdDb) {
+      rctx.strokeStyle = "rgba(255,211,107,.75)"; rctx.lineWidth = 1 * dpr;
+      rctx.beginPath();
+      for (let x = 0; x < holdDb.length; x++) { const X = x * W / holdDb.length, Y = yOf(holdDb[x]); x ? rctx.lineTo(X, Y) : rctx.moveTo(X, Y); }
+      rctx.stroke();
+    }
+    for (const c of cands || []) {
+      const x = xOf(c.f, W), y = yOf(c.db);
+      const col = c.st === "fb" ? "#ff3b3b" : "#ffd36b";
+      rctx.strokeStyle = col; rctx.fillStyle = col; rctx.lineWidth = 2 * dpr;
+      rctx.beginPath(); rctx.moveTo(x, y - 6 * dpr); rctx.lineTo(x, Math.max(14 * dpr, y - 34 * dpr)); rctx.stroke();
+      rctx.font = "bold " + (13 * dpr) + "px system-ui"; rctx.textBaseline = "bottom";
+      const t = fLabel(c.f), tw = rctx.measureText(t).width;
+      rctx.fillText(t, Math.min(W - tw - 2, Math.max(2, x - tw / 2)), Math.max(14 * dpr, y - 36 * dpr));
+    }
+    if (hlFreq) {
+      const x = Math.round(xOf(hlFreq, W)) + .5;
+      rctx.strokeStyle = "#3ca8ff"; rctx.lineWidth = 2 * dpr;
+      rctx.beginPath(); rctx.moveTo(x, 0); rctx.lineTo(x, H); rctx.stroke();
+    }
+  }
+
+  // waterfall colour map (dB → rgb), precomputed
+  const CMAP = new Uint8ClampedArray(256 * 3);
+  (function () {
+    const stops = [[0, 5, 7, 10], [.35, 10, 40, 110], [.6, 40, 150, 220], [.78, 250, 210, 90], [.9, 255, 110, 40], [1, 255, 255, 255]];
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255; let k = 0;
+      while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+      const a = stops[k], b = stops[k + 1], u = Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0])));
+      for (let c = 0; c < 3; c++) CMAP[i * 3 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * u;
+    }
+  })();
+  let wfRow = null;
+  function waterfallRow(cols) {
+    if (!cols) return;
+    wctx.drawImage(wf, 0, 0, WW, WH - 1, 0, 1, WW, WH - 1);
+    if (!wfRow || wfRow.width !== WW) wfRow = wctx.createImageData(WW, 1);
+    const d = wfRow.data;
+    for (let x = 0; x < WW; x++) {
+      const v = cols[Math.min(cols.length - 1, Math.floor(x * cols.length / WW))];
+      const i = Math.max(0, Math.min(255, Math.round((v + 100) / 85 * 255)));
+      d[x * 4] = CMAP[i * 3]; d[x * 4 + 1] = CMAP[i * 3 + 1]; d[x * 4 + 2] = CMAP[i * 3 + 2]; d[x * 4 + 3] = 255;
+    }
+    wctx.putImageData(wfRow, 0, 0);
+  }
+
+  function setLevel(rms, peak) {
+    const pct = Math.max(0, Math.min(100, (rms + 80) / 80 * 100));
+    $("lvlBar").style.width = pct + "%";
+    $("lvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" + (peak > -1 ? " CLIP!" : "") : "— dBFS";
+    $("lvlTxt").style.color = peak > -1 ? "#ff3b3b" : "";
+  }
+
+  // ---------- capture + analysis (only on a secure page: localhost) ----------
+  const FFT = 16384;
+  const CAL = 13.56;   // Blackman coherent gain (-7.54 dB) + one sided spectrum (-6.02 dB)
+  let ctx = null, stream = null, analyser = null, timer = 0, capturing = false, wakeLock = null;
+  let spec = null, timeBuf = null, sr = 48000, binHz = 0;
+  let columnsReady = false, colLo = null, colHi = null;
+  let tracks = [], nextTrackId = 1, lastSend = 0, srcName = "";
+
+  async function listDevices() {
+    const sel = $("dev");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { sel.style.display = "none"; return; }
+    try {
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+      const keep = sel.value || (() => { try { return localStorage.getItem("audiolab.dev") || ""; } catch (e) { return ""; } })();
+      sel.innerHTML = "";
+      devs.forEach((d, i) => {
+        const o = document.createElement("option");
+        o.value = d.deviceId; o.textContent = d.label || ("Entrada " + (i + 1));
+        sel.appendChild(o);
+      });
+      if (!devs.length) { const o = document.createElement("option"); o.textContent = "Sem entradas de áudio"; sel.appendChild(o); }
+      if (keep && devs.some((d) => d.deviceId === keep)) sel.value = keep;
+    } catch (e) {}
+  }
+
+  async function startCapture() {
+    if (capturing) return;
+    const devId = $("dev").value;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        deviceId: devId ? { exact: devId } : undefined,
+        // everything off: the phone/PC "voice" processing hides feedback
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (e) {
+      alert("Não consegui abrir o microfone: " + (e && e.message ? e.message : e));
+      return;
+    }
+    try { localStorage.setItem("audiolab.dev", devId || ""); } catch (e) {}
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+    if (ctx.state === "suspended") await ctx.resume();
+    sr = ctx.sampleRate;
+    const srcNode = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = FFT;
+    analyser.smoothingTimeConstant = 0;
+    analyser.minDecibels = -140; analyser.maxDecibels = 0;
+    srcNode.connect(analyser);             // never to the speakers
+    spec = new Float32Array(analyser.frequencyBinCount);
+    timeBuf = new Float32Array(2048);
+    binHz = sr / FFT;
+    tracks = []; colAvg = null; colHold = null; columnsReady = false;
+    const track = stream.getAudioTracks()[0];
+    srcName = (track && track.label ? track.label : "microfone");
+    if (/iphone|ipad|android/i.test(navigator.userAgent)) srcName = "Telemóvel · " + srcName;
+    // iPhone: locking the screen, a call or another app with the mic stops it
+    if (track) track.onended = () => stopCapture("A captura parou (ecrã bloqueado, chamada ou outra app com o micro). Toca em ▶ CAPTAR.");
+    ctx.onstatechange = () => {
+      if (!capturing) return;
+      if (ctx.state === "suspended" || ctx.state === "interrupted") ctx.resume().catch(() => {});
+    };
+    $("capNote").textContent = "";
+    capturing = true;
+    timer = setInterval(tick, 50);
+    $("capBtn").textContent = "■ PARAR"; $("capBtn").className = "btn stop";
+    $("srcPill").textContent = "● A CAPTAR · " + srcName; $("srcPill").className = "pill rec";
+    try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+    listDevices();   // labels appear after the permission
+  }
+  function stopCapture(why) {
+    if (!capturing) return;
+    $("capNote").textContent = typeof why === "string" ? why : "";
+    capturing = false;
+    clearInterval(timer);
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    try { ctx.close(); } catch (e) {}
+    try { if (wakeLock) wakeLock.release(); } catch (e) {}
+    wakeLock = null;
+    live("audio", "stop");
+    $("capBtn").textContent = "▶ CAPTAR"; $("capBtn").className = "btn go";
+    showIdle();
+  }
+
+  function buildColumns(ncol) {
+    // canvas column → FFT bin range; below one bin per column we interpolate
+    colLo = new Float32Array(ncol); colHi = new Float32Array(ncol);
+    for (let x = 0; x < ncol; x++) {
+      colLo[x] = fOf(x, ncol) / binHz;
+      colHi[x] = fOf(x + 1, ncol) / binHz;
+    }
+    colDb = new Float32Array(ncol); colAvg = null; colHold = null;
+    columnsReady = true;
+  }
+  function columnsFromSpec(ncol) {
+    if (!columnsReady || !colDb || colDb.length !== ncol) buildColumns(ncol);
+    const n = spec.length;
+    for (let x = 0; x < ncol; x++) {
+      const a = colLo[x], b = colHi[x];
+      let v;
+      if (b - a < 1) {
+        const i = Math.min(n - 2, Math.floor(a)), t = a - i;
+        v = spec[i] * (1 - t) + spec[i + 1] * t;
+      } else {
+        v = -200;
+        const i1 = Math.min(n - 1, Math.ceil(b));
+        for (let i = Math.floor(a); i < i1; i++) if (spec[i] > v) v = spec[i];
+      }
+      colDb[x] = v;
+    }
+    return colDb;
+  }
+  function thirdBands() {
+    const out = [];
+    for (const fc of THIRDS) {
+      const lo = Math.max(1, Math.floor(fc / Math.pow(2, 1 / 6) / binHz)), hi = Math.min(spec.length - 1, Math.ceil(Math.min(FMAX, fc * Math.pow(2, 1 / 6)) / binHz));
+      let p = 0, k = 0;
+      for (let i = lo; i <= hi; i++) { p += Math.pow(10, spec[i] / 10); k++; }
+      out.push(k ? 10 * Math.log10(p + 1e-20) : DBMIN);
+    }
+    return out;
+  }
+
+  // ---- feedback detector ----
+  // A feedback is a single, very narrow peak far above its neighbourhood,
+  // stable in frequency, that stays (or grows) for a while and has no
+  // harmonic series around it (a sung or played note has).
+  const HARM = [0.5, 2, 3, 1 / 3, 2 / 3, 3 / 2, 3 / 4, 4 / 3, 4 / 5, 5 / 4, 5 / 6, 6 / 5];
+  function findPeaks(cfg) {
+    const kMin = Math.ceil(60 / binHz), kMax = Math.min(spec.length - 3, Math.floor(16000 / binHz));
+    const peaks = [];
+    for (let k = kMin; k <= kMax; k++) {
+      const v = spec[k];
+      if (v < cfg.absMin) continue;
+      if (!(v > spec[k - 1] && v >= spec[k + 1] && v > spec[k - 2] && v >= spec[k + 2])) continue;
+      peaks.push(k);
+    }
+    peaks.sort((a, b) => spec[b] - spec[a]);
+    const out = [];
+    for (const k of peaks.slice(0, 24)) {
+      const f0 = k * binHz;
+      // neighbourhood: 1/3 octave each side, without the peak itself
+      const guard = Math.max(4, Math.round(f0 * 0.02 / binHz));
+      const lo = Math.max(1, Math.round(f0 / Math.pow(2, 1 / 3) / binHz)), hi = Math.min(spec.length - 1, Math.round(f0 * Math.pow(2, 1 / 3) / binHz));
+      let p = 0, n = 0;
+      for (let i = lo; i <= hi; i++) { if (Math.abs(i - k) <= guard) continue; p += Math.pow(10, spec[i] / 10); n++; }
+      if (!n) continue;
+      const pnpr = spec[k] - 10 * Math.log10(p / n + 1e-20);
+      if (pnpr < cfg.pnpr) continue;
+      // exact frequency: parabola through the 3 bins
+      const a = spec[k - 1], b = spec[k], c = spec[k + 1];
+      const den = a - 2 * b + c, d = den ? 0.5 * (a - c) / den : 0;
+      const f = (k + Math.max(-0.5, Math.min(0.5, d))) * binHz;
+      const db = b - 0.25 * (a - c) * d;
+      // -3 dB width → Q
+      let l = k, r = k;
+      while (l > 1 && spec[l] > b - 3) l--;
+      while (r < spec.length - 2 && spec[r] > b - 3) r++;
+      const bw = Math.max(binHz, (r - l - 1) * binHz);
+      const q = f / bw;
+      out.push({ k, f, db, pnpr, q });
+    }
+    // harmonic check: a strong peak where the next/previous harmonic of a
+    // note would be (f/2, 2f, 3f, 4/5 f…, within 1.5 %) means music or voice
+    for (const p of out) {
+      p.harm = false;
+      for (const m of HARM) {
+        const fk = p.f * m / binHz;
+        if (fk < 2 || fk > spec.length - 3) continue;
+        const w = Math.max(2, Math.round(fk * 0.015));
+        let best = -200;
+        for (let i = Math.round(fk) - w; i <= Math.round(fk) + w; i++) if (spec[i] > best) best = spec[i];
+        // the neighbourhood of that harmonic
+        let pp = 0, nn = 0;
+        for (let i = Math.round(fk * 0.8); i <= Math.round(fk * 1.25); i++) { if (Math.abs(i - fk) <= w + 2) continue; pp += Math.pow(10, spec[i] / 10); nn++; }
+        const bg = nn ? 10 * Math.log10(pp / nn + 1e-20) : -200;
+        if (best > p.db - 12 && best - bg > 10) { p.harm = true; break; }
+      }
+    }
+    return out.slice(0, 12);
+  }
+
+  function slope(pts, since) {
+    // dB/s by least squares over the points after `since`
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const [t, v] of pts) { if (t < since) continue; n++; sx += t; sy += v; sxx += t * t; sxy += t * v; }
+    if (n < 3) return 0;
+    const den = n * sxx - sx * sx;
+    return den ? (n * sxy - sx * sy) / den * 1000 : 0;
+  }
+
+  function updateTracks(peaks, now, cfg) {
+    for (const p of peaks) {
+      let best = null, bd = 0.01;
+      for (const t of tracks) { const d = Math.abs(t.f - p.f) / p.f; if (d < bd) { bd = d; best = t; } }
+      if (!best) {
+        best = { id: nextTrackId++, f: p.f, first: now, hits: 0, harm: 0, pts: [], fs: [], maxDb: -200, q: 0, pnpr: 0, st: "", logged: false };
+        tracks.push(best);
+      }
+      best.f = best.f * 0.7 + p.f * 0.3;
+      best.last = now; best.hits++; if (p.harm) best.harm++;
+      best.pts.push([now, p.db]); best.fs.push(p.f);
+      if (best.pts.length > 60) { best.pts.shift(); best.fs.shift(); }
+      best.db = p.db; best.maxDb = Math.max(best.maxDb, p.db);
+      best.q = Math.max(best.q, Math.min(200, p.q)); best.pnpr = p.pnpr;
+      best.seen = true;
+    }
+    tracks = tracks.filter((t) => now - t.last < 300);
+    for (const t of tracks) {
+      const age = (t.last - t.first) / 1000;
+      const expected = Math.max(1, (t.last - t.first) / 50 + 1);
+      const continuity = t.hits / expected;
+      const harmRatio = t.harm / t.hits;
+      // the FFT window is 341 ms long: a sound that just started always looks
+      // like it is growing, so the slope only counts after that
+      const sl = slope(t.pts, Math.max(t.last - 1000, t.first + 400));
+      let mean = 0; for (const f of t.fs) mean += f; mean /= t.fs.length;
+      let v = 0; for (const f of t.fs) v += (f - mean) * (f - mean);
+      const drift = Math.sqrt(v / t.fs.length) / mean;    // vibrato in a voice ≈ 1 %
+      t.slope = sl; t.age = age;
+      let st = "";
+      if (age >= cfg.possible && continuity > 0.75 && harmRatio < 0.5 && drift < 0.006) st = "maybe";
+      if (st && drift < 0.0025 && t.pnpr >= cfg.pnpr + 4 &&
+          ((age >= cfg.confirm && sl > -3) || (age >= 0.8 && sl >= 6))) st = "fb";
+      if (t.st === "fb" && st === "maybe") st = "fb";   // stays red while it lasts
+      t.st = st;
+      if (st === "fb" && !t.logged) {
+        t.logged = true;
+        if (window.__audiolabDebug) console.log("FB " + t.f.toFixed(1) + " age=" + age.toFixed(2) + " sl=" + sl.toFixed(1) + " harm=" + harmRatio.toFixed(2) + " drift=" + drift.toFixed(4) + " pnpr=" + t.pnpr.toFixed(1) + " db=" + t.db.toFixed(1));
+        live("audio", "hist", "add", t.f.toFixed(1), t.maxDb.toFixed(1), Math.min(60, t.q).toFixed(1));
+        if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {}
+      }
+    }
+  }
+
+  function tick() {
+    if (!analyser) return;
+    const now = performance.now(), cfg = SENS[sens];
+    analyser.getFloatFrequencyData(spec);
+    // the analyser's Blackman window and 1/N scaling: put back so a full scale sine reads ~0 dBFS
+    for (let i = 0; i < spec.length; i++) spec[i] += CAL;
+    analyser.getFloatTimeDomainData(timeBuf);
+    let s = 0, pk = 0;
+    for (let i = 0; i < timeBuf.length; i++) { const v = timeBuf[i]; s += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); }
+    const rms = 10 * Math.log10(s / timeBuf.length + 1e-12), peak = 20 * Math.log10(pk + 1e-9);
+
+    const peaks = findPeaks(cfg);
+    updateTracks(peaks, now, cfg);
+    const cands = tracks.filter((t) => t.st).sort((a, b) => (b.st === "fb") - (a.st === "fb") || b.db - a.db).slice(0, 6)
+      .map((t) => ({ f: Math.round(t.f * 10) / 10, db: Math.round(t.db * 10) / 10, st: t.st, q: Math.round(Math.min(60, t.q)), age: Math.round(t.age * 10) / 10, sl: Math.round(t.slope) }));
+
+    const ncol = Math.max(64, Math.round(W / dpr));
+    const cols = columnsFromSpec(ncol);
+    if (!colAvg || colAvg.length !== ncol) { colAvg = Float32Array.from(cols); colHold = Float32Array.from(cols); }
+    for (let x = 0; x < ncol; x++) {
+      colAvg[x] = colAvg[x] * 0.6 + cols[x] * 0.4;
+      colHold[x] = Math.max(cols[x], colHold[x] - 0.3);   // 6 dB/s
+    }
+    const bands = thirdBands();
+    drawSpectrum(colAvg, colHold, bands, cands);
+    waterfallRow(colAvg);
+    setLevel(rms, peak);
+    showCands(cands);
+
+    // ~5 frames/s for the other pages (spectrum resampled to 240 points)
+    if (now - lastSend > 200) {
+      lastSend = now;
+      const n = 240, sp = [];
+      for (let i = 0; i < n; i++) sp.push(Math.round(colAvg[Math.min(ncol - 1, Math.floor(i * ncol / n))]));
+      live("audio", "frame", JSON.stringify({ src: srcName, prof: profName(), t: Date.now(), lvl: Math.round(rms * 10) / 10, pk: Math.round(peak * 10) / 10,
+        sp, bands: bands.map((b) => Math.round(b)), cand: cands, sens }));
+    }
+  }
+
+  // ---------- frames from another page ----------
+  let remoteHold = null;
+  function drawRemote() {
+    if (!remote || !Array.isArray(remote.sp)) return;
+    const sp = remote.sp.map(Number);
+    if (!remoteHold || remoteHold.length !== sp.length) remoteHold = sp.slice();
+    for (let i = 0; i < sp.length; i++) remoteHold[i] = Math.max(sp[i], remoteHold[i] - 1.2);
+    const cands = (remote.cand || []).filter((c) => c && isFinite(c.f));
+    drawSpectrum(sp, remoteHold, remote.bands, cands);
+    waterfallRow(sp);
+    setLevel(+remote.lvl, +remote.pk);
+    showCands(cands);
+    $("srcPill").textContent = "A ver: " + (remote.src || "outro PC") + (remote.prof ? " · " + remote.prof : "");
+    $("srcPill").className = "pill ok";
+  }
+  function showIdle() {
+    grid(); setLevel(NaN, -99); showCands([]);
+    $("srcPill").textContent = "sem captura"; $("srcPill").className = "pill";
+  }
+  setInterval(() => {
+    if (!capturing && remote && performance.now() - remoteAt > 3000) { remote = null; showIdle(); $("srcPill").textContent = "captura parada (sem dados)"; }
+  }, 1000);
+
+  // ---------- candidates + alarm ----------
+  const adviceCache = new Map();
+  function advice(f, q, n) {
+    // same rules as QLC+ (AudioLabHistory::advice), for a frequency not yet in the history
+    q = Math.round(Math.max(6, Math.min(20, q > 0 ? q : 10)));
+    const cut = n <= 1 ? -3 : n <= 3 ? -6 : -9;
+    const mag = Math.pow(10, Math.floor(Math.log10(f)) - 1), sweep = Math.round(f / mag) * mag;
+    return { q, cutDb: cut, sweep };
+  }
+  function histFor(f) { return history.find((h) => Math.abs(h.f - f) / f <= 0.03); }
+  function showCands(cands) {
+    const box = $("cands");
+    if (!cands.length) box.innerHTML = '<div class="empty">Nada suspeito.</div>';
+    else box.innerHTML = cands.map((c) => {
+      const h = histFor(c.f), a = h ? h : advice(c.f, c.q, 1);
+      const txt = c.st === "fb" ? "FEEDBACK" : "suspeito";
+      return '<div class="cand ' + c.st + '" data-f="' + c.f + '"><span class="f">' + esc(fLabel(c.f)) + '</span><span class="d"><b>' + txt + '</b> · ' +
+        nf(c.db, 0) + ' dBFS · há ' + nf(c.age, 1) + ' s' + (c.sl > 2 ? ' · a crescer' : '') +
+        '<br>Corta <b>' + a.cutDb + ' dB</b>, Q <b>' + a.q + '</b> · MID <b>' + esc(fLabel(a.sweep)) + '</b>' + (h ? ' · já apareceu <b>' + h.n + '×</b>' : '') + '</span></div>';
+    }).join("");
+    const top = cands[0];
+    const al = $("alarm");
+    if (!top) { al.className = ""; return; }
+    const h = histFor(top.f), a = h ? h : advice(top.f, top.q, 1);
+    al.className = top.st === "fb" ? "fb" : "maybe";
+    $("alarmMain").textContent = (top.st === "fb" ? "⚠ FEEDBACK " : "Suspeito: ") + fLabel(top.f);
+    $("alarmAdv").textContent = "Corta " + a.cutDb + " dB · Q " + a.q + " · MID da mesa em " + fLabel(a.sweep) + " · gráfico " + fLabel(nearestThird(top.f));
+    $("alarmMore").textContent = top.st === "fb" ? (h && h.n > 1 ? "Já apareceu " + h.n + " vezes. " : "") + "Se não der para cortar já: baixa o fader/ganho do micro que está aberto." : "Pode ser uma nota longa da música. Fica atento.";
+  }
+  function nearestThird(f) {
+    const all = [20].concat(THIRDS);
+    return all.reduce((b, x) => Math.abs(Math.log(x / f)) < Math.abs(Math.log(b / f)) ? x : b, all[0]);
+  }
+
+  // ---------- profiles (one history per mic / room, kept on the QLC+ PC) ----------
+  let profiles = [], activeProf = "";
+  const profName = () => { const p = profiles.find((x) => x.id === activeProf); return p ? p.name : ""; };
+  const clean = (t) => String(t || "").replace(/[|\n\r]+/g, " / ").replace(/\s+/g, " ").trim().slice(0, 60);
+  function renderProfiles() {
+    const sel = $("prof");
+    sel.innerHTML = profiles.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.n ? " (" + p.n + ")" : "") + "</option>").join("");
+    sel.value = activeProf;
+    const p = profiles.find((x) => x.id === activeProf);
+    if (document.activeElement !== $("profNote")) $("profNote").value = p ? p.note || "" : "";
+    $("histProf").textContent = profName();
+  }
+  $("prof").addEventListener("change", () => live("audio", "prof", "use", $("prof").value));
+  $("profNew").addEventListener("click", () => {
+    const n = clean(prompt("Nome do perfil novo (micro e sala), ex.: Mic roxo · Salão", ""));
+    if (!n) return;
+    const copy = history.length && confirm("Começar com as " + history.length + " frequências de «" + profName() + "»?\n(OK = copiar, Cancelar = começar vazio)");
+    live("audio", "prof", "new", n, copy ? "copy" : "");
+  });
+  $("profRen").addEventListener("click", () => {
+    const n = clean(prompt("Novo nome do perfil", profName()));
+    if (n) live("audio", "prof", "ren", activeProf, n);
+  });
+  $("profDel").addEventListener("click", () => {
+    if (confirm("Apagar o perfil «" + profName() + "» e as frequências dele?")) live("audio", "prof", "del", activeProf);
+  });
+  let noteTimer = 0;
+  $("profNote").addEventListener("input", () => {
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => live("audio", "prof", "note", activeProf, $("profNote").value.replace(/\n/g, " ")), 700);
+  });
+  function renderDeskPlan() {
+    // what to set on the desk before the show: every frequency of this profile, low to high
+    const list = history.slice().sort((a, b) => a.f - b.f);
+    $("deskPlan").innerHTML = list.length
+      ? "<b style=\"color:#fff\">Para a mesa:</b> " + list.map((h) => (h.cut ? "✓ " : "") + "<b style=\"color:#bfe3ff\">" + esc(h.label || fLabel(h.f)) + "</b> " + h.cutDb + " dB Q " + h.q).join(" · ")
+      : "Este perfil ainda não tem frequências: faz o ring-out com este micro.";
+  }
+
+  // ---------- history ----------
+  let hlFreq = 0;
+  function renderHistory() {
+    const tb = $("hist");
+    $("histEmpty").style.display = history.length ? "none" : "";
+    tb.innerHTML = history.map((h) =>
+      '<tr class="' + (h.cut ? "cut" : "") + (hlFreq && Math.abs(h.f - hlFreq) < 0.5 ? " hl" : "") + '" data-f="' + h.f + '">' +
+      '<td class="fq">' + esc(h.label || fLabel(h.f)) + '</td>' +
+      '<td>' + h.n + '×<br><small style="color:#8892a6">' + nf(h.max, 0) + ' dBFS</small></td>' +
+      '<td>' + esc(ago(h.last)) + '</td>' +
+      '<td class="adv">Corta <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b><small>' + esc(h.note || "") + '</small></td>' +
+      '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "↺" : "✓ corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar">✕</button></td></tr>').join("");
+    renderDeskPlan();
+    if (!capturing && !remote) grid();
+  }
+  $("hist").addEventListener("click", (ev) => {
+    const tr = ev.target.closest("tr"); if (!tr) return;
+    const f = +tr.dataset.f, act = ev.target.dataset && ev.target.dataset.act;
+    if (act === "cut") { const h = history.find((x) => x.f === f); live("audio", "hist", "cut", f, h && h.cut ? 0 : 1); }
+    else if (act === "del") live("audio", "hist", "del", f);
+    else { hlFreq = hlFreq === f ? 0 : f; renderHistory(); }
+  });
+  $("histClear").addEventListener("click", () => { if (confirm("Apagar as frequências do perfil «" + profName() + "»?")) live("audio", "hist", "clear"); });
+  setInterval(() => { if (history.length) renderHistory(); }, 30000);
+
+  // ---------- controls ----------
+  function paintSeg(id, attr, val) { for (const b of $(id).querySelectorAll("button")) b.classList.toggle("on", b.dataset[attr] === val); }
+  $("sensSeg").addEventListener("click", (ev) => {
+    const s = ev.target.dataset && ev.target.dataset.s; if (!SENS[s]) return;
+    sens = s; try { localStorage.setItem("audiolab.sens", s); } catch (e) {}
+    paintSeg("sensSeg", "s", s); $("sensHint").textContent = SENS[s].hint;
+  });
+  $("viewSeg").addEventListener("click", (ev) => {
+    const v = ev.target.dataset && ev.target.dataset.v; if (!v) return;
+    view = v; try { localStorage.setItem("audiolab.view", v); } catch (e) {}
+    paintSeg("viewSeg", "v", v);
+    if (remote && !capturing) drawRemote();
+  });
+  $("holdReset").addEventListener("click", () => { colHold = null; remoteHold = null; colAvg = null; });
+  $("capBtn").addEventListener("click", () => capturing ? stopCapture() : startCapture());
+  document.addEventListener("visibilitychange", () => {
+    // back on the page: the phone may have dropped the mic while hidden
+    if (!document.hidden && capturing && stream && stream.getAudioTracks().every((t) => t.readyState === "ended"))
+      stopCapture("A captura parou enquanto a página estava escondida. Toca em ▶ CAPTAR.");
+  });
+  paintSeg("sensSeg", "s", sens); paintSeg("viewSeg", "v", view); $("sensHint").textContent = SENS[sens].hint;
+
+  const canCapture = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  if (!canCapture) {
+    $("capBtn").style.display = "none"; $("dev").style.display = "none";
+    const n = $("secureNote"); n.style.display = "";
+    if (SITE) n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar</b> abre o site pelo endereço <b>https</b> (o browser só dá o microfone em https).";
+    else n.innerHTML = "Aqui só se vê o que outro aparelho está a medir. Para <b>captar com o telemóvel</b> abre o Audio Lab pelo endereço <b>https</b> do Tailscale do PC do QLC+ (<code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code>, com <code>tailscale serve --bg " + esc(location.port || "9999") + "</code> ligado nesse PC). No próprio PC: <code>http://localhost:" + esc(location.port || "9999") + "/audiolab</code>. O browser só dá o microfone em https ou localhost.";
+  } else {
+    listDevices();
+    if (navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener("devicechange", listDevices);
+  }
+  window.addEventListener("beforeunload", () => { if (capturing) live("audio", "stop"); });
+  window.addEventListener("resize", () => { resize(); if (!capturing) { if (remote) drawRemote(); else grid(); } });
+  resize(); showIdle();
+  connect();
+
+  // tests: feed a spectrum by hand (no microphone)
+  window.__audiolab = { endTrack: () => { const t = stream && stream.getAudioTracks()[0]; if (t && t.onended) t.onended(); },
+    findPeaks: (s, sampleRate) => { spec = s; sr = sampleRate; binHz = sr / FFT; return findPeaks(SENS[sens]); },
+    specMax: (f1, f2) => { let m = -300; if (spec) for (let i = Math.floor(f1 / binHz); i <= Math.ceil(f2 / binHz); i++) m = Math.max(m, spec[i]); return m; },
+    state: () => ({ capturing, tracks: tracks.map((t) => ({ f: t.f, st: t.st, age: t.age, slope: t.slope, harm: t.harm, hits: t.hits })), history }) };
+})();
+</script>
+</body>
+</html>

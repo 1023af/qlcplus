@@ -1,0 +1,16 @@
+{
+  "name": "audiolab-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Audio Lab sozinho: RTA e detetor de feedback no telemóvel, visto em todos os aparelhos",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js",
+    "sync": "cp ../../webaccess/res/audiolab.html public/audiolab.html"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "license": "Apache-2.0"
+}

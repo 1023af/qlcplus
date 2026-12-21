@@ -1,0 +1,40 @@
+# Audio Lab (site sozinho)
+#   1) cp .env.example .env  e mete uma chave comprida em AUDIOLAB_KEY
+#   2) docker compose up -d --build
+# O site fica em http://<ip-do-lxc>:8088 (rede de casa). Para o telemóvel
+# precisa de https: Cloudflare Tunnel (o teu) ou Tailscale Funnel (perfil "funnel").
+services:
+  audiolab:
+    build: .
+    container_name: audiolab
+    restart: unless-stopped
+    environment:
+      - AUDIOLAB_KEY=${AUDIOLAB_KEY:?mete AUDIOLAB_KEY no .env}
+    volumes:
+      - audiolab-data:/data
+    ports:
+      - "8088:8080"
+
+  # Opcional, grátis e com endereço fixo: https://audiolab.<tailnet>.ts.net
+  #   docker compose --profile funnel up -d
+  # Precisa de TS_AUTHKEY no .env e de "funnel" ligado na política do Tailscale.
+  tailscale:
+    image: tailscale/tailscale:latest
+    profiles: ["funnel"]
+    container_name: audiolab-tailscale
+    hostname: audiolab
+    restart: unless-stopped
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+      - TS_SERVE_CONFIG=/config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+    depends_on:
+      - audiolab
+
+volumes:
+  audiolab-data:
+  tailscale-state:

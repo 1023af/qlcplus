@@ -1,0 +1,34 @@
+// Testes rápidos da lógica do servidor (sem rede): node test.js
+process.env.DATA_DIR = require("fs").mkdtempSync(require("os").tmpdir() + "/al-");
+process.env.PORT = "0";
+const assert = require("assert");
+const { command, _db } = require("./server.js");
+const J = (m) => JSON.parse(m.slice(m.indexOf("|", 11) + 1));
+assert.equal(command(["audio", "get"]), "LIVE|audio|stop");
+assert.ok(command(["audio", "frame", '{"src":"iPhone","sp":[1,2]}']).startsWith("LIVE|audio|frame|{"));
+assert.equal(command(["audio", "frame", "lixo"]), null);
+assert.equal(command(["audio", "frame", "x".repeat(20000)]), null);
+assert.ok(command(["audio", "get"]).includes("iPhone"));
+assert.equal(command(["audio", "stop"]), "LIVE|audio|stop");
+let h = J(command(["audio", "hist", "add", "2500", "-20", "12"]));
+h = J(command(["audio", "hist", "add", "2540", "-14", "18"]));
+assert.equal(h.hist.length, 1); assert.equal(h.hist[0].n, 2); assert.equal(h.hist[0].f, 2520); assert.equal(h.hist[0].cutDb, -6);
+assert.equal(h.hist[0].label, "2,52 kHz"); assert.ok(h.hist[0].note.includes("MID em 2,50 kHz"));
+assert.equal(J(command(["audio", "hist", "add", "5", "0", "0"])).hist.length, 1);
+assert.ok(J(command(["audio", "hist", "cut", "2530", "1"])).hist[0].cut);
+assert.ok(!J(command(["audio", "hist", "add", "2510", "-10", "0"])).hist[0].cut);  // voltou
+let p = J(command(["audio", "prof", "new", "Mic roxo"]));
+assert.equal(p.profiles.length, 2); assert.equal(p.hist.length, 0);
+const roxo = p.active;
+command(["audio", "hist", "add", "630", "-25", "11"]);
+p = J(command(["audio", "prof", "note", roxo, "ganho 12h ", " HPF"]));
+assert.equal(p.profiles[1].note, "ganho 12h | HPF");
+p = J(command(["audio", "prof", "use", "geral"])); assert.equal(p.hist.length, 1); assert.equal(p.hist[0].f, 2516.7);
+p = J(command(["audio", "prof", "new", "Roxo auditório", "copy"])); assert.equal(p.hist.length, 1);
+p = J(command(["audio", "prof", "del", p.active])); assert.equal(p.profiles.length, 2);
+p = J(command(["audio", "prof", "del", "geral"])); p = J(command(["audio", "prof", "del", roxo]));
+assert.equal(p.profiles.length, 1); assert.equal(p.profiles[0].name, "Geral"); assert.equal(p.hist.length, 0);
+const a = J(command(["audio", "advice", "90", "10", "1"])); assert.ok(a.note.includes("HPF"));
+assert.equal(J(command(["audio", "advice", "347", "10", "5"])).sweep, 350);
+console.log("ok: todos os testes passaram");
+process.exit(0);
