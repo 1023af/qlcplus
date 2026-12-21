@@ -157,6 +157,7 @@
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
         <li class="site-only"><b>Captar</b>: no telemóvel na plateia abre este site (link com a chave) e toca em ▶ CAPTAR. No PC da sala de som abre o mesmo link: vês o RTA, os alarmes e o histórico do telemóvel ao mesmo tempo. Os perfis e o histórico ficam guardados no servidor.</li>
+        <li class="site-only"><b>Como app</b>: no iPhone, Safari → Partilhar → «Adicionar ao ecrã principal» (abre em ecrã inteiro, com micro). No PC, Chrome/Edge → ícone «Instalar» na barra de endereço. Atualiza-se sozinha.</li>
         <li class="qlc-only"><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
         <li class="qlc-only">No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
         <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>

@@ -15,7 +15,40 @@ const KEY = (process.env.AUDIOLAB_KEY || "").trim();
 const DATA = process.env.DATA_DIR || path.join(__dirname, "data");
 const DB = path.join(DATA, "profiles.json");
 const PAGE = fs.readFileSync(path.join(__dirname, "public", "audiolab.html"), "utf8")
-  .replace("<script>\n(() => {", "<script>window.AUDIOLAB_SITE = true;</script>\n<script>\n(() => {");
+  .replace("<script>\n(() => {", "<script>window.AUDIOLAB_SITE = true;</script>\n<script>\n(() => {")
+  // app instalável (PWA): ecrã principal do iPhone, "Instalar" no Chrome/Edge do PC
+  .replace("</head>", [
+    '<link rel="manifest" href="/manifest.webmanifest?k=__AL_KEY__">',
+    '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">',
+    '<link rel="icon" type="image/png" href="/icons/icon-192.png">',
+    '<meta name="apple-mobile-web-app-capable" content="yes">',
+    '<meta name="mobile-web-app-capable" content="yes">',
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black">',
+    '<meta name="apple-mobile-web-app-title" content="Audio Lab">',
+    '<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>',
+    "</head>"].join("\n"));
+const ICONS = {};
+for (const f of ["icon-192.png", "icon-512.png", "maskable-512.png", "apple-touch-icon.png"])
+  ICONS["/icons/" + f] = fs.readFileSync(path.join(__dirname, "public", "icons", f));
+// sem cache: a app é sempre a versão do servidor (atualiza com o GitHub);
+// só existe para o Chrome/Edge a poderem instalar
+const SW = "self.addEventListener('install', () => self.skipWaiting());\n" +
+  "self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));\n" +
+  "self.addEventListener('fetch', () => {});\n";
+function manifest(k) {
+  return JSON.stringify({
+    name: "Audio Lab", short_name: "Audio Lab",
+    description: "RTA e detetor de feedback",
+    start_url: "/?k=" + encodeURIComponent(k), scope: "/", id: "/",
+    display: "standalone", orientation: "any",
+    background_color: "#000000", theme_color: "#000000", lang: "pt-PT",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+    ]
+  });
+}
 
 // ---------------------------------------------------------------- history
 const MERGE = 0.03, MAX_ENTRIES = 60, MAX_PROFILES = 40;
@@ -160,6 +193,19 @@ function keyOk(k) {
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   if (u.pathname === "/health") { res.writeHead(200, { "Content-Type": "text/plain" }); return res.end("ok"); }
+  if (ICONS[u.pathname]) {
+    res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" });
+    return res.end(ICONS[u.pathname]);
+  }
+  if (u.pathname === "/sw.js") {
+    res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-cache" });
+    return res.end(SW);
+  }
+  if (u.pathname === "/manifest.webmanifest") {
+    if (!keyOk(u.searchParams.get("k"))) { res.writeHead(401); return res.end(); }
+    res.writeHead(200, { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" });
+    return res.end(manifest(u.searchParams.get("k") || ""));
+  }
   if (u.pathname === "/" || u.pathname === "/audiolab") {
     if (!keyOk(u.searchParams.get("k"))) {
       res.writeHead(401, { "Content-Type": "text/html; charset=utf-8" });
@@ -167,7 +213,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
       "Permissions-Policy": "microphone=(self)", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
-    return res.end(PAGE);
+    return res.end(PAGE.replace("__AL_KEY__", encodeURIComponent(u.searchParams.get("k") || "")));
   }
   res.writeHead(404, { "Content-Type": "text/plain" }); res.end("404");
 });
