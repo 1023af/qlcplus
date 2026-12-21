@@ -3089,6 +3089,34 @@ void WebAccessLive_Test::audioLab()
     QCOMPARE(ps.profiles().count(), int(AudioLabProfiles::MaxProfiles));
     QCOMPARE(ps.create(QString(100, 'x'), 1), QString());   // full
 
+    // saved RTA curves, per profile
+    {
+        QJsonObject c = msg("curve", { "add", "{\"name\":\"Antes do corte\",\"sp\":[-40.4,-30,-500,90]}" });
+        QCOMPARE(c.value("curves").toArray().count(), 1);
+        const QJsonObject c0 = c.value("curves").toArray().at(0).toObject();
+        QCOMPARE(c0.value("name").toString(), QString("Antes do corte"));
+        QCOMPARE(c0.value("sp").toArray().at(0).toInt(), -40);
+        QCOMPARE(c0.value("sp").toArray().at(2).toInt(), -200);   // limited
+        QCOMPARE(c0.value("sp").toArray().at(3).toInt(), 20);
+        QCOMPARE(msg("curve", { "add", "{\"sp\":[]}" }).value("curves").toArray().count(), 1);   // empty: refused
+        QCOMPARE(msg("curve", { "add", "lixo" }).value("curves").toArray().count(), 1);
+        for (int k = 0; k < 10; k++)
+            c = msg("curve", { "add", "{\"sp\":[-50]}" });
+        QCOMPARE(c.value("curves").toArray().count(), int(AudioLabProfiles::MaxCurves));
+        QVERIFY(c.value("curves").toArray().at(0).toObject().value("name").toString() != "Antes do corte");  // oldest gone
+        const QString cid = c.value("curves").toArray().at(0).toObject().value("id").toString();
+        QCOMPARE(msg("curve", { "del", cid }).value("curves").toArray().count(), int(AudioLabProfiles::MaxCurves) - 1);
+        // another profile has its own curves
+        const QString other = msg("prof", { "new", "Outro" }).value("active").toString();
+        QCOMPARE(msg("prof", {}).value("curves").toArray().count(), 0);
+        msg("prof", { "del", other });
+    }
+    // ring-out state: shared, only in memory
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "ring"), QString("LIVE|audio|ring|{}"));
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "ring" << "set" << "{\"step\":2,\"f\":630}"), QString("LIVE|audio|ring|{\"f\":630,\"step\":2}"));
+    QVERIFY(live.handleCommand(QStringList() << "audio" << "ring" << "set" << "nope").isEmpty());
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "ring"), QString("LIVE|audio|ring|{\"f\":630,\"step\":2}"));
+
     // the first build kept the history in the project: moved to Geral once
     QSettings().remove("audiolab/profiles");
     m_doc->setExtraData("live.audiolab", "{\"hist\":[{\"f\":800,\"n\":3}]}");

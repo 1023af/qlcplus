@@ -102,9 +102,12 @@ public:
         QString note;          //! free text: gain, HPF, where the mic was…
         qint64 created = 0;
         AudioLabHistory hist;
+        QJsonArray curves;     //! saved RTA curves: { id, name, t, sp: [dB × ≤512] }
     };
 
     static constexpr int MaxProfiles = 40;
+    static constexpr int MaxCurves = 8;
+    static constexpr int MaxCurvePoints = 512;
 
     /** Bad or empty input = one profile "Geral" */
     void load(const QString &json);
@@ -123,6 +126,11 @@ public:
     bool setNote(const QString &id, const QString &note);
     /** The last profile is never removed (an empty "Geral" takes its place) */
     bool remove(const QString &id);
+
+    /** Save an RTA curve in the active profile ({ name, sp: [...] }, checked
+     *  and trimmed); the oldest goes when there are MaxCurves. Returns its id */
+    QString addCurve(const QJsonObject &curve, qint64 nowMs);
+    bool removeCurve(const QString &id);
 
     /** { active, profiles: [ { id, name, note, n (frequencies), last } ] } */
     QJsonObject summary() const;

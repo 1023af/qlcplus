@@ -254,6 +254,9 @@ void AudioLabProfiles::load(const QString &json)
         p.note = o.value("note").toString().left(1000);
         p.created = qint64(o.value("created").toDouble());
         p.hist.load(QString::fromUtf8(QJsonDocument(QJsonObject{ { "hist", o.value("hist").toArray() } }).toJson(QJsonDocument::Compact)));
+        for (const QJsonValue &c : o.value("curves").toArray())
+            if (c.isObject() && p.curves.count() < MaxCurves)
+                p.curves.append(c);
         m_profiles.append(p);
         if (m_profiles.count() >= MaxProfiles)
             break;
@@ -269,7 +272,7 @@ QString AudioLabProfiles::save() const
     {
         const QJsonArray hist = QJsonDocument::fromJson(p.hist.save().toUtf8()).object().value("hist").toArray();
         arr.append(QJsonObject{ { "id", p.id }, { "name", p.name }, { "note", p.note },
-                                { "created", double(p.created) }, { "hist", hist } });
+                                { "created", double(p.created) }, { "hist", hist }, { "curves", p.curves } });
     }
     return QString::fromUtf8(QJsonDocument(QJsonObject{ { "active", m_active }, { "profiles", arr } }).toJson(QJsonDocument::Compact));
 }
@@ -300,6 +303,7 @@ QString AudioLabProfiles::create(const QString &name, qint64 nowMs, bool copyAct
     if (copyActive && activeIndex() >= 0)
     {
         p.hist = active().hist;
+        p.curves = active().curves;
         p.note = active().note;
     }
     m_profiles.append(p);
@@ -367,4 +371,35 @@ QJsonObject AudioLabProfiles::summary() const
                                 { "n", p.hist.entries().count() }, { "last", double(last) } });
     }
     return QJsonObject{ { "active", m_active }, { "profiles", arr } };
+}
+
+QString AudioLabProfiles::addCurve(const QJsonObject &curve, qint64 nowMs)
+{
+    const QJsonArray in = curve.value("sp").toArray();
+    if (in.isEmpty() || in.count() > MaxCurvePoints)
+        return QString();
+    QJsonArray sp;
+    for (const QJsonValue &v : in)
+        sp.append(qRound(qBound(-200.0, v.toDouble(-200), 20.0)));
+    QString name = cleanName(curve.value("name").toString()).left(40);
+    Profile &p = active();
+    if (name.isEmpty())
+        name = QString("Curva %1").arg(p.curves.count() + 1);
+    const QString id = QUuid::createUuid().toString(QUuid::Id128).left(8);
+    while (p.curves.count() >= MaxCurves)
+        p.curves.removeAt(0);
+    p.curves.append(QJsonObject{ { "id", id }, { "name", name }, { "t", double(nowMs) }, { "sp", sp } });
+    return id;
+}
+
+bool AudioLabProfiles::removeCurve(const QString &id)
+{
+    Profile &p = active();
+    for (int i = 0; i < p.curves.count(); i++)
+        if (p.curves.at(i).toObject().value("id").toString() == id)
+        {
+            p.curves.removeAt(i);
+            return true;
+        }
+    return false;
 }

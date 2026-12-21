@@ -76,6 +76,11 @@
   .seg button { min-height: 38px; padding: 4px 12px; background: #121822; color: #ccd; border: none; font-weight: 800; font-size: 13px; cursor: pointer; }
   .seg button.on { background: #08202f; color: #fff; box-shadow: inset 0 -3px 0 var(--acc); }
   #capNote:not(:empty) { display: block !important; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; border: 2px solid; font-size: 13px; font-weight: 800; background: #0b0f15; cursor: pointer; user-select: none; }
+  .chip.off { opacity: .4; }
+  .chip button { background: none; border: none; color: #8892a6; font-size: 15px; cursor: pointer; padding: 0 6px; }
+  .cand.ring .f { color: #ff9f43; }
+  #freezeBtn.on { border-color: #7cc6ff; background: #08202f; }
   .foot { margin-top: auto; color: #555c6a; font-size: 13px; text-align: center; }
   a { color: var(--acc); }
 </style>
@@ -87,6 +92,7 @@
     <span class="sp"></span>
     <select id="dev" title="Entrada de áudio"></select>
     <button class="btn go" id="capBtn">▶ CAPTAR</button>
+    <button class="btn" id="ringBtn" title="Assistente de ring-out">🎯 RING-OUT</button>
     <a class="btn small qlc-only" href="/live" style="text-decoration:none;display:inline-flex;align-items:center">← Luzes</a>
     <span id="conn" class="pill">a ligar…</span>
   </div>
@@ -98,6 +104,21 @@
   </div>
   <div id="secureNote" class="card hint" style="display:none"></div>
   <div id="capNote" class="card" style="display:none;border-color:#ffd36b;color:#ffd36b;font-weight:700"></div>
+
+  <div class="card" id="ringCard" style="display:none;border:2px solid #3ca8ff">
+    <div class="row" style="justify-content:space-between">
+      <span class="lbl" style="color:#7cc6ff">🎯 ASSISTENTE DE RING-OUT · <span id="ringProf" style="color:#fff"></span></span>
+      <span class="row"><span id="ringCount" class="pill"></span><button class="btn small" id="ringClose">FECHAR</button></span>
+    </div>
+    <div id="ringStep" style="font-size:clamp(18px,3.2vw,28px);font-weight:800;line-height:1.25;margin-top:8px"></div>
+    <div id="ringHint" class="hint" style="margin-top:6px;font-size:15px"></div>
+    <div class="row" id="ringFaderRow" style="margin-top:10px">
+      <span class="hint" id="ringFaderLbl">Fader/ganho do micro agora (dB, opcional):</span>
+      <input id="ringFader" type="number" step="0.5" inputmode="decimal" style="width:96px;min-height:40px;border-radius:10px;border:2px solid #2b3442;background:#121822;color:#fff;font:inherit;font-size:16px;padding:0 8px">
+    </div>
+    <div class="row" id="ringBtns" style="margin-top:10px"></div>
+    <div id="ringList" class="hint" style="margin-top:8px"></div>
+  </div>
 
   <div class="card" id="profCard">
     <div class="row">
@@ -121,7 +142,14 @@
           <button class="btn small" id="holdReset">LIMPAR PICOS</button>
         </span>
       </div>
-      <canvas id="rta" style="margin-top:8px"></canvas>
+      <div class="row" style="margin-top:8px">
+        <button class="btn small" id="freezeBtn">❄️ CONGELAR</button>
+        <span class="seg" id="avgSeg" title="Média"><button data-a="fast" class="on">RÁPIDA</button><button data-a="slow">LENTA</button><button data-a="inf">∞</button></span>
+        <span class="seg" id="smSeg" title="Suavização"><button data-m="0" class="on">—</button><button data-m="12">1/12</button><button data-m="6">1/6</button><button data-m="3">1/3</button></span>
+        <button class="btn small" id="curveSave">💾 GUARDAR CURVA</button>
+      </div>
+      <div class="row" id="curveChips" style="margin-top:6px"></div>
+      <canvas id="rta" style="margin-top:8px;touch-action:none"></canvas>
       <canvas id="wf"></canvas>
       <div class="meter"><span>Nível</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt" style="min-width:110px;text-align:right">— dBFS</span></div>
     </div>
@@ -218,7 +246,7 @@
     const proto = location.protocol === "https:" ? "wss://" : "ws://";
     // site sozinho (tools/audiolab-site): /ws com a chave; dentro do QLC+: /qlcplusWS
     ws = new WebSocket(proto + location.host + (SITE ? "/ws?k=" + encodeURIComponent(siteKey) : "/qlcplusWS"));
-    ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "prof"); };
+    ws.onopen = () => { retry = 0; setConn("ligado", "ok"); live("audio", "get"); live("audio", "prof"); live("audio", "ring"); };
     ws.onclose = () => { setConn("desligado — a tentar…", "bad"); setTimeout(connect, Math.min(5000, 500 * ++retry)); };
     ws.onmessage = (ev) => handle(String(ev.data));
   }
@@ -241,7 +269,14 @@
       if (Array.isArray(o)) o = { hist: o };          // older QLC+
       history = (o && Array.isArray(o.hist)) ? o.hist : [];
       if (o && Array.isArray(o.profiles)) { profiles = o.profiles; activeProf = o.active || ""; renderProfiles(); }
+      curves = (o && Array.isArray(o.curves)) ? o.curves : [];
+      renderCurveChips();
       renderHistory();
+      renderRing();
+      redraw();
+    } else if (rest.startsWith("ring|")) {
+      try { ring = JSON.parse(rest.slice(5)) || {}; } catch (e) { ring = {}; }
+      renderRing();
     }
   }
 
@@ -304,7 +339,24 @@
     2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
 
   // display arrays, one value per canvas column
-  let colDb = null, colHold = null, colAvg = null;
+  let colDb = null, colHold = null, colAvg = null, colFast = null, avgN = 0;
+  let avgMode = "fast", smFrac = 0, frozen = false, lastArgs = null, lastCands = [];
+  let curves = [], curveHidden = new Set(), cursorX = null;
+  const CURVE_COLORS = ["#ff9f43", "#a29bfe", "#55efc4", "#fd79a8", "#ffeaa7", "#74b9ff", "#e17055", "#00cec9"];
+  // fractional octave smoothing (columns are evenly spaced in log frequency)
+  function smooth(arr) {
+    if (!smFrac || !arr) return arr;
+    const n = arr.length, half = n / Math.log2(FMAX / FMIN) / smFrac / 2;
+    const pw = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pw[i + 1] = pw[i] + Math.pow(10, arr[i] / 10);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, Math.floor(i - half)), b = Math.min(n, Math.ceil(i + half + 1));
+      out[i] = 10 * Math.log10((pw[b] - pw[a]) / (b - a) + 1e-20);
+    }
+    return out;
+  }
+  function redraw() { if (lastArgs) drawSpectrum(...lastArgs); else grid(); }
   function drawSpectrum(colsDb, holdDb, bands, cands) {
     grid();
     if (view === "bars" && bands) {
@@ -332,12 +384,41 @@
     }
     for (const c of cands || []) {
       const x = xOf(c.f, W), y = yOf(c.db);
+      if (c.st === "ring") continue;   // shown in the list only
       const col = c.st === "fb" ? "#ff3b3b" : "#ffd36b";
       rctx.strokeStyle = col; rctx.fillStyle = col; rctx.lineWidth = 2 * dpr;
       rctx.beginPath(); rctx.moveTo(x, y - 6 * dpr); rctx.lineTo(x, Math.max(14 * dpr, y - 34 * dpr)); rctx.stroke();
       rctx.font = "bold " + (13 * dpr) + "px system-ui"; rctx.textBaseline = "bottom";
       const t = fLabel(c.f), tw = rctx.measureText(t).width;
       rctx.fillText(t, Math.min(W - tw - 2, Math.max(2, x - tw / 2)), Math.max(14 * dpr, y - 36 * dpr));
+    }
+    // saved curves
+    curves.forEach((c, i) => {
+      if (curveHidden.has(c.id) || !Array.isArray(c.sp)) return;
+      const n = c.sp.length;
+      rctx.strokeStyle = CURVE_COLORS[i % CURVE_COLORS.length]; rctx.lineWidth = 1.6 * dpr; rctx.setLineDash([6 * dpr, 3 * dpr]);
+      rctx.beginPath();
+      const sp = smooth(Float32Array.from(c.sp));
+      for (let k = 0; k < n; k++) { const X = (k + 0.5) / n * W, Y = yOf(sp[k]); k ? rctx.lineTo(X, Y) : rctx.moveTo(X, Y); }
+      rctx.stroke(); rctx.setLineDash([]);
+    });
+    // cursor: frequency and level where the finger / mouse is
+    if (cursorX !== null && colsDb) {
+      const x = Math.max(0, Math.min(W - 1, cursorX)), f = fOf(x, W);
+      const val = (arr) => arr[Math.min(arr.length - 1, Math.max(0, Math.floor(x / W * arr.length)))];
+      rctx.strokeStyle = "#fff"; rctx.lineWidth = 1 * dpr;
+      rctx.beginPath(); rctx.moveTo(x + .5, 0); rctx.lineTo(x + .5, H); rctx.stroke();
+      const lines = [[fLabel(f) + " · " + nf(val(colsDb), 1) + " dB", "#fff"]];
+      curves.forEach((c, i) => { if (!curveHidden.has(c.id) && Array.isArray(c.sp)) lines.push([c.name + ": " + nf(val(smooth(Float32Array.from(c.sp))), 1) + " dB", CURVE_COLORS[i % CURVE_COLORS.length]]); });
+      rctx.font = "bold " + (13 * dpr) + "px system-ui"; rctx.textBaseline = "top";
+      const w = Math.max(...lines.map((l) => rctx.measureText(l[0]).width)) + 14 * dpr, h = lines.length * 17 * dpr + 8 * dpr;
+      const bx = x + 8 * dpr + w > W ? x - w - 8 * dpr : x + 8 * dpr;
+      rctx.fillStyle = "rgba(5,7,10,.88)"; rctx.fillRect(bx, 6 * dpr, w, h);
+      lines.forEach((l, i) => { rctx.fillStyle = l[1]; rctx.fillText(l[0], bx + 7 * dpr, 10 * dpr + i * 17 * dpr); });
+    }
+    if (frozen) {
+      rctx.font = "bold " + (12 * dpr) + "px system-ui"; rctx.fillStyle = "#7cc6ff"; rctx.textBaseline = "top";
+      rctx.fillText("❄️ CONGELADO", W - 110 * dpr, 4 * dpr);
     }
     if (hlFreq) {
       const x = Math.round(xOf(hlFreq, W)) + .5;
@@ -583,6 +664,14 @@
       best.q = Math.max(best.q, Math.min(200, p.q)); best.pnpr = p.pnpr;
       best.seen = true;
     }
+    // a narrow, non-musical peak that dies away slowly is the room ringing:
+    // the next feedback at that frequency if the gain goes up (ring-out)
+    for (const t of tracks) {
+      if (now - t.last < 300 || t.st === "fb" || t.ringDone) continue;
+      t.ringDone = true;
+      const life = (t.last - t.first) / 1000, sl = slope(t.pts, t.first + 200);
+      if (life >= 0.25 && sl <= -3 && sl >= -30 && (t.harm / t.hits) < 0.3 && (t.drift || 0) < 0.004 && t.pnpr >= cfg.pnpr) noteRing(t.f, Date.now());
+    }
     tracks = tracks.filter((t) => now - t.last < 300);
     for (const t of tracks) {
       const age = (t.last - t.first) / 1000;
@@ -595,11 +684,25 @@
       let mean = 0; for (const f of t.fs) mean += f; mean /= t.fs.length;
       let v = 0; for (const f of t.fs) v += (f - mean) * (f - mean);
       const drift = Math.sqrt(v / t.fs.length) / mean;    // vibrato in a voice ≈ 1 %
-      t.slope = sl; t.age = age;
+      // MSD (magnitude slope deviation): a feedback grows or holds in a
+      // straight line in dB; music and voice wobble. Small = feedback-like.
+      const recent = t.pts.filter((pt) => pt[0] >= t.first + 400).slice(-12);
+      let msd = 99;
+      if (recent.length >= 6) {
+        let sum = 0;
+        for (let i = 2; i < recent.length; i++) sum += Math.abs(recent[i][1] - 2 * recent[i - 1][1] + recent[i - 2][1]);
+        msd = sum / (recent.length - 2);
+      }
+      t.slope = sl; t.age = age; t.msd = msd; t.drift = drift; t.harmRatio = harmRatio;
+      const c01 = (v) => Math.max(0, Math.min(1, v));
+      t.conf = Math.round(100 * (1 - harmRatio) * (0.30 * c01((t.pnpr - cfg.pnpr) / 12) + 0.20 * c01(1 - drift / 0.006) +
+        0.20 * c01(age / cfg.confirm) + 0.15 * c01(1 - Math.min(msd, 4) / 2) + 0.15 * c01((sl + 3) / 9)));
       let st = "";
       if (age >= cfg.possible && continuity > 0.75 && harmRatio < 0.5 && drift < 0.006) st = "maybe";
       if (st && drift < 0.0025 && t.pnpr >= cfg.pnpr + 4 &&
-          ((age >= cfg.confirm && sl > -3) || (age >= 0.8 && sl >= 6))) st = "fb";
+          ((age >= cfg.confirm && sl > -3 && msd < 1.5) ||     // holds
+           (age >= 0.6 && sl >= 4 && msd < 0.6) ||            // grows in a straight line: caught early
+           (age >= 0.8 && sl >= 6))) st = "fb";
       if (t.st === "fb" && st === "maybe") st = "fb";   // stays red while it lasts
       t.st = st;
       if (st === "fb" && !t.logged) {
@@ -609,6 +712,19 @@
         if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {}
       }
     }
+  }
+
+  let rings = [];   // { f, n, last } frequencies that ring (ms since epoch)
+  function noteRing(f, nowMs) {
+    let r = rings.find((x) => Math.abs(x.f - f) / f < 0.03);
+    if (!r) { r = { f, n: 0, first: nowMs, last: nowMs }; rings.push(r); }
+    if (nowMs - r.last > 120000) r.n = 0;
+    r.f = (r.f * r.n + f) / (r.n + 1); r.n++; r.last = nowMs;
+    rings = rings.filter((x) => nowMs - x.last < 120000).slice(-20);
+  }
+  function ringCands(nowMs) {
+    return rings.filter((r) => r.n >= 2 && nowMs - r.last < 20000)
+      .map((r) => ({ f: Math.round(r.f * 10) / 10, db: -60, st: "ring", q: 0, age: 0, sl: 0, n: r.n, conf: Math.min(90, 30 + r.n * 15) }));
   }
 
   function tick() {
@@ -624,48 +740,68 @@
 
     const peaks = findPeaks(cfg);
     updateTracks(peaks, now, cfg);
-    const cands = tracks.filter((t) => t.st).sort((a, b) => (b.st === "fb") - (a.st === "fb") || b.db - a.db).slice(0, 6)
-      .map((t) => ({ f: Math.round(t.f * 10) / 10, db: Math.round(t.db * 10) / 10, st: t.st, q: Math.round(Math.min(60, t.q)), age: Math.round(t.age * 10) / 10, sl: Math.round(t.slope) }));
+    let cands = tracks.filter((t) => t.st).sort((a, b) => (b.st === "fb") - (a.st === "fb") || b.db - a.db).slice(0, 6)
+      .map((t) => ({ f: Math.round(t.f * 10) / 10, db: Math.round(t.db * 10) / 10, st: t.st, q: Math.round(Math.min(60, t.q)), age: Math.round(t.age * 10) / 10, sl: Math.round(t.slope), conf: t.conf || 0 }));
+    for (const r of ringCands(Date.now()))
+      if (cands.length < 6 && !cands.some((c) => Math.abs(c.f - r.f) / r.f < 0.03)) cands.push(r);
+    lastCands = cands;
 
     const ncol = Math.max(64, Math.round(W / dpr));
     const cols = columnsFromSpec(ncol);
-    if (!colAvg || colAvg.length !== ncol) { colAvg = Float32Array.from(cols); colHold = Float32Array.from(cols); }
+    if (!colAvg || colAvg.length !== ncol) { colAvg = Float32Array.from(cols); colHold = Float32Array.from(cols); colFast = Float32Array.from(cols); avgN = 0; }
+    avgN++;
+    const al = avgMode === "slow" ? 0.08 : avgMode === "inf" ? 1 / avgN : 0.4;
     for (let x = 0; x < ncol; x++) {
-      colAvg[x] = colAvg[x] * 0.6 + cols[x] * 0.4;
+      colFast[x] = colFast[x] * 0.6 + cols[x] * 0.4;
+      colAvg[x] += (cols[x] - colAvg[x]) * al;
       colHold[x] = Math.max(cols[x], colHold[x] - 0.3);   // 6 dB/s
     }
     const bands = thirdBands();
-    drawSpectrum(colAvg, colHold, bands, cands);
-    waterfallRow(colAvg);
+    if (!frozen) {
+      lastArgs = [smooth(colAvg), colHold, bands, cands];
+      drawSpectrum(...lastArgs);
+      waterfallRow(colFast);
+    }
     setLevel(rms, peak);
     showCands(cands);
+    ringAuto(cands);
 
     // ~5 frames/s for the other pages (spectrum resampled to 240 points)
     if (now - lastSend > 200) {
       lastSend = now;
       const n = 240, sp = [];
-      for (let i = 0; i < n; i++) sp.push(Math.round(colAvg[Math.min(ncol - 1, Math.floor(i * ncol / n))]));
+      for (let i = 0; i < n; i++) sp.push(Math.round(colFast[Math.min(ncol - 1, Math.floor(i * ncol / n))]));
       live("audio", "frame", JSON.stringify({ src: srcName, prof: profName(), t: Date.now(), lvl: Math.round(rms * 10) / 10, pk: Math.round(peak * 10) / 10,
         sp, bands: bands.map((b) => Math.round(b)), cand: cands, sens }));
     }
   }
 
   // ---------- frames from another page ----------
-  let remoteHold = null;
+  let remoteHold = null, remoteAvg = null;
   function drawRemote() {
     if (!remote || !Array.isArray(remote.sp)) return;
     const sp = remote.sp.map(Number);
-    if (!remoteHold || remoteHold.length !== sp.length) remoteHold = sp.slice();
-    for (let i = 0; i < sp.length; i++) remoteHold[i] = Math.max(sp[i], remoteHold[i] - 1.2);
+    if (!remoteHold || remoteHold.length !== sp.length) { remoteHold = sp.slice(); remoteAvg = sp.slice(); avgN = 0; }
+    avgN++;
+    const al = avgMode === "slow" ? 0.25 : avgMode === "inf" ? 1 / avgN : 1;
+    for (let i = 0; i < sp.length; i++) {
+      remoteHold[i] = Math.max(sp[i], remoteHold[i] - 1.2);
+      remoteAvg[i] += (sp[i] - remoteAvg[i]) * al;
+    }
     const cands = (remote.cand || []).filter((c) => c && isFinite(c.f));
-    drawSpectrum(sp, remoteHold, remote.bands, cands);
-    waterfallRow(sp);
+    lastCands = cands;
+    if (!frozen) {
+      lastArgs = [smooth(remoteAvg), remoteHold, remote.bands, cands];
+      drawSpectrum(...lastArgs);
+      waterfallRow(sp);
+    }
     setLevel(+remote.lvl, +remote.pk);
     showCands(cands);
     $("srcPill").textContent = "A ver: " + (remote.src || "outro PC") + (remote.prof ? " · " + remote.prof : "");
     $("srcPill").className = "pill ok";
   }
   function showIdle() {
+    lastArgs = null; lastCands = [];
     grid(); setLevel(NaN, -99); showCands([]);
     $("srcPill").textContent = "sem captura"; $("srcPill").className = "pill";
   }
@@ -688,12 +824,13 @@
     if (!cands.length) box.innerHTML = '<div class="empty">Nada suspeito.</div>';
     else box.innerHTML = cands.map((c) => {
       const h = histFor(c.f), a = h ? h : advice(c.f, c.q, 1);
-      const txt = c.st === "fb" ? "FEEDBACK" : "suspeito";
-      return '<div class="cand ' + c.st + '" data-f="' + c.f + '"><span class="f">' + esc(fLabel(c.f)) + '</span><span class="d"><b>' + txt + '</b> · ' +
-        nf(c.db, 0) + ' dBFS · há ' + nf(c.age, 1) + ' s' + (c.sl > 2 ? ' · a crescer' : '') +
+      const txt = c.st === "fb" ? "FEEDBACK" : c.st === "ring" ? "ressoa (quase feedback)" : "suspeito";
+      const info = c.st === "ring" ? "ressoou " + c.n + "× nos últimos 2 min"
+        : nf(c.db, 0) + " dBFS · há " + nf(c.age, 1) + " s" + (c.sl > 2 ? " · a crescer" : "") + (c.conf ? " · confiança " + c.conf + "%" : "");
+      return '<div class="cand ' + c.st + '" data-f="' + c.f + '"><span class="f">' + esc(fLabel(c.f)) + '</span><span class="d"><b>' + txt + '</b> · ' + info +
         '<br>Corta <b>' + a.cutDb + ' dB</b>, Q <b>' + a.q + '</b> · MID <b>' + esc(fLabel(a.sweep)) + '</b>' + (h ? ' · já apareceu <b>' + h.n + '×</b>' : '') + '</span></div>';
     }).join("");
-    const top = cands[0];
+    const top = cands.find((c) => c.st === "fb") || cands.find((c) => c.st === "maybe");
     const al = $("alarm");
     if (!top) { al.className = ""; return; }
     const h = histFor(top.f), a = h ? h : advice(top.f, top.q, 1);
@@ -770,6 +907,170 @@
   });
   $("histClear").addEventListener("click", () => { if (confirm("Apagar as frequências do perfil «" + profName() + "»?")) live("audio", "hist", "clear"); });
   setInterval(() => { if (history.length) renderHistory(); }, 30000);
+
+  // ---------- freeze, averaging, smoothing, curves, cursor ----------
+  $("freezeBtn").addEventListener("click", () => {
+    frozen = !frozen;
+    $("freezeBtn").classList.toggle("on", frozen);
+    $("freezeBtn").textContent = frozen ? "▶ CONTINUAR" : "❄️ CONGELAR";
+    redraw();
+  });
+  $("avgSeg").addEventListener("click", (ev) => {
+    const v = ev.target.dataset && ev.target.dataset.a; if (!v) return;
+    avgMode = v; avgN = 0; colAvg = null; remoteAvg = null; remoteHold = null;
+    try { localStorage.setItem("audiolab.avg", v); } catch (e) {}
+    paintSeg("avgSeg", "a", v);
+  });
+  $("smSeg").addEventListener("click", (ev) => {
+    const v = ev.target.dataset && ev.target.dataset.m; if (v === undefined) return;
+    smFrac = +v;
+    try { localStorage.setItem("audiolab.sm", v); } catch (e) {}
+    paintSeg("smSeg", "m", v);
+    if (lastArgs && lastArgs[0]) lastArgs[0] = smooth(capturing ? colAvg : remoteAvg) || lastArgs[0];
+    redraw();
+  });
+  try {
+    const a = localStorage.getItem("audiolab.avg"); if (["fast", "slow", "inf"].includes(a)) avgMode = a;
+    const m = localStorage.getItem("audiolab.sm"); if (["0", "3", "6", "12"].includes(m)) smFrac = +m;
+  } catch (e) {}
+  paintSeg("avgSeg", "a", avgMode); paintSeg("smSeg", "m", String(smFrac));
+  $("curveSave").addEventListener("click", () => {
+    const cur = lastArgs && lastArgs[0];
+    if (!cur) { alert("Ainda não há nada no RTA para guardar."); return; }
+    const d = new Date(), def = "Curva " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    const name = prompt("Nome da curva (ex.: Antes do corte, Sala vazia, Com público)", def);
+    if (name === null) return;
+    const n = 240, sp = [];
+    for (let i = 0; i < n; i++) sp.push(Math.round(cur[Math.min(cur.length - 1, Math.floor(i * cur.length / n))] * 10) / 10);
+    live("audio", "curve", "add", JSON.stringify({ name: String(name).replace(/[|\n\r]/g, " ").slice(0, 40), sp }));
+  });
+  function renderCurveChips() {
+    $("curveChips").innerHTML = curves.map((c, i) =>
+      '<span class="chip' + (curveHidden.has(c.id) ? " off" : "") + '" data-id="' + esc(c.id) + '" style="border-color:' + CURVE_COLORS[i % CURVE_COLORS.length] + ';color:' + CURVE_COLORS[i % CURVE_COLORS.length] + '">' +
+      esc(c.name) + '<button data-del="' + esc(c.id) + '" title="Apagar curva">✕</button></span>').join("");
+  }
+  $("curveChips").addEventListener("click", (ev) => {
+    const del = ev.target.dataset && ev.target.dataset.del;
+    if (del) { const c = curves.find((x) => x.id === del); if (c && confirm("Apagar a curva «" + c.name + "»?")) live("audio", "curve", "del", del); return; }
+    const chip = ev.target.closest(".chip"); if (!chip) return;
+    const id = chip.dataset.id;
+    curveHidden.has(id) ? curveHidden.delete(id) : curveHidden.add(id);
+    renderCurveChips(); redraw();
+  });
+  // cursor: mouse follows; a tap shows it, a second tap near the same place hides it
+  function canvasX(ev) { const r = rta.getBoundingClientRect(); return (ev.clientX - r.left) * (W / r.width); }
+  rta.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") { cursorX = canvasX(ev); redraw(); } });
+  rta.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") { cursorX = null; redraw(); } });
+  rta.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType === "mouse") return;
+    const x = canvasX(ev);
+    cursorX = cursorX !== null && Math.abs(cursorX - x) < 20 * dpr ? null : x;
+    redraw();
+  });
+
+  // ---------- ring-out assistant (state shared by every page) ----------
+  let ring = {};
+  function setRing(o) { ring = o; live("audio", "ring", "set", JSON.stringify(o)); renderRing(); }
+  function faderVal() { const v = parseFloat($("ringFader").value); return isFinite(v) ? v : null; }
+  function cutFor(f, q) { const h = histFor(f); return h ? { cutDb: h.cutDb, q: h.q, sweep: h.sweep } : advice(f, q || 10, 1); }
+  function ringAuto(cands) {
+    // the page that measures moves the assistant on when a feedback shows up
+    if (!ring.on || ring.step !== "raise") return;
+    const now = Date.now();
+    const ign = (ring.ignored || []).filter((x) => x.until > now);
+    const fb = cands.find((c) => c.st === "fb" && !ign.some((x) => Math.abs(x.f - c.f) / c.f < 0.03));
+    if (fb) setRing(Object.assign({}, ring, { step: "cut", cur: { f: fb.f, q: fb.q, at: now } }));
+  }
+  function ringButtons(list) {
+    $("ringBtns").innerHTML = list.map((b) => '<button class="btn ' + (b[2] || "") + '" data-r="' + b[0] + '">' + b[1] + "</button>").join("");
+  }
+  function renderRing() {
+    const card = $("ringCard");
+    $("ringBtn").classList.toggle("sel", !!ring.on);
+    if (!ring.on) { card.style.display = "none"; return; }
+    card.style.display = "";
+    const cuts = ring.cuts || [];
+    $("ringProf").textContent = ring.prof || profName();
+    $("ringCount").textContent = cuts.length + (cuts.length === 1 ? " frequência" : " frequências");
+    $("ringList").innerHTML = cuts.length ? cuts.map((c, i) => (i + 1) + ") <b style=\"color:#bfe3ff\">" + esc(fLabel(c.f)) + "</b> " + c.cutDb + " dB Q " + c.q + (c.n > 1 ? " (" + c.n + "× — voltou, corte mais fundo)" : "") +
+      (c.fader !== null && c.fader !== undefined ? " · fader " + nf(c.fader, 1) + " dB" : "")).join("<br>") : "";
+    const fr = $("ringFaderRow");
+    if (document.activeElement !== $("ringFader")) $("ringFader").value = "";
+    if (ring.step === "start") {
+      $("ringStep").textContent = "Prepara a sala como no espetáculo.";
+      $("ringHint").innerHTML = "Micros no sítio onde vão estar, colunas e monitores ligados, <b>ganho do micro em baixo</b>. Põe o telemóvel na plateia (ou perto do palco) e carrega em ▶ CAPTAR. Confirma o perfil em cima.";
+      fr.style.display = ""; $("ringFaderLbl").textContent = "Fader/ganho do micro agora (dB, opcional):";
+      ringButtons([["go", "▶ COMEÇAR", "go"]]);
+    } else if (ring.step === "raise") {
+      const measuring = capturing || (remote && performance.now() - remoteAt < 3000);
+      $("ringStep").textContent = cuts.length ? "Volta a subir o ganho devagar…" : "Sobe o ganho/fader do micro devagar…";
+      $("ringHint").innerHTML = (measuring ? "" : "<b style=\"color:#ffd36b\">Ninguém está a captar: carrega em ▶ CAPTAR no telemóvel.</b> ") +
+        "Quando aparecer um feedback a página apanha-o sozinha. Se ouvires um apito e ela não o mostrar, carrega em APANHAR." +
+        (cuts.length >= 6 ? " <b style=\"color:#ffd36b\">Já tens " + cuts.length + " cortes: mais do que isto começa a estragar o som. Melhor mexer na posição do micro/colunas e terminar.</b>" : "");
+      fr.style.display = "none";
+      ringButtons([["catch", "🎯 APANHAR O PICO AGORA"], ["end", "■ TERMINAR", "stop"]]);
+    } else if (ring.step === "cut" && ring.cur) {
+      const a = cutFor(ring.cur.f, ring.cur.q);
+      $("ringStep").innerHTML = "⚠ Feedback em <span style=\"color:#ff3b3b\">" + esc(fLabel(ring.cur.f)) + "</span> → corta <b>" + a.cutDb + " dB</b>, Q " + a.q;
+      $("ringHint").innerHTML = "Mesa analógica: MID em <b>" + esc(fLabel(a.sweep)) + "</b> (corta só o necessário). EQ gráfico: banda <b>" + esc(fLabel(nearestThird(ring.cur.f))) + "</b>. Depois de cortar, baixa ~3 dB o ganho e volta a subir.";
+      fr.style.display = ""; $("ringFaderLbl").textContent = "Fader/ganho quando apareceu (dB, opcional):";
+      ringButtons([["done", "✓ CORTEI", "go"], ["ignore", "✗ NÃO ERA FEEDBACK"], ["end", "■ TERMINAR", "stop"]]);
+    } else if (ring.step === "done") {
+      const fs = (ring.faders || []).filter((v) => v !== null && v !== undefined);
+      const margin = fs.length >= 2 ? fs[fs.length - 1] - fs[0] : null;
+      $("ringStep").textContent = cuts.length ? "Ring-out feito: " + cuts.length + (cuts.length === 1 ? " frequência cortada." : " frequências cortadas.") : "Ring-out terminado sem cortes.";
+      $("ringHint").innerHTML = (margin !== null ? "Ganhaste <b>" + (margin >= 0 ? "+" : "") + nf(margin, 1) + " dB</b> antes do feedback. " : "") +
+        (fs.length ? "No espetáculo usa o fader até ~<b>" + nf(fs[fs.length - 1] - 3, 1) + " dB</b> (3 dB de margem). " : "") +
+        "Os cortes ficam no histórico do perfil e na linha «Para a mesa».";
+      fr.style.display = "none";
+      ringButtons([["note", "📝 GUARDAR NAS NOTAS DO PERFIL", "go"], ["again", "↺ CONTINUAR"]]);
+    }
+  }
+  $("ringBtn").addEventListener("click", () => {
+    if (ring.on) { $("ringCard").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    setRing({ on: true, step: "start", prof: profName(), cuts: [], t: Date.now() });
+  });
+  $("ringClose").addEventListener("click", () => { if (!ring.cuts || !ring.cuts.length || confirm("Fechar o assistente? Os cortes já ficaram no histórico.")) setRing({}); });
+  $("ringBtns").addEventListener("click", (ev) => {
+    const r = ev.target.dataset && ev.target.dataset.r; if (!r) return;
+    const cuts = (ring.cuts || []).slice();
+    if (r === "go") setRing(Object.assign({}, ring, { step: "raise", startFader: faderVal() }));
+    else if (r === "catch") {
+      const c = lastCands.filter((x) => x.st !== "ring").sort((a, b) => b.db - a.db)[0] || lastCands[0];
+      if (!c) { alert("Não vejo nenhum pico estreito agora. Sobe um pouco mais o ganho."); return; }
+      live("audio", "hist", "add", String(c.f), String(c.db), String(c.q || 0));
+      setRing(Object.assign({}, ring, { step: "cut", cur: { f: c.f, q: c.q, at: Date.now() } }));
+    } else if (r === "done" && ring.cur) {
+      const a = cutFor(ring.cur.f, ring.cur.q), fv = faderVal();
+      // the same frequency again: one line, deeper cut
+      const same = cuts.find((c) => Math.abs(c.f - ring.cur.f) / ring.cur.f < 0.03);
+      if (same) { same.cutDb = Math.min(same.cutDb, a.cutDb); same.n = (same.n || 1) + 1; if (fv !== null) same.fader = fv; }
+      else cuts.push({ f: ring.cur.f, cutDb: a.cutDb, q: a.q, fader: fv, n: 1 });
+      const faders = (ring.faders || []).slice(); if (fv !== null) faders.push(fv);
+      // give the desk a few seconds: the feedback that was just cut is still dying away
+      const ignored = (ring.ignored || []).filter((x) => x.until > Date.now());
+      ignored.push({ f: ring.cur.f, until: Date.now() + 8000 });
+      live("audio", "hist", "cut", String(ring.cur.f), "1");
+      setRing(Object.assign({}, ring, { step: "raise", cuts, faders, ignored, cur: null }));
+    } else if (r === "ignore" && ring.cur) {
+      const ignored = (ring.ignored || []).filter((x) => x.until > Date.now());
+      ignored.push({ f: ring.cur.f, until: Date.now() + 60000 });
+      setRing(Object.assign({}, ring, { step: "raise", cur: null, ignored }));
+    } else if (r === "end") setRing(Object.assign({}, ring, { step: "done", cur: null }));
+    else if (r === "again") setRing(Object.assign({}, ring, { step: "raise" }));
+    else if (r === "note") {
+      const p = profiles.find((x) => x.id === activeProf);
+      const d = new Date(), day = String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+      const fs = (ring.faders || []).filter((v) => v !== null && v !== undefined);
+      const line = "Ring-out " + day + ": " + (cuts.length ? cuts.map((c) => fLabel(c.f) + " " + c.cutDb + " dB Q" + c.q).join(", ") : "sem cortes") +
+        (fs.length >= 2 ? "; margem " + (fs[fs.length - 1] - fs[0] >= 0 ? "+" : "") + nf(fs[fs.length - 1] - fs[0], 1) + " dB" : "") +
+        (fs.length ? "; fader até " + nf(fs[fs.length - 1] - 3, 1) + " dB" : "") + ".";
+      const note = ((p && p.note ? p.note + " " : "") + line).slice(-1000);
+      live("audio", "prof", "note", activeProf, note);
+      $("profNote").value = note;
+      alert("Guardado nas notas do perfil.");
+    } else if (r === "close") setRing({});
+  });
 
   // ---------- controls ----------
   function paintSeg(id, attr, val) { for (const b of $(id).querySelectorAll("button")) b.classList.toggle("on", b.dataset[attr] === val); }

@@ -51,7 +51,7 @@ function manifest(k) {
 }
 
 // ---------------------------------------------------------------- history
-const MERGE = 0.03, MAX_ENTRIES = 60, MAX_PROFILES = 40;
+const MERGE = 0.03, MAX_ENTRIES = 60, MAX_PROFILES = 40, MAX_CURVES = 8, MAX_CURVE_POINTS = 512;
 const THIRDS = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
   2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -106,11 +106,15 @@ function load() {
   try { db = JSON.parse(fs.readFileSync(DB, "utf8")); } catch (e) { db = { active: "geral", profiles: [] }; }
   if (!Array.isArray(db.profiles)) db.profiles = [];
   db.profiles = db.profiles.filter((p) => p && p.id && p.name).slice(0, MAX_PROFILES);
-  for (const p of db.profiles) { if (!Array.isArray(p.hist)) p.hist = []; p.note = String(p.note || "").slice(0, 1000); }
+  for (const p of db.profiles) {
+    if (!Array.isArray(p.hist)) p.hist = [];
+    if (!Array.isArray(p.curves)) p.curves = [];
+    p.note = String(p.note || "").slice(0, 1000);
+  }
   ensure();
 }
 function ensure() {
-  if (!db.profiles.length) db.profiles.push({ id: "geral", name: "Geral", note: "", created: Date.now(), hist: [] });
+  if (!db.profiles.length) db.profiles.push({ id: "geral", name: "Geral", note: "", created: Date.now(), hist: [], curves: [] });
   if (!db.profiles.some((p) => p.id === db.active)) db.active = db.profiles[0].id;
 }
 let saveTimer = null;
@@ -130,11 +134,11 @@ const clean = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 60);
 function histMessage() {
   const profiles = db.profiles.map((p) => ({ id: p.id, name: p.name, note: p.note, n: p.hist.length,
     last: p.hist.reduce((m, e) => Math.max(m, e.last || 0), 0) }));
-  return "LIVE|audio|hist|" + JSON.stringify({ active: db.active, profiles, hist: histJson(active().hist) });
+  return "LIVE|audio|hist|" + JSON.stringify({ active: db.active, profiles, hist: histJson(active().hist), curves: active().curves || [] });
 }
 
 // ---------------------------------------------------------------- commands
-let lastFrame = "", lastFrameAt = 0;
+let lastFrame = "", lastFrameAt = 0, ring = "{}";
 function command(args) {
   // args = ["audio", sub, …]
   const a = (i) => (i < args.length ? args[i] : "");
@@ -159,6 +163,36 @@ function command(args) {
     if (ch) save();
     return histMessage();
   }
+  if (sub === "ring") {
+    // estado do assistente de ring-out, igual em todos os aparelhos (só em memória)
+    if (op === "set") {
+      const raw = args.slice(3).join("|");
+      if (raw.length > 8192) return null;
+      try { const o = JSON.parse(raw); if (!o || typeof o !== "object" || Array.isArray(o)) return null; ring = JSON.stringify(o); }
+      catch (e) { return null; }
+    }
+    return "LIVE|audio|ring|" + ring;
+  }
+  if (sub === "curve") {
+    const p = active();
+    let ch = false;
+    if (op === "add") {
+      let o = null;
+      try { o = JSON.parse(args.slice(3).join("|")); } catch (e) {}
+      if (o && Array.isArray(o.sp) && o.sp.length && o.sp.length <= MAX_CURVE_POINTS) {
+        const sp = o.sp.map((v) => Math.round(Math.max(-200, Math.min(20, isFinite(+v) ? +v : -200))));
+        const name = clean(o.name).slice(0, 40) || "Curva " + (p.curves.length + 1);
+        while (p.curves.length >= MAX_CURVES) p.curves.shift();
+        p.curves.push({ id: crypto.randomBytes(4).toString("hex"), name, t: now, sp });
+        ch = true;
+      }
+    } else if (op === "del") {
+      const i = p.curves.findIndex((c) => c.id === a(3));
+      if (i >= 0) { p.curves.splice(i, 1); ch = true; }
+    }
+    if (ch) save();
+    return histMessage();
+  }
   if (sub === "prof") {
     let ch = false;
     const find = (id) => db.profiles.find((p) => p.id === id);
@@ -166,8 +200,8 @@ function command(args) {
       const n = clean(a(3));
       if (n && db.profiles.length < MAX_PROFILES) {
         const src = active();
-        const p = { id: crypto.randomBytes(5).toString("hex"), name: n, note: "", created: now, hist: [] };
-        if (a(4) === "copy") { p.hist = JSON.parse(JSON.stringify(src.hist)); p.note = src.note; }
+        const p = { id: crypto.randomBytes(5).toString("hex"), name: n, note: "", created: now, hist: [], curves: [] };
+        if (a(4) === "copy") { p.hist = JSON.parse(JSON.stringify(src.hist)); p.curves = JSON.parse(JSON.stringify(src.curves || [])); p.note = src.note; }
         db.profiles.push(p); db.active = p.id; ch = true;
       }
     } else if (op === "use") { if (find(a(3))) { db.active = a(3); ch = true; } }
@@ -239,7 +273,7 @@ wss.on("connection", (ws) => {
     const reply = command(s.split("|").slice(1));
     if (!reply) return;
     const sub = s.split("|")[2];
-    if (sub === "get" || sub === "advice") ws.send(reply); else broadcast(reply);
+    if (sub === "get" || sub === "advice" || (sub === "ring" && s.split("|")[3] !== "set")) ws.send(reply); else broadcast(reply);
   });
 });
 setInterval(() => { for (const c of wss.clients) { if (!c.alive) { c.terminate(); continue; } c.alive = false; c.ping(); } }, 20000);

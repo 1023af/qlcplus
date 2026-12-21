@@ -30,5 +30,16 @@ p = J(command(["audio", "prof", "del", "geral"])); p = J(command(["audio", "prof
 assert.equal(p.profiles.length, 1); assert.equal(p.profiles[0].name, "Geral"); assert.equal(p.hist.length, 0);
 const a = J(command(["audio", "advice", "90", "10", "1"])); assert.ok(a.note.includes("HPF"));
 assert.equal(J(command(["audio", "advice", "347", "10", "5"])).sweep, 350);
+// curvas e ring-out
+let c = J(command(["audio", "curve", "add", '{"name":"Antes","sp":[-40.4,-500,90]}']));
+assert.equal(c.curves.length, 1); assert.deepEqual(c.curves[0].sp, [-40, -200, 20]); assert.equal(c.curves[0].name, "Antes");
+assert.equal(J(command(["audio", "curve", "add", '{"sp":[]}'])).curves.length, 1);
+for (let i = 0; i < 10; i++) c = J(command(["audio", "curve", "add", '{"sp":[-50]}']));
+assert.equal(c.curves.length, 8); assert.notEqual(c.curves[0].name, "Antes");
+assert.equal(J(command(["audio", "curve", "del", c.curves[0].id])).curves.length, 7);
+assert.equal(command(["audio", "ring"]), "LIVE|audio|ring|{}");
+assert.equal(command(["audio", "ring", "set", '{"step":2}']), 'LIVE|audio|ring|{"step":2}');
+assert.equal(command(["audio", "ring", "set", "x"]), null);
+assert.equal(command(["audio", "ring"]), 'LIVE|audio|ring|{"step":2}');
 console.log("ok: todos os testes passaram");
 process.exit(0);

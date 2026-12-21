@@ -5264,7 +5264,21 @@ QString WebAccessLive::audioCommand(const QStringList &args)
             return "LIVE|audio|stop";
         return "LIVE|audio|frame|" + m_audioFrame;
     }
-    else if (sub == "hist" || sub == "prof")
+    else if (sub == "ring")
+    {
+        // ring-out assistant: one shared state for every page (the phone
+        // that measures and the PC at the desk), kept only in memory
+        if (arg(2) == "set")
+        {
+            const QByteArray raw = args.mid(3).join("|").toUtf8();
+            const QJsonDocument doc = QJsonDocument::fromJson(raw);
+            if (raw.size() > 8192 || !doc.isObject())
+                return QString();
+            m_audioRing = QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+        }
+        return "LIVE|audio|ring|" + (m_audioRing.isEmpty() ? QString("{}") : m_audioRing);
+    }
+    else if (sub == "hist" || sub == "prof" || sub == "curve")
     {
         // one history per microphone / room, kept on this PC (QSettings) so
         // the next play starts from what was learnt in this one
@@ -5295,6 +5309,18 @@ QString WebAccessLive::audioCommand(const QStringList &args)
                 changed = true;
             }
         }
+        else if (sub == "curve")
+        {
+            if (op == "add")
+            {
+                const QByteArray raw = args.mid(3).join("|").toUtf8();
+                const QJsonDocument doc = QJsonDocument::fromJson(raw);
+                if (raw.size() <= 16384 && doc.isObject())
+                    changed = !profs.addCurve(doc.object(), now).isEmpty() || changed;
+            }
+            else if (op == "del")
+                changed = profs.removeCurve(arg(3)) || changed;
+        }
         else
         {
             if (op == "new")
@@ -5312,6 +5338,7 @@ QString WebAccessLive::audioCommand(const QStringList &args)
             settings.setValue("audiolab/profiles", profs.save());
         QJsonObject o = profs.summary();
         o.insert("hist", profs.active().hist.toJson());
+        o.insert("curves", profs.active().curves);
         return "LIVE|audio|hist|" + QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
     else if (sub == "advice")
