@@ -358,7 +358,7 @@
     const rest = msg.slice(11);
     if (rest.startsWith("frame|")) {
       if (capturing) return;          // this page is the one measuring
-      try { remote = JSON.parse(rest.slice(6)); remoteAt = performance.now(); } catch (e) { return; }
+      try { remote = JSON.parse(rest.slice(6)); remoteAt = performance.now(); idle = false; } catch (e) { return; }
       drawRemote();
     } else if (rest === "stop") {
       if (!capturing) { remote = null; showIdle(); }
@@ -517,9 +517,10 @@
       rctx.fillStyle = "rgba(5,7,10,.88)"; rctx.fillRect(bx, 6 * dpr, w, h);
       lines.forEach((l, i) => { rctx.fillStyle = l[1]; rctx.fillText(l[0], bx + 7 * dpr, 10 * dpr + i * 17 * dpr); });
     }
-    if (frozen) {
+    if (frozen || idle) {
       rctx.font = "bold " + (12 * dpr) + "px system-ui"; rctx.fillStyle = "#7cc6ff"; rctx.textBaseline = "top";
-      rctx.fillText("CONGELADO", W - 90 * dpr, 4 * dpr);
+      const t = frozen ? "CONGELADO" : "PARADO · ÚLTIMA MEDIÇÃO";
+      rctx.fillText(t, W - rctx.measureText(t).width - 10 * dpr, 4 * dpr);
     }
     if (hlFreq) {
       const x = Math.round(xOf(hlFreq, W)) + .5;
@@ -600,7 +601,7 @@
     try { localStorage.setItem("audiolab.dev", devId || ""); } catch (e) {}
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
     if (ctx.state === "suspended") await ctx.resume();
-    sr = ctx.sampleRate;
+    sr = ctx.sampleRate; idle = false;
     const srcNode = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = FFT;
@@ -901,13 +902,32 @@
     $("srcPill").textContent = "A ver: " + (remote.src || "outro PC") + (remote.prof ? " · " + remote.prof : "");
     $("srcPill").className = "pill ok";
   }
+  // stopped: the last measurement stays on screen (like a frozen trace), the
+  // alarm goes away and the list keeps what was found, marked as the last capture
+  let idle = true;
   function showIdle() {
-    lastArgs = null; lastCands = [];
-    grid(); setLevel(NaN, -99); showCands([]);
-    $("srcPill").textContent = "sem captura"; $("srcPill").className = "pill";
+    idle = true;
+    setLevel(NaN, -99);
+    $("alarm").className = "";
+    if (lastArgs) {
+      redraw();
+      const last = (lastCands || []).filter((c) => c.st !== "maybe");
+      if (last.length) {
+        showCands(last);
+        $("cands").insertAdjacentHTML("afterbegin", '<div class="hint" style="margin-bottom:4px">Última captura:</div>');
+      } else $("cands").innerHTML = '<div class="empty">Nada suspeito na última captura.</div>';
+      $("alarm").className = "";
+    } else { grid(); showCands([]); }
+    $("srcPill").textContent = lastArgs ? "parado · última medição no ecrã" : "sem captura"; $("srcPill").className = "pill";
+  }
+  function clearAll() {
+    lastArgs = null; lastCands = []; colHold = null; remoteHold = null; colAvg = null; remoteAvg = null;
+    wctx.fillStyle = "#05070a"; wctx.fillRect(0, 0, WW, WH);
+    grid(); showCands([]);
+    if (idle) $("srcPill").textContent = "sem captura";
   }
   setInterval(() => {
-    if (!capturing && remote && performance.now() - remoteAt > 3000) { remote = null; showIdle(); $("srcPill").textContent = "captura parada (sem dados)"; }
+    if (!capturing && remote && performance.now() - remoteAt > 3000) { remote = null; showIdle(); $("srcPill").textContent = "captura parada (sem dados) · última medição no ecrã"; }
   }, 1000);
 
   // ---------- candidates + alarm ----------
@@ -1312,7 +1332,7 @@
     paintSeg("viewSeg", "v", v);
     if (remote && !capturing) drawRemote();
   });
-  $("holdReset").addEventListener("click", () => { colHold = null; remoteHold = null; colAvg = null; });
+  $("holdReset").addEventListener("click", () => { if (idle) clearAll(); else { colHold = null; remoteHold = null; colAvg = null; } });
   $("capBtn").addEventListener("click", () => capturing ? stopCapture() : startCapture());
   document.addEventListener("visibilitychange", () => {
     // back on the page: the phone may have dropped the mic while hidden
@@ -1359,7 +1379,7 @@
 
   window.addEventListener("beforeunload", () => { if (capturing) live("audio", "stop"); });
   window.addEventListener("resize", () => { resize(); if (!capturing) { if (remote) drawRemote(); else grid(); } });
-  resize(); showIdle();
+  resize(); grid(); showCands([]);
   if (mode === "phone" || mode === "pc") setMode(mode, false); else { setMode("pc", false); askMode(); }
   connect();
 
