@@ -5264,6 +5264,20 @@ QString WebAccessLive::audioCommand(const QStringList &args)
             return "LIVE|audio|stop";
         return "LIVE|audio|frame|" + m_audioFrame;
     }
+    else if (sub == "gen")
+    {
+        // test signal generator: the page that plays it publishes its state;
+        // any page may ask it to stop ({"stop":true}). Only in memory.
+        if (arg(2) == "set")
+        {
+            const QByteArray raw = args.mid(3).join("|").toUtf8();
+            const QJsonDocument doc = QJsonDocument::fromJson(raw);
+            if (raw.size() > 2048 || !doc.isObject())
+                return QString();
+            m_audioGen = QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+        }
+        return "LIVE|audio|gen|" + (m_audioGen.isEmpty() ? QString("{}") : m_audioGen);
+    }
     else if (sub == "ring")
     {
         // ring-out assistant: one shared state for every page (the phone

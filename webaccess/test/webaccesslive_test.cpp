@@ -3116,6 +3116,10 @@ void WebAccessLive_Test::audioLab()
     QCOMPARE(live.handleCommand(QStringList() << "audio" << "ring" << "set" << "{\"step\":2,\"f\":630}"), QString("LIVE|audio|ring|{\"f\":630,\"step\":2}"));
     QVERIFY(live.handleCommand(QStringList() << "audio" << "ring" << "set" << "nope").isEmpty());
     QCOMPARE(live.handleCommand(QStringList() << "audio" << "ring"), QString("LIVE|audio|ring|{\"f\":630,\"step\":2}"));
+    // generator state
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "gen"), QString("LIVE|audio|gen|{}"));
+    QCOMPARE(live.handleCommand(QStringList() << "audio" << "gen" << "set" << "{\"on\":true,\"type\":\"pink\"}"), QString("LIVE|audio|gen|{\"on\":true,\"type\":\"pink\"}"));
+    QVERIFY(live.handleCommand(QStringList() << "audio" << "gen" << "set" << QString(3000, 'x')).isEmpty());
 
     // the first build kept the history in the project: moved to Geral once
     QSettings().remove("audiolab/profiles");

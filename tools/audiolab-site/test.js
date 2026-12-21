@@ -41,5 +41,8 @@ assert.equal(command(["audio", "ring"]), "LIVE|audio|ring|{}");
 assert.equal(command(["audio", "ring", "set", '{"step":2}']), 'LIVE|audio|ring|{"step":2}');
 assert.equal(command(["audio", "ring", "set", "x"]), null);
 assert.equal(command(["audio", "ring"]), 'LIVE|audio|ring|{"step":2}');
+assert.equal(command(["audio", "gen"]), "LIVE|audio|gen|{}");
+assert.equal(command(["audio", "gen", "set", '{"on":true}']), 'LIVE|audio|gen|{"on":true}');
+assert.equal(command(["audio", "gen", "set", "x".repeat(3000)]), null);
 console.log("ok: todos os testes passaram");
 process.exit(0);

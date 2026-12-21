@@ -138,7 +138,7 @@ function histMessage() {
 }
 
 // ---------------------------------------------------------------- commands
-let lastFrame = "", lastFrameAt = 0, ring = "{}";
+let lastFrame = "", lastFrameAt = 0, ring = "{}", gen = "{}";
 function command(args) {
   // args = ["audio", sub, …]
   const a = (i) => (i < args.length ? args[i] : "");
@@ -162,6 +162,16 @@ function command(args) {
     else if (op === "clear") { h.length = 0; ch = true; }
     if (ch) save();
     return histMessage();
+  }
+  if (sub === "gen") {
+    // estado do gerador (ruído rosa / tom): quem toca publica, qualquer um pode pedir para parar
+    if (op === "set") {
+      const raw = args.slice(3).join("|");
+      if (raw.length > 2048) return null;
+      try { const o = JSON.parse(raw); if (!o || typeof o !== "object" || Array.isArray(o)) return null; gen = JSON.stringify(o); }
+      catch (e) { return null; }
+    }
+    return "LIVE|audio|gen|" + gen;
   }
   if (sub === "ring") {
     // estado do assistente de ring-out, igual em todos os aparelhos (só em memória)
@@ -273,7 +283,7 @@ wss.on("connection", (ws) => {
     const reply = command(s.split("|").slice(1));
     if (!reply) return;
     const sub = s.split("|")[2];
-    if (sub === "get" || sub === "advice" || (sub === "ring" && s.split("|")[3] !== "set")) ws.send(reply); else broadcast(reply);
+    if (sub === "get" || sub === "advice" || ((sub === "ring" || sub === "gen") && s.split("|")[3] !== "set")) ws.send(reply); else broadcast(reply);
   });
 });
 setInterval(() => { for (const c of wss.clients) { if (!c.alive) { c.terminate(); continue; } c.alive = false; c.ping(); } }, 20000);

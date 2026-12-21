@@ -299,7 +299,8 @@ public:
      *  QSettings "audiolab/profiles"), audio|advice|f|Q|count.
      *  hist, prof and curve answer "LIVE|audio|hist|{active, profiles, hist, curves}";
      *  audio|curve|add|{name, sp} / del|id (RTA curves of the active profile),
-     *  audio|ring[|set|json] (ring-out assistant state shared by every page) */
+     *  audio|ring[|set|json] (ring-out assistant state shared by every page),
+     *  audio|gen[|set|json] (pink noise / tone generator state, any page can ask it to stop) */
     QString audioCommand(const QStringList &args);
 
     /** Interval / countdown timer: @a secs to go, optional work light */
@@ -370,6 +371,7 @@ private:
     QString m_audioFrame;           //! last Audio Lab frame (JSON), shared with every page
     qint64 m_audioAt = 0;           //! when it came (ms), 0 = nobody is measuring
     QString m_audioRing;            //! ring-out assistant state (JSON), shared by every page
+    QString m_audioGen;             //! test signal generator state (JSON), shared by every page
     QString m_pad;                  //! active pad id, empty = none
     QSet<quint32> m_padTargets;     //! lights a pad rules (dimmers too, not merged)
     QSet<quint32> m_padOverride;    //! copy for the MasterTimer thread
