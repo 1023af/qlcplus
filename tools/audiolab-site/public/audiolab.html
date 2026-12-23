@@ -21,52 +21,60 @@
   body { display: flex; flex-direction: column; gap: 8px; min-height: 100vh; padding: 0 10px 20px; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
   .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   :focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+  b, strong { font-weight: 600; }
 
   /* barra de topo */
   .top { position: sticky; top: 0; z-index: 5; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
          margin: 0 -10px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top));
          background: rgba(7,9,12,.94); border-bottom: 1px solid var(--line); backdrop-filter: blur(6px); }
-  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: .12em; font-size: 15px; margin-right: 4px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; margin-right: 8px; }
   .brand .ic { color: var(--acc); width: 20px; height: 20px; }
   .sp { flex: 1; }
-  .pill { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line2); font: 700 12px var(--mono); color: var(--dim); white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
-  .pill.ok { color: #04130a; background: var(--on); border-color: var(--on); }
-  .pill.bad { color: #fff; background: #b3261e; border-color: #b3261e; }
-  .pill.rec { color: #fff; background: #6e1010; border-color: var(--bad); }
+  /* status: a signal LED like on the desk, quiet text next to it */
+  .pill { display: inline-flex; align-items: center; gap: 8px; font: 500 12px var(--mono); color: var(--dim); white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+  .pill::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #3a4656; }
+  .pill.ok::before, .pill.good::before { background: var(--on); }
+  .pill.lim::before { background: var(--warn); }
+  .pill.bad::before, .pill.rec::before { background: var(--bad); }
+  .pill.bad { color: #ffb4b4; }
+  .meta { font: 500 12px var(--mono); color: var(--dim); }
 
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 14px; border-radius: var(--r);
-         border: 1px solid var(--line2); background: var(--panel2); color: var(--fg); font: 700 14px var(--sans); letter-spacing: .02em;
-         cursor: pointer; touch-action: manipulation; text-decoration: none; transition: background .15s, border-color .15s; }
-  .btn:hover { border-color: #3a4a5e; background: #16202b; }
-  .btn:active { transform: translateY(1px); }
-  .btn.go { border-color: var(--on); background: #0c2c1b; color: #d8ffe8; }
-  .btn.stop { border-color: var(--bad); background: #2e0b0b; color: #ffe0e0; }
-  .btn.sel, .btn.on { border-color: var(--acc); background: #0a2133; color: #fff; }
-  .btn.small { min-height: 36px; padding: 4px 10px; font-size: 12px; letter-spacing: .06em; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: var(--r);
+         border: 1px solid rgba(238,242,247,.10); background: var(--panel2); color: var(--fg); font: 500 14px var(--sans);
+         cursor: pointer; touch-action: manipulation; text-decoration: none; transition: background-color .15s ease-out, border-color .15s ease-out; }
+  .btn:hover { background: #18212c; border-color: rgba(238,242,247,.16); }
+  .btn:active { transform: scale(.98); }
+  .btn.go { background: #e9eef4; border-color: #e9eef4; color: #0a0e13; }
+  .btn.go:hover { background: #ffffff; }
+  .btn.stop { color: #ffb4b4; border-color: rgba(255,77,77,.4); }
+  .btn.sel, .btn.on { background: #1c2632; border-color: rgba(238,242,247,.24); color: #fff; }
+  .btn.small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
   .btn.icon { min-width: 36px; padding: 4px 8px; }
   select, input[type=number], textarea { border-radius: var(--r); border: 1px solid var(--line2); background: var(--panel2); color: var(--fg); font: 14px var(--sans); }
   select { min-height: 44px; padding: 0 8px; max-width: 240px; }
 
   /* painéis */
-  .card, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+  .card, .panel { background: var(--panel); border: 1px solid rgba(238,242,247,.07); border-radius: 12px; padding: 12px 16px; }
   .ph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 8px; }
-  .lbl { font: 700 11px var(--mono); letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+  .lbl { font: 500 13px var(--sans); color: var(--dim); }
   .hint { color: var(--dim); font-size: 13px; line-height: 1.45; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
-  .seg button { min-height: 36px; padding: 4px 10px; background: var(--panel2); color: var(--dim); border: none; border-left: 1px solid var(--line); font: 700 12px var(--mono); cursor: pointer; }
+  .seg button { min-height: 36px; padding: 4px 12px; background: var(--panel2); color: var(--dim); border: none; border-left: 1px solid var(--line); font: 500 13px var(--sans); cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out; }
   .seg button:first-child { border-left: none; }
-  .seg button.on { background: #0a2133; color: #fff; box-shadow: inset 0 -2px 0 var(--acc); }
+  .seg button.on { background: #1f2a36; color: #fff; }
 
   /* alarme */
   #alarm { display: none; border-radius: var(--r); padding: 10px 16px; }
-  #alarm.fb { display: block; background: #2a0909; border: 2px solid var(--bad); animation: blink .8s steps(2) infinite; }
-  #alarm.maybe { display: block; background: #221c07; border: 1px solid var(--warn); }
-  @keyframes blink { 50% { background: #120202; } }
-  @media (prefers-reduced-motion: reduce) { #alarm.fb { animation: none; } .btn { transition: none; } }
-  #alarmMain { font: 800 clamp(26px, 6vw, 56px)/1.05 var(--sans); }
+  #alarm.fb { display: block; background: #1c0a0a; border: 1px solid rgba(255,77,77,.55); }
+  #alarm.maybe { display: block; background: #191507; border: 1px solid rgba(255,211,107,.4); }
+  #alarmMain { font: 600 clamp(26px, 6vw, 56px)/1.05 var(--sans); display: flex; align-items: center; gap: .3em; }
+  #alarmMain::before { content: ""; flex: none; width: .36em; height: .36em; border-radius: 50%; background: var(--warn); }
+  #alarm.fb #alarmMain::before { background: var(--bad); animation: led 1s steps(2) infinite; }
+  @keyframes led { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { #alarm.fb #alarmMain::before { animation: none; } .btn, .seg button { transition: none; } }
   #alarm.maybe #alarmMain { color: var(--warn); font-size: clamp(20px, 4vw, 34px); }
-  #alarmAdv { font: 700 clamp(15px, 2.6vw, 26px) var(--mono); margin-top: 6px; color: #ffd0d0; }
+  #alarmAdv { font: 500 clamp(15px, 2.6vw, 26px) var(--mono); margin-top: 8px; color: #ffd0d0; }
   #alarm.maybe #alarmAdv { color: #f3e3b0; }
   #alarmMore { font-size: 14px; color: #e8b9b9; margin-top: 4px; }
 
@@ -74,8 +82,8 @@
   .shell { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 8px; align-items: start; }
   @media (max-width: 1000px) { .shell { grid-template-columns: 1fr; } }
   .side { display: flex; flex-direction: column; gap: 8px; }
-  .plot { position: relative; border: 1px solid var(--line); border-radius: 6px; background: #000; overflow: hidden; }
-  .plot .tag { position: absolute; left: 6px; top: 5px; z-index: 1; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.7); font: 700 10px var(--mono); letter-spacing: .14em; color: var(--dim); pointer-events: none; }
+  .plot { position: relative; border: 1px solid rgba(238,242,247,.07); border-radius: 8px; background: #000; overflow: hidden; }
+  .plot .tag { position: absolute; left: 8px; top: 4px; z-index: 1; padding: 0 6px; border-radius: 4px; background: rgba(0,0,0,.72); font: 500 11px var(--sans); color: var(--dim); pointer-events: none; }
   canvas { width: 100%; display: block; background: #000; }
   #rta { height: clamp(240px, 44vh, 560px); touch-action: none; cursor: crosshair; }
   #wf { height: clamp(90px, 17vh, 200px); image-rendering: pixelated; }
@@ -83,13 +91,14 @@
   .traces:empty { display: none; }
   .meter { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 12px var(--mono); color: var(--dim); }
   .meter .m { flex: 1; height: 8px; border-radius: 4px; background: #141b24; overflow: hidden; }
-  .meter .m div { height: 100%; width: 0; background: linear-gradient(90deg, var(--on) 0%, var(--on) 70%, var(--warn) 85%, var(--bad) 100%); }
+  .meter .m div { height: 100%; width: 0; background: var(--on); transition: background-color .15s ease-out; }
+  .meter .m div.hot { background: var(--warn); } .meter .m div.clip { background: var(--bad); }
   #lvlTxt { min-width: 120px; text-align: right; }
 
   /* picos */
   .cand { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
   .cand:first-child { border-top: none; padding-top: 2px; }
-  .cand .f { font: 800 20px var(--mono); min-width: 108px; letter-spacing: -.02em; }
+  .cand .f { font: 600 20px var(--mono); min-width: 112px; }
   .cand.fb .f { color: var(--bad); }
   .cand.maybe .f { color: var(--warn); }
   .cand.ring .f { color: var(--ring); }
@@ -98,28 +107,28 @@
   .empty { color: var(--faint); padding: 8px 0; font-size: 13px; }
 
   /* curvas (traces) */
-  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 10px; border-radius: 6px; border: 1px solid; font: 700 12px var(--mono); background: #05080b; cursor: pointer; user-select: none; min-height: 32px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 12px; border-radius: 8px; border: 1px solid; font: 500 12px var(--mono); background: #05080b; cursor: pointer; user-select: none; min-height: 32px; }
   .chip.off { opacity: .4; }
   .chip button { background: none; border: none; color: var(--dim); font-size: 15px; cursor: pointer; min-width: 28px; min-height: 28px; }
-  #freezeBtn.on { border-color: var(--acc2); background: #0a2133; }
+
 
   /* perfil + ring-out */
   #profNote { width: 100%; margin-top: 8px; padding: 8px; resize: vertical; font-size: 14px; }
-  #ringCard { border: 1px solid var(--acc); background: linear-gradient(180deg, #0a1826, var(--panel)); }
-  #ringStep { font: 800 clamp(18px, 3vw, 26px)/1.25 var(--sans); margin-top: 4px; }
+  #ringCard { border-color: rgba(238,242,247,.16); }
+  #ringStep { font: 600 clamp(18px, 3vw, 26px)/1.25 var(--sans); margin-top: 4px; }
   #ringHint { margin-top: 6px; font-size: 15px; }
   #ringFader { width: 100px; min-height: 40px; padding: 0 8px; font: 16px var(--mono); }
   #ringList { margin-top: 8px; font-family: var(--mono); }
 
   /* histórico */
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; color: var(--dim); font: 700 11px var(--mono); letter-spacing: .1em; padding: 6px 4px; border-bottom: 1px solid var(--line2); }
+  th { text-align: left; color: var(--dim); font: 500 12px var(--sans); padding: 8px 4px; border-bottom: 1px solid var(--line2); }
   td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
   tbody tr:hover td { background: #0b1118; }
   tr.cut td { color: #5d7284; }
   tr.cut td.fq { text-decoration: line-through; }
   tr.hl td { background: #0b2433; }
-  td.fq { font: 800 16px var(--mono); white-space: nowrap; }
+  td.fq { font: 600 16px var(--mono); white-space: nowrap; }
   td.adv { color: #bfe3ff; }
   td.adv small { color: var(--dim); display: block; margin-top: 2px; }
   @media (max-width: 600px) {
@@ -131,7 +140,7 @@
     .top { position: static; }
     select { max-width: 58vw; }
   }
-  details.help summary { cursor: pointer; color: var(--acc2); font-weight: 700; min-height: 32px; display: flex; align-items: center; }
+  details.help summary { cursor: pointer; color: var(--fg); font-weight: 500; min-height: 32px; display: flex; align-items: center; }
   details.help li { margin: 5px 0; }
   code { font-family: var(--mono); font-size: .92em; color: #cfe6ff; }
   #capNote:not(:empty) { display: block !important; }
@@ -139,22 +148,21 @@
   body.show-mode main, body.show-mode #ringCard, body.show-mode #histSection, body.show-mode #helpSection, body.show-mode #secureNote { display: none !important; }
   body.show-mode #showPanel { display: block !important; }
   #showPanel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 24px 20px; text-align: center; }
-  #showStatus { font: 800 clamp(30px, 7vw, 72px)/1.1 var(--sans); }
+  #showStatus { font: 600 clamp(30px, 7vw, 72px)/1.1 var(--sans); }
   #showStatus.ok { color: var(--on); } #showStatus.warn { color: var(--warn); } #showStatus.bad { color: var(--bad); } #showStatus.off { color: var(--dim); }
   #showSub { font-size: 18px; margin-top: 8px; }
-  #showBtn.on { border-color: var(--on); background: #0c2c1b; }
-  #micQ.good { color: #04130a; background: var(--on); border-color: var(--on); }
-  #micQ.lim { color: #1c1500; background: var(--warn); border-color: var(--warn); }
+
+
   #modePick { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(4,6,9,.97); }
   #modePick.show { display: flex; }
   #modePick .box { width: min(720px, 100%); }
   #modePick .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
   @media (max-width: 560px) { #modePick .opts { grid-template-columns: 1fr; } }
   #modePick button { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left; padding: 18px; min-height: 150px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel); color: var(--fg); cursor: pointer; font: inherit; }
-  #modePick button:hover, #modePick button.sug { border-color: var(--acc); background: #0a1826; }
-  #modePick button b { font-size: 20px; letter-spacing: .02em; }
+  #modePick button:hover, #modePick button.sug { border-color: rgba(238,242,247,.28); background: #141c26; }
+  #modePick button b { font-size: 20px; font-weight: 600; }
   #modePick button span { color: var(--dim); font-size: 14px; line-height: 1.4; }
-  .foot { margin-top: auto; color: var(--faint); font: 12px var(--mono); text-align: center; }
+  .foot { margin-top: auto; color: var(--faint); font: 12px var(--sans); text-align: center; }
   a { color: var(--acc2); }
 </style>
 </head>
@@ -162,25 +170,25 @@
   <div id="modePick" role="dialog" aria-modal="true" aria-labelledby="modeTitle">
     <div class="box">
       <div class="lbl">Audio Lab</div>
-      <h2 id="modeTitle" style="margin:6px 0 0;font-size:24px">Este aparelho é…</h2>
+      <h2 id="modeTitle" style="margin:4px 0 0;font-size:24px;font-weight:600">Este aparelho é…</h2>
       <div class="opts">
-        <button id="pickPhone"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:40px;height:40px"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><b>TELEMÓVEL — CAPTAR</b><span>Fica na plateia e mede com o micro. Mostra o alarme, o RTA e o ring-out.</span></button>
-        <button id="pickPc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:40px;height:40px"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>PC — VER E CONTROLAR</b><span>Na sala de som. Não grava nem usa o micro: vê o que o telemóvel mede, histórico, perfis, curvas e o gerador de ruído rosa.</span></button>
+        <button id="pickPhone"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:40px;height:40px"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><b>Telemóvel</b><span>Capta na plateia com o micro. Mostra o alarme, o RTA e o ring-out</span></button>
+        <button id="pickPc"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:40px;height:40px"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>PC</b><span>Na régie. Não usa o micro: vê o que o telemóvel mede, o histórico, os perfis, as curvas e o gerador</span></button>
       </div>
       <p class="hint" style="margin-top:12px">Podes trocar depois no botão no topo.</p>
     </div>
   </div>
   <header class="top">
-    <div class="brand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>AUDIO LAB</div>
+    <div class="brand"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg>Audio Lab</div>
     <span id="srcPill" class="pill" role="status">sem captura</span>
     <span id="micQ" class="pill" style="display:none" title="Qualidade da medição"></span>
     <span class="sp"></span>
     <select id="dev" class="phone-only" aria-label="Entrada de áudio"></select>
-    <button class="btn go phone-only" id="capBtn">▶ CAPTAR</button>
-    <button class="btn" id="ringBtn" aria-label="Assistente de ring-out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>RING-OUT</button>
+    <button class="btn go phone-only" id="capBtn">Captar</button>
+    <button class="btn" id="ringBtn" aria-label="Assistente de ring-out"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>Ring-out</button>
     <a class="btn small qlc-only" href="/live"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>Luzes</a>
-    <button class="btn small stop phone-only" id="genStopRemote" style="display:none">■ PARAR RUÍDO</button>
-    <button class="btn small" id="showBtn" aria-pressed="false" title="Ecrã simples para durante a peça">ESPETÁCULO</button>
+    <button class="btn small stop phone-only" id="genStopRemote" style="display:none">Parar ruído</button>
+    <button class="btn small" id="showBtn" aria-pressed="false" title="Ecrã simples para durante a peça">Espetáculo</button>
     <button class="btn small" id="modeBtn" aria-label="Trocar entre telemóvel e PC">PC</button>
     <span id="conn" class="pill" role="status">a ligar…</span>
   </header>
@@ -191,19 +199,19 @@
     <div id="alarmMore"></div>
     <canvas id="alarmSpark" width="360" height="56" aria-label="Nível do pico nos últimos segundos" role="img" style="display:none;width:min(360px,100%);height:56px;margin-top:8px;background:transparent;border-radius:4px"></canvas>
   </div>
-  <div id="lostNote" class="card" role="alert" style="display:none;border:2px solid var(--bad);background:#2a0909;font-weight:800;font-size:18px"></div>
+  <div id="lostNote" class="card" role="alert" style="display:none;border:1px solid rgba(255,77,77,.55);background:#1c0a0a;font-weight:600;font-size:18px"></div>
   <section id="showPanel" aria-label="Modo espetáculo" style="display:none">
     <div id="showStatus">A ligar…</div>
     <div id="showSub" class="hint"></div>
-    <div class="meter" style="margin-top:14px"><span>NÍVEL</span><div class="m" style="height:16px"><div id="showLvl"></div></div><span id="showLvlTxt">— dBFS</span></div>
+    <div class="meter" style="margin-top:14px"><span>Nível</span><div class="m" style="height:16px"><div id="showLvl"></div></div><span id="showLvlTxt">— dBFS</span></div>
   </section>
   <div id="secureNote" class="card hint phone-only" style="display:none"></div>
-  <div id="capNote" class="card" role="status" style="display:none;border-color:var(--warn);color:var(--warn);font-weight:700"></div>
+  <div id="capNote" class="card" role="status" style="display:none;border-color:rgba(255,211,107,.4);color:var(--warn);font-weight:500"></div>
 
   <section class="card" id="ringCard" style="display:none" aria-label="Assistente de ring-out">
     <div class="ph">
-      <span class="lbl" style="color:var(--acc2)">Assistente de ring-out · <span id="ringProf" style="color:#fff"></span></span>
-      <span class="row"><span id="ringCount" class="pill"></span><button class="btn small" id="ringClose">FECHAR</button></span>
+      <span class="lbl">Assistente de ring-out · <span id="ringProf" style="color:var(--fg)"></span></span>
+      <span class="row"><span id="ringCount" class="meta"></span><button class="btn small" id="ringClose">Fechar</button></span>
     </div>
     <div id="ringStep" aria-live="polite"></div>
     <div id="ringHint" class="hint"></div>
@@ -220,35 +228,35 @@
       <div class="ph">
         <span class="lbl">RTA · 20 Hz – 20 kHz · dBFS</span>
         <span class="row">
-          <span class="seg" id="viewSeg" role="group" aria-label="Vista"><button data-v="line" class="on">LINHA</button><button data-v="bars">1/3 OIT</button></span>
-          <span class="seg" id="avgSeg" role="group" aria-label="Média"><button data-a="fast" class="on">RÁPIDA</button><button data-a="slow">LENTA</button><button data-a="inf" aria-label="Média infinita">∞</button></span>
-          <span class="seg" id="smSeg" role="group" aria-label="Suavização"><button data-m="0" class="on" aria-label="Sem suavização">—</button><button data-m="12">1/12</button><button data-m="6">1/6</button><button data-m="3">1/3</button></span>
+          <span class="seg" id="viewSeg" role="group" aria-label="Vista"><button data-v="line" class="on">Linha</button><button data-v="bars">1/3 oit</button></span>
+          <span class="seg" id="avgSeg" role="group" aria-label="Média"><button data-a="fast" class="on">Rápida</button><button data-a="slow">Lenta</button><button data-a="inf" aria-label="Média infinita">∞</button></span>
+          <span class="seg" id="smSeg" role="group" aria-label="Suavização"><button data-m="0" class="on" aria-label="Sem suavização">Sem</button><button data-m="12">1/12</button><button data-m="6">1/6</button><button data-m="3">1/3</button></span>
         </span>
       </div>
       <div class="row">
-        <button class="btn small" id="freezeBtn" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10"/></svg><span id="freezeLbl">CONGELAR</span></button>
-        <button class="btn small" id="curveSave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>GUARDAR CURVA</button>
-        <button class="btn small" id="holdReset">LIMPAR PICOS</button>
+        <button class="btn small" id="freezeBtn" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17l17.4-10"/></svg><span id="freezeLbl">Congelar</span></button>
+        <button class="btn small" id="curveSave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>Guardar curva</button>
+        <button class="btn small" id="holdReset">Limpar picos</button>
       </div>
       <div class="row traces" id="curveChips" aria-label="Curvas guardadas"></div>
-      <div class="plot" style="margin-top:6px"><span class="tag">SPECTRUM</span><canvas id="rta" role="img" aria-label="Analisador de espetro em tempo real"></canvas></div>
-      <div class="plot" style="margin-top:6px"><span class="tag">SPECTROGRAPH · ~8 s</span><canvas id="wf" role="img" aria-label="Espectrograma dos últimos segundos"></canvas></div>
-      <div class="meter"><span>NÍVEL</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt">— dBFS</span></div>
+      <div class="plot" style="margin-top:6px"><span class="tag">Espetro</span><canvas id="rta" role="img" aria-label="Analisador de espetro em tempo real"></canvas></div>
+      <div class="plot" style="margin-top:6px"><span class="tag">Espectrograma · 8 s</span><canvas id="wf" role="img" aria-label="Espectrograma dos últimos segundos"></canvas></div>
+      <div class="meter"><span>Nível</span><div class="m"><div id="lvlBar"></div></div><span id="lvlTxt">— dBFS</span></div>
     </section>
 
     <aside class="side">
       <section class="panel" aria-label="Frequências suspeitas">
-        <div class="ph"><span class="lbl">Picos · feedback</span></div>
+        <div class="ph"><span class="lbl">Frequências suspeitas</span></div>
         <div id="cands" aria-live="polite"><div class="empty">Nada suspeito.</div></div>
       </section>
       <section class="panel" aria-label="Detetor">
         <div class="ph"><span class="lbl">Sensibilidade do detetor</span></div>
-        <span class="seg" id="sensSeg" role="group" aria-label="Sensibilidade"><button data-s="low">BAIXA</button><button data-s="normal" class="on">NORMAL</button><button data-s="high">ALTA</button></span>
+        <span class="seg" id="sensSeg" role="group" aria-label="Sensibilidade"><button data-s="low">Baixa</button><button data-s="normal" class="on">Normal</button><button data-s="high">Alta</button></span>
         <div class="hint" style="margin-top:6px" id="sensHint"></div>
       </section>
       <section class="panel pc-only" id="genCard" aria-label="Gerador de sinal">
-        <div class="ph"><span class="lbl">Gerador · <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l3-8 4 16 4-12 3 4h3"/></svg></span><span id="genState" class="pill">parado</span></div>
-        <span class="seg" id="genType" role="group" aria-label="Sinal"><button data-g="pink" class="on">ROSA</button><button data-g="white">BRANCO</button><button data-g="tone">TOM</button><button data-g="sweep">SWEEP</button></span>
+        <div class="ph"><span class="lbl">Gerador <svg class="ic" style="width:14px;height:14px;vertical-align:-2px" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3l3-8 4 16 4-12 3 4h3"/></svg></span><span id="genState" class="pill">parado</span></div>
+        <span class="seg" id="genType" role="group" aria-label="Sinal"><button data-g="pink" class="on">Rosa</button><button data-g="white">Branco</button><button data-g="tone">Tom</button><button data-g="sweep">Sweep</button></span>
         <div class="row" id="genToneRow" style="margin-top:8px;display:none">
           <label class="hint" for="genFreq">Frequência (Hz)</label>
           <input id="genFreq" type="number" min="20" max="20000" step="1" value="1000" inputmode="numeric" style="width:100px;min-height:40px;padding:0 8px;font:16px var(--mono)">
@@ -263,16 +271,16 @@
           <select id="genOut" style="flex:1;max-width:none"></select>
         </div>
         <div class="row" style="margin-top:8px">
-          <button class="btn go" id="genPlay" style="flex:1">▶ TOCAR</button>
+          <button class="btn go" id="genPlay" style="flex:1">Tocar</button>
           <label class="hint"><input type="checkbox" id="genAuto" checked> parar sozinho aos 5 min</label>
         </div>
         <div class="hint" id="genHint" style="margin-top:6px">Liga a saída de auscultadores deste aparelho a uma entrada de linha da mesa. <b>Começa com o fader desse canal em baixo</b> e sobe devagar. O ruído rosa no modo 1/3 OIT deve ficar plano se o PA estiver equilibrado.</div>
       </section>
       <section class="panel" id="profCard" aria-label="Perfil">
-        <div class="ph"><span class="lbl">Perfil (micro · sala)</span></div>
+        <div class="ph"><span class="lbl">Perfil · micro e sala</span></div>
         <div class="row">
           <select id="prof" aria-label="Perfil" style="flex:1;min-width:150px;max-width:none"></select>
-          <button class="btn small" id="profNew"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>NOVO</button>
+          <button class="btn small" id="profNew"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo</button>
           <button class="btn small icon" id="profRen" aria-label="Renomear perfil" title="Renomear perfil"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
           <button class="btn small icon" id="profDel" aria-label="Apagar perfil" title="Apagar perfil"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button>
         </div>
@@ -284,12 +292,12 @@
 
   <section class="card" id="histSection" aria-label="Histórico de frequências">
     <div class="ph">
-      <span class="lbl">Histórico de frequências · <span id="histProf" style="color:#fff"></span></span>
-      <button class="btn small" id="histClear">LIMPAR ESTE PERFIL</button>
+      <span class="lbl">Histórico de frequências · <span id="histProf" style="color:var(--fg)"></span></span>
+      <button class="btn small" id="histClear">Limpar este perfil</button>
     </div>
     <div style="overflow-x:auto">
       <table id="histTable">
-        <thead><tr><th>FREQUÊNCIA</th><th>VEZES</th><th>ÚLTIMA</th><th>CONSELHO DE EQ</th><th><span style="position:absolute;left:-9999px">Ações</span></th></tr></thead>
+        <thead><tr><th>Frequência</th><th>Vezes</th><th>Última</th><th>Conselho de EQ</th><th><span style="position:absolute;left:-9999px">Ações</span></th></tr></thead>
         <tbody id="hist"></tbody>
       </table>
     </div>
@@ -300,16 +308,16 @@
     <details class="help">
       <summary>Como usar (e o que esta página não faz)</summary>
       <ul class="hint">
-        <li class="site-only"><b>Captar</b>: no telemóvel na plateia abre este site (link com a chave) e toca em ▶ CAPTAR. No PC da sala de som abre o mesmo link: vês o RTA, os alarmes e o histórico do telemóvel ao mesmo tempo. Os perfis e o histórico ficam guardados no servidor.</li>
+        <li class="site-only"><b>Captar</b>: no telemóvel na plateia abre este site (link com a chave) e toca em Captar. No PC da sala de som abre o mesmo link: vês o RTA, os alarmes e o histórico do telemóvel ao mesmo tempo. Os perfis e o histórico ficam guardados no servidor.</li>
         <li class="site-only"><b>Como app</b>: no iPhone, Safari → Partilhar → «Adicionar ao ecrã principal» (abre em ecrã inteiro, com micro). No PC, Chrome/Edge → ícone «Instalar» na barra de endereço. Atualiza-se sozinha.</li>
-        <li class="qlc-only"><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em ▶ CAPTAR. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
+        <li class="qlc-only"><b>Captar com o telemóvel na plateia</b>: no PC do QLC+ corre uma vez <code>tailscale serve --bg 9999</code>; no telemóvel (com Tailscale ligado) abre <code>https://&lt;nome-do-pc&gt;.&lt;tailnet&gt;.ts.net/audiolab</code> e toca em Captar. O browser só dá o microfone em https (ou em localhost, no próprio PC).</li>
         <li class="qlc-only">No PC da sala de som abre <code>/audiolab</code> (pelo IP, localhost ou o mesmo endereço https): vês o RTA e os alarmes do telemóvel ao mesmo tempo. O <code>/deixas</code> também mostra o alarme de feedback.</li>
         <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
         <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas (no PC do QLC+ ou no servidor do site): na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Usa o assistente RING-OUT: ele apanha cada feedback, diz o corte a fazer e no fim mostra a margem ganha. Repete até teres margem.</li>
         <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
         <li><b>Gerador</b>: ruído rosa/branco, tom ou sweep pela saída deste aparelho (PC → entrada de linha da mesa) para afinar o PA com o RTA. Entra sempre devagar desde o silêncio, no máximo −6 dBFS, e pára sozinho aos 5 min. Qualquer aparelho com o Audio Lab aberto o pode PARAR.</li>
-        <li><b>Modo ESPETÁCULO</b> (botão no topo): só o estado (✓ tudo calmo / ⚠ feedback), a recomendação e o nível, em grande. Ideal durante a peça.</li>
+        <li><b>Modo ESPETÁCULO</b> (botão no topo): só o estado (tudo calmo ou feedback), a recomendação e o nível, em grande. Ideal durante a peça.</li>
         <li><b>Medição: boa / limitada</b>: diz se o micro está mesmo sem processamento de voz. «Micro sem sinal» = há 5 s que não chega som. O PC avisa em grande se perder o telemóvel.</li>
         <li>Os cortes são só conselhos: esta página <b>nunca</b> mexe na mesa nem nas luzes. Começa pelo corte mais pequeno.</li>
         <li>Os valores são dBFS do micro que capta, não dB SPL: servem para comparar, não para medir volume.</li>
@@ -540,7 +548,7 @@
     }
     if (frozen || idle) {
       rctx.font = "bold " + (12 * dpr) + "px system-ui"; rctx.fillStyle = "#7cc6ff"; rctx.textBaseline = "top";
-      const t = frozen ? "CONGELADO" : "PARADO · ÚLTIMA MEDIÇÃO";
+      const t = frozen ? "Congelado" : "Parado · última medição";
       rctx.fillText(t, W - rctx.measureText(t).width - 10 * dpr, 4 * dpr);
     }
     if (hlFreq) {
@@ -581,8 +589,10 @@
     $("showLvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" : "— dBFS";
     const pct = Math.max(0, Math.min(100, (rms + 80) / 80 * 100));
     $("lvlBar").style.width = pct + "%";
-    $("lvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" + (peak > -1 ? " CLIP!" : "") : "— dBFS";
-    $("lvlTxt").style.color = peak > -1 ? "#ff3b3b" : "";
+    $("lvlTxt").textContent = isFinite(rms) ? nf(rms, 1) + " dBFS" + (peak > -1 ? " · clip" : "") : "— dBFS";
+    $("lvlTxt").style.color = peak > -1 ? "var(--bad)" : "";
+    const cls = peak > -1 ? "clip" : rms > -18 ? "hot" : "";
+    $("lvlBar").className = cls; $("showLvl").className = cls;
   }
 
   // ---------- capture + analysis (only on a secure page: localhost) ----------
@@ -640,7 +650,7 @@
     srcName = (track && track.label ? track.label : "microfone");
     if (/iphone|ipad|android/i.test(navigator.userAgent)) srcName = "Telemóvel · " + srcName;
     // iPhone: locking the screen, a call or another app with the mic stops it
-    if (track) track.onended = () => stopCapture("A captura parou (ecrã bloqueado, chamada ou outra app com o micro). Toca em ▶ CAPTAR.");
+    if (track) track.onended = () => stopCapture("A captura parou (ecrã bloqueado, chamada ou outra app com o micro). Toca em Captar.");
     micQuality = checkMic(track);
     ctx.onstatechange = () => {
       if (!capturing) return;
@@ -649,8 +659,8 @@
     $("capNote").textContent = "";
     capturing = true;
     timer = setInterval(tick, 50);
-    $("capBtn").textContent = "■ PARAR"; $("capBtn").className = "btn stop";
-    $("srcPill").textContent = "● A CAPTAR · " + srcName; $("srcPill").className = "pill rec";
+    $("capBtn").textContent = "Parar"; $("capBtn").className = "btn stop";
+    $("srcPill").textContent = "A captar · " + srcName; $("srcPill").className = "pill rec";
     try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
     listDevices();   // labels appear after the permission
   }
@@ -664,7 +674,7 @@
     try { if (wakeLock) wakeLock.release(); } catch (e) {}
     wakeLock = null;
     live("audio", "stop");
-    $("capBtn").textContent = "▶ CAPTAR"; $("capBtn").className = "btn go";
+    $("capBtn").textContent = "Captar"; $("capBtn").className = "btn go";
     showIdle();
   }
 
@@ -687,7 +697,7 @@
     const el = $("micQ");
     if (!q) { el.style.display = "none"; return; }
     el.style.display = "";
-    if (silent) { el.textContent = "⚠ micro sem sinal"; el.className = "pill bad"; el.title = "Há mais de 5 s que não chega som ao micro"; return; }
+    if (silent) { el.textContent = "Micro sem sinal"; el.className = "pill bad"; el.title = "Há mais de 5 s que não chega som ao micro"; return; }
     el.textContent = q.good ? "medição: boa" : "medição: limitada";
     el.className = "pill " + (q.good ? "good" : "lim");
     el.title = q.good ? "Micro sem processamento de voz · " + q.sr + " Hz" : "O aparelho mantém ligado: " + q.issues.join(", ") + ". Os picos podem aparecer mais baixos.";
@@ -991,15 +1001,15 @@
       const age = (performance.now() - remoteAt) / 1000;
       if (age > 3) {
         remote = null; showIdle(); $("micQ").style.display = "none";
-        $("srcPill").textContent = "SEM DADOS DO TELEMÓVEL · última medição no ecrã"; $("srcPill").className = "pill bad";
+        $("srcPill").textContent = "Sem dados do telemóvel · última medição no ecrã"; $("srcPill").className = "pill bad";
         if (!lostShown) {
           lostShown = true;
-          $("lostNote").textContent = "⚠ Perdi a ligação ao telemóvel que estava a medir (ecrã bloqueado, sem rede ou bateria?). O alarme de feedback não está a funcionar.";
+          $("lostNote").textContent = "Perdi a ligação ao telemóvel que estava a medir (ecrã bloqueado, sem rede ou bateria?). O alarme de feedback não está a funcionar.";
           $("lostNote").style.display = "";
           if (navigator.vibrate) try { navigator.vibrate(300); } catch (e) {}
         }
       } else if (remote) {
-        $("srcPill").textContent = "▶ " + (remote.src || "telemóvel") + (remote.prof ? " · " + remote.prof : "") + " · há " + nf(age, 1) + " s";
+        $("srcPill").textContent = "" + (remote.src || "telemóvel") + (remote.prof ? " · " + remote.prof : "") + " · há " + nf(age, 1) + " s";
         $("srcPill").className = "pill ok";
       }
     }
@@ -1026,7 +1036,7 @@
     if (!cands.length) box.innerHTML = '<div class="empty">Nada suspeito.</div>';
     else box.innerHTML = cands.map((c) => {
       const h = histFor(c.f), a = h ? h : advice(c.f, c.q, 1);
-      const txt = c.st === "fb" ? "FEEDBACK" : c.st === "ring" ? "ressoa (quase feedback)" : "suspeito";
+      const txt = c.st === "fb" ? "Feedback" : c.st === "ring" ? "ressoa (quase feedback)" : "suspeito";
       const info = c.st === "ring" ? "ressoou " + c.n + "× nos últimos 2 min"
         : nf(c.db, 0) + " dBFS · há " + nf(c.age, 1) + " s" + (c.sl > 2 ? " · a crescer" : "") + (c.conf ? " · confiança " + c.conf + "%" : "");
       return '<div class="cand ' + c.st + '" data-f="' + c.f + '"><span class="f">' + esc(fLabel(c.f)) + '</span><span class="d"><b>' + txt + '</b> · ' + info +
@@ -1037,7 +1047,7 @@
     if (!top) { al.className = ""; $("alarmSpark").style.display = "none"; return; }
     const h = histFor(top.f), a = h ? h : advice(top.f, top.q, 1);
     al.className = top.st === "fb" ? "fb" : "maybe";
-    $("alarmMain").textContent = (top.st === "fb" ? "⚠ FEEDBACK " : "Suspeito: ") + fLabel(top.f);
+    $("alarmMain").textContent = (top.st === "fb" ? "Feedback em " : "Suspeito: ") + fLabel(top.f);
     $("alarmAdv").textContent = "Corta " + a.cutDb + " dB · Q " + a.q + " · MID da mesa em " + fLabel(a.sweep) + " · gráfico " + fLabel(nearestThird(top.f));
     $("alarmMore").textContent = top.st === "fb" ? (h && h.n > 1 ? "Já apareceu " + h.n + " vezes. " : "") + "Se não der para cortar já: baixa o fader/ganho do micro que está aberto." : "Pode ser uma nota longa da música. Fica atento.";
     drawSpark(top);
@@ -1096,7 +1106,7 @@
     // what to set on the desk before the show: every frequency of this profile, low to high
     const list = history.slice().sort((a, b) => a.f - b.f);
     $("deskPlan").innerHTML = list.length
-      ? "<b style=\"color:#fff\">Para a mesa:</b> " + list.map((h) => (h.cut ? "✓ " : "") + "<b style=\"color:#bfe3ff\">" + esc(h.label || fLabel(h.f)) + "</b> " + h.cutDb + " dB Q " + h.q).join(" · ")
+      ? "<b style=\"color:#fff\">Para a mesa:</b> " + list.map((h) => (h.cut ? "corrigido " : "") + "<b style=\"color:#bfe3ff\">" + esc(h.label || fLabel(h.f)) + "</b> " + h.cutDb + " dB Q " + h.q).join(" · ")
       : "Este perfil ainda não tem frequências: faz o ring-out com este micro.";
   }
 
@@ -1111,7 +1121,7 @@
       '<td>' + h.n + '×<br><small style="color:#8892a6">' + nf(h.max, 0) + ' dBFS</small></td>' +
       '<td>' + esc(ago(h.last)) + '</td>' +
       '<td class="adv">Corta <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b><small>' + esc(h.note || "") + '</small></td>' +
-      '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "↺" : "✓ corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar">✕</button></td></tr>').join("");
+      '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "Desmarcar" : "Corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px"><path d="M18 6 6 18M6 6l12 12"/></svg></button></td></tr>').join("");
     renderDeskPlan();
     if (!capturing && !remote) grid();
   }
@@ -1130,7 +1140,7 @@
     frozen = !frozen;
     $("freezeBtn").classList.toggle("on", frozen);
     $("freezeBtn").setAttribute("aria-pressed", String(frozen));
-    $("freezeLbl").textContent = frozen ? "CONTINUAR" : "CONGELAR";
+    $("freezeLbl").textContent = frozen ? "Continuar" : "Congelar";
     redraw();
   });
   $("avgSeg").addEventListener("click", (ev) => {
@@ -1165,7 +1175,7 @@
   function renderCurveChips() {
     $("curveChips").innerHTML = curves.map((c, i) =>
       '<span class="chip' + (curveHidden.has(c.id) ? " off" : "") + '" role="button" tabindex="0" aria-pressed="' + !curveHidden.has(c.id) + '" data-id="' + esc(c.id) + '" style="border-color:' + CURVE_COLORS[i % CURVE_COLORS.length] + ';color:' + CURVE_COLORS[i % CURVE_COLORS.length] + '">' +
-      esc(c.name) + '<button data-del="' + esc(c.id) + '" aria-label="Apagar curva ' + esc(c.name) + '" title="Apagar curva">✕</button></span>').join("");
+      esc(c.name) + '<button data-del="' + esc(c.id) + '" aria-label="Apagar curva ' + esc(c.name) + '" title="Apagar curva"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>').join("");
   }
   $("curveChips").addEventListener("click", (ev) => {
     const del = ev.target.dataset && ev.target.dataset.del;
@@ -1260,12 +1270,12 @@
   function genRender() {
     const remoteOn = !G.on && genRemote.on;
     $("genStopRemote").style.display = remoteOn ? "" : "none";
-    $("genPlay").textContent = G.on ? "■ PARAR" : remoteOn ? "■ PARAR (noutro aparelho)" : "▶ TOCAR";
+    $("genPlay").textContent = G.on ? "Parar" : remoteOn ? "Parar (noutro aparelho)" : "Tocar";
     $("genPlay").className = "btn " + (G.on || remoteOn ? "stop" : "go");
     const names = { pink: "ruído rosa", white: "ruído branco", tone: "tom", sweep: "sweep" };
     const st = $("genState");
-    if (G.on) { st.textContent = "▶ " + names[G.type] + " · " + $("genLevel").value + " dBFS"; st.className = "pill rec"; }
-    else if (remoteOn) { st.textContent = "▶ " + (names[genRemote.type] || "sinal") + " noutro aparelho"; st.className = "pill rec"; }
+    if (G.on) { st.textContent = names[G.type].charAt(0).toUpperCase() + names[G.type].slice(1) + " · " + $("genLevel").value + " dBFS"; st.className = "pill rec"; }
+    else if (remoteOn) { st.textContent = (names[genRemote.type] || "sinal").replace(/^./, (c) => c.toUpperCase()) + " noutro aparelho"; st.className = "pill rec"; }
     else { st.textContent = genRemote.why ? genRemote.why : "parado"; st.className = "pill"; }
   }
   function genFromServer(o) {
@@ -1331,7 +1341,7 @@
     if (now === null || ring.check.before === undefined || ring.check.before === null) { setRing(Object.assign({}, ring, { check: null })); return; }
     const drop = ring.check.before - now, still = (lastCands || []).some((c) => c.st === "fb" && Math.abs(c.f - f) / f < 0.03);
     const ok = drop >= 6 && !still;
-    const result = ok ? "O corte resultou: " + fLabel(f) + " desceu " + nf(drop, 0) + " dB ✓"
+    const result = ok ? "O corte resultou: " + fLabel(f) + " desceu " + nf(drop, 0) + " dB"
       : still ? fLabel(f) + " continua lá: corta mais um pouco ou baixa o ganho."
       : fLabel(f) + " só desceu " + nf(Math.max(0, drop), 0) + " dB: confirma o corte na mesa.";
     setRing(Object.assign({}, ring, { check: null, result, resultOk: ok }));
@@ -1355,24 +1365,24 @@
       $("ringStep").textContent = "Prepara a sala como no espetáculo.";
       $("ringHint").innerHTML = "Micros no sítio onde vão estar, colunas e monitores ligados, <b>ganho do micro em baixo</b>. Põe o telemóvel na plateia (ou perto do palco) e carrega em ▶ CAPTAR. Confirma o perfil em cima.";
       fr.style.display = ""; $("ringFaderLbl").textContent = "Fader/ganho do micro agora (dB, opcional):";
-      ringButtons([["go", "▶ COMEÇAR", "go"]]);
+      ringButtons([["go", "Começar", "go"]]);
     } else if (ring.step === "raise") {
       const measuring = capturing || (remote && performance.now() - remoteAt < 3000);
       $("ringStep").textContent = cuts.length ? "Volta a subir o ganho devagar…" : "Sobe o ganho/fader do micro devagar…";
-      $("ringHint").innerHTML = (measuring ? "" : "<b style=\"color:#ffd36b\">Ninguém está a captar: carrega em ▶ CAPTAR no telemóvel.</b> ") +
-        "Quando aparecer um feedback a página apanha-o sozinha. Se ouvires um apito e ela não o mostrar, carrega em APANHAR." +
+      $("ringHint").innerHTML = (measuring ? "" : "<b style=\"color:#ffd36b\">Ninguém está a captar: carrega em Captar no telemóvel.</b> ") +
+        "Quando aparecer um feedback a página apanha-o sozinha. Se ouvires um apito e ela não o mostrar, carrega em Apanhar o pico agora." +
         (cuts.length >= 6 ? " <b style=\"color:#ffd36b\">Já tens " + cuts.length + " cortes: mais do que isto começa a estragar o som. Melhor mexer na posição do micro/colunas e terminar.</b>" : "");
       fr.style.display = "none";
       if (ring.result) $("ringHint").innerHTML = "<b style=\"color:" + (ring.resultOk === false ? "var(--warn)" : "var(--on)") + "\">" + esc(ring.result) + "</b><br>" + $("ringHint").innerHTML;
       else if (ring.check) $("ringHint").innerHTML = "<b>A confirmar se o corte em " + esc(fLabel(ring.check.f)) + " resultou…</b><br>" + $("ringHint").innerHTML;
-      ringButtons([["catch", "APANHAR O PICO AGORA"]].concat(ring.undo ? [["undo", "↶ DESFAZER ÚLTIMO CORTE"]] : []).concat([["end", "■ TERMINAR", "stop"]]));
+      ringButtons([["catch", "Apanhar o pico agora"]].concat(ring.undo ? [["undo", "Desfazer último corte"]] : []).concat([["end", "Terminar"]]));
     } else if (ring.step === "cut" && ring.cur) {
       const a = cutFor(ring.cur.f, ring.cur.q);
-      $("ringStep").innerHTML = "⚠ Feedback em <span style=\"color:#ff3b3b\">" + esc(fLabel(ring.cur.f)) + "</span> → corta <b>" + a.cutDb + " dB</b>, Q " + a.q;
+      $("ringStep").innerHTML = "Feedback em <span style=\"color:#ff3b3b\">" + esc(fLabel(ring.cur.f)) + "</span> → corta <b>" + a.cutDb + " dB</b>, Q " + a.q;
       $("ringHint").innerHTML = "Mesa analógica: MID em <b>" + esc(fLabel(a.sweep)) + "</b> (corta só o necessário). EQ gráfico: banda <b>" + esc(fLabel(nearestThird(ring.cur.f))) + "</b>. Depois de cortar, baixa ~3 dB o ganho e volta a subir.";
       fr.style.display = ""; $("ringFaderLbl").textContent = "Fader/ganho quando apareceu (dB, opcional):";
       if (ring.result) $("ringHint").innerHTML = "<b style=\"color:" + (ring.resultOk === false ? "var(--warn)" : "var(--on)") + "\">" + esc(ring.result) + "</b><br>" + $("ringHint").innerHTML;
-      ringButtons([["done", "✓ CORTEI", "go"], ["ignore", "✗ NÃO ERA FEEDBACK"]].concat(ring.undo ? [["undo", "↶ DESFAZER ÚLTIMO CORTE"]] : []).concat([["end", "■ TERMINAR", "stop"]]));
+      ringButtons([["done", "Cortei", "go"], ["ignore", "Não era feedback"]].concat(ring.undo ? [["undo", "Desfazer último corte"]] : []).concat([["end", "Terminar"]]));
     } else if (ring.step === "done") {
       const fs = (ring.faders || []).filter((v) => v !== null && v !== undefined);
       const margin = fs.length >= 2 ? fs[fs.length - 1] - fs[0] : null;
@@ -1381,7 +1391,7 @@
         (fs.length ? "No espetáculo usa o fader até ~<b>" + nf(fs[fs.length - 1] - 3, 1) + " dB</b> (3 dB de margem). " : "") +
         "Os cortes ficam no histórico do perfil e na linha «Para a mesa».";
       fr.style.display = "none";
-      ringButtons([["note", "GUARDAR NAS NOTAS DO PERFIL", "go"], ["again", "CONTINUAR"]]);
+      ringButtons([["note", "Guardar nas notas do perfil", "go"], ["again", "Continuar"]]);
     }
   }
   $("ringBtn").addEventListener("click", () => {
@@ -1457,7 +1467,7 @@
   document.addEventListener("visibilitychange", () => {
     // back on the page: the phone may have dropped the mic while hidden
     if (!document.hidden && capturing && stream && stream.getAudioTracks().every((t) => t.readyState === "ended"))
-      stopCapture("A captura parou enquanto a página estava escondida. Toca em ▶ CAPTAR.");
+      stopCapture("A captura parou enquanto a página estava escondida. Toca em Captar.");
   });
   paintSeg("sensSeg", "s", sens); paintSeg("viewSeg", "v", view); $("sensHint").textContent = SENS[sens].hint;
 
@@ -1489,12 +1499,12 @@
     const fb = cs.find((c) => c.st === "fb"), mb = cs.find((c) => c.st === "maybe");
     const st = $("showStatus"), sub = $("showSub");
     if (!live) {
-      st.textContent = mode === "phone" ? "Carrega em ▶ CAPTAR" : "À espera do telemóvel"; st.className = "off";
+      st.textContent = mode === "phone" ? "Carrega em Captar" : "À espera do telemóvel"; st.className = "off";
       sub.textContent = mode === "phone" ? "O telemóvel mede; o PC só vê." : "Ninguém está a medir: o alarme não está a funcionar.";
     } else if (fb || mb) {
       // the big alarm above already says it all (frequency, cut, graph)
       st.textContent = ""; st.className = ""; sub.textContent = "";
-    } else { st.textContent = "✓ Tudo calmo"; st.className = "ok"; sub.textContent = "Sem feedback."; }
+    } else { st.textContent = "Tudo calmo"; st.className = "ok"; sub.textContent = "Sem feedback."; }
   }
 
   // ---------- this device: phone (measures) or PC (only watches and controls) ----------
@@ -1505,7 +1515,7 @@
     mode = m === "phone" ? "phone" : "pc";
     document.body.classList.toggle("mode-pc", mode === "pc");
     document.body.classList.toggle("mode-phone", mode === "phone");
-    $("modeBtn").textContent = mode === "pc" ? "PC" : "TELEMÓVEL";
+    $("modeBtn").textContent = mode === "pc" ? "PC" : "Telemóvel";
     $("modePick").classList.remove("show");
     if (save) try { localStorage.setItem("audiolab.mode", mode); } catch (e) {}
     if (mode === "pc" && capturing) stopCapture("Este aparelho passou a PC: não capta.");
