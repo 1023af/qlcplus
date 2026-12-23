@@ -5312,7 +5312,8 @@ QString WebAccessLive::audioCommand(const QStringList &args)
         {
             AudioLabHistory &hist = profs.active().hist;
             if (op == "add")
-                changed = hist.add(arg(3).toDouble(), arg(4).toDouble(), arg(5).toDouble(), now) >= 0 || changed;
+                changed = hist.add(arg(3).toDouble(), arg(4).toDouble(), arg(5).toDouble(), now,
+                                   AudioLabHistory::kindFromString(arg(6))) >= 0 || changed;
             else if (op == "cut")
                 changed = hist.setCut(arg(3).toDouble(), arg(4) != "0") || changed;
             else if (op == "del")

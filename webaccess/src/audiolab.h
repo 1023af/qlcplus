@@ -39,7 +39,9 @@ public:
     struct Entry
     {
         double freq = 0;     //! Hz, weighted average of the hits
-        int count = 0;       //! times it was detected
+        int count = 0;       //! times it was a feedback (drives the EQ advice)
+        int suspect = 0;     //! times it was only suspicious (narrow peak, maybe music)
+        int ring = 0;        //! times the room rang there (near feedback)
         double maxDb = -120; //! loudest level seen (dBFS of the measuring device)
         double q = 0;        //! narrowest measured Q
         qint64 first = 0;    //! ms since epoch
@@ -50,7 +52,10 @@ public:
     /** Two detections closer than this (fraction of the frequency, about a
      *  quarter tone) are the same feedback frequency */
     static constexpr double MergeTolerance = 0.03;
-    static constexpr int MaxEntries = 60;
+    static constexpr int MaxEntries = 100;
+
+    enum Kind { Feedback, Suspect, Ring };
+    static Kind kindFromString(const QString &k);
 
     /** Parse the JSON kept in the project; bad input = empty history */
     void load(const QString &json);
@@ -58,7 +63,7 @@ public:
 
     /** Add a detection. Returns the index of the entry (new or merged).
      *  Frequencies outside 20 Hz - 20 kHz are ignored (-1). */
-    int add(double freq, double db, double q, qint64 nowMs);
+    int add(double freq, double db, double q, qint64 nowMs, Kind kind = Feedback);
 
     /** Mark the entry nearest to @a freq (within the tolerance) as corrected */
     bool setCut(double freq, bool cut);

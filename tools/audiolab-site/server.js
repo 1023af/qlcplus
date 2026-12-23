@@ -51,7 +51,7 @@ function manifest(k) {
 }
 
 // ---------------------------------------------------------------- history
-const MERGE = 0.03, MAX_ENTRIES = 60, MAX_PROFILES = 40, MAX_CURVES = 8, MAX_CURVE_POINTS = 512;
+const MERGE = 0.03, MAX_ENTRIES = 100, MAX_PROFILES = 40, MAX_CURVES = 8, MAX_CURVE_POINTS = 512;
 const THIRDS = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
   2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -75,29 +75,37 @@ function findIdx(hist, f) {
   hist.forEach((e, i) => { const d = Math.abs(e.f - f) / f; if (d <= bd) { bd = d; best = i; } });
   return best;
 }
-function histAdd(hist, f, db, q, now) {
+// kind: "fb" (feedback, default), "maybe" (suspect) or "ring" (the room rings there)
+const weight = (e) => (e.n || 0) * 100 + (e.r || 0) * 10 + (e.s || 0);
+function histAdd(hist, f, db, q, now, kind) {
   if (!(f >= 20 && f <= 20000)) return false;
   if (!isFinite(db)) db = -120;
   if (!isFinite(q) || q < 0) q = 0;
+  kind = kind === "maybe" || kind === "suspect" ? "s" : kind === "ring" ? "r" : "n";
   const i = findIdx(hist, f);
   if (i >= 0) {
-    const e = hist[i];
-    e.f = (e.f * e.n + f) / (e.n + 1); e.n++; e.max = Math.max(e.max, db);
+    const e = hist[i], seen = (e.n || 0) + (e.s || 0) + (e.r || 0);
+    e.f = (e.f * seen + f) / (seen + 1);
+    e[kind] = (e[kind] || 0) + 1;
+    if (kind === "n") e.cut = false;      // it came back: the correction was not enough
+    e.max = Math.max(e.max, db);
     if (q > 0) e.q = e.q > 0 ? Math.max(e.q, q) : q;
-    e.last = now; e.cut = false;
+    e.last = now;
     return true;
   }
   if (hist.length >= MAX_ENTRIES) {
+    // suspects go first, then rings, then the feedbacks seen least; oldest on a tie
     let drop = 0;
-    hist.forEach((e, k) => { const b = hist[drop]; if (e.n < b.n || (e.n === b.n && e.last < b.last)) drop = k; });
+    hist.forEach((e, k) => { const b = hist[drop]; if (weight(e) < weight(b) || (weight(e) === weight(b) && e.last < b.last)) drop = k; });
     hist.splice(drop, 1);
   }
-  hist.push({ f, n: 1, max: db, q, first: now, last: now, cut: false });
+  hist.push({ f, n: kind === "n" ? 1 : 0, s: kind === "s" ? 1 : 0, r: kind === "r" ? 1 : 0, max: db, q, first: now, last: now, cut: false });
   return true;
 }
 function histJson(hist) {
-  return hist.slice().sort((a, b) => b.n - a.n || b.last - a.last).map((e) =>
-    Object.assign(advice(e.f, e.q, e.n), { n: e.n, max: r1(e.max), first: e.first, last: e.last, cut: !!e.cut }));
+  return hist.slice().sort((a, b) => (b.n || 0) - (a.n || 0) || (b.r || 0) - (a.r || 0) || (b.s || 0) - (a.s || 0) || b.last - a.last).map((e) =>
+    Object.assign(advice(e.f, e.q, Math.max(1, e.n || 0)), { n: e.n || 0, s: e.s || 0, r: e.r || 0,
+      kind: e.n ? "fb" : e.r ? "ring" : "maybe", max: r1(e.max), first: e.first, last: e.last, cut: !!e.cut }));
 }
 
 // ---------------------------------------------------------------- profiles (file)
@@ -156,7 +164,7 @@ function command(args) {
   if (sub === "hist") {
     const h = active().hist;
     let ch = false;
-    if (op === "add") ch = histAdd(h, +a(3), +a(4), +a(5), now);
+    if (op === "add") ch = histAdd(h, +a(3), +a(4), +a(5), now, a(6));
     else if (op === "cut") { const i = findIdx(h, +a(3)); if (i >= 0) { h[i].cut = a(4) !== "0"; ch = true; } }
     else if (op === "del") { const i = findIdx(h, +a(3)); if (i >= 0) { h.splice(i, 1); ch = true; } }
     else if (op === "clear") { h.length = 0; ch = true; }

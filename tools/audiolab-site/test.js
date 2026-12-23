@@ -44,5 +44,14 @@ assert.equal(command(["audio", "ring"]), 'LIVE|audio|ring|{"step":2}');
 assert.equal(command(["audio", "gen"]), "LIVE|audio|gen|{}");
 assert.equal(command(["audio", "gen", "set", '{"on":true}']), 'LIVE|audio|gen|{"on":true}');
 assert.equal(command(["audio", "gen", "set", "x".repeat(3000)]), null);
+// suspects and ringing are kept too
+command(["audio", "hist", "clear"]);
+command(["audio", "hist", "add", "4000", "-30", "10", "maybe"]);
+command(["audio", "hist", "add", "4040", "-28", "10", "ring"]);
+let k = J(command(["audio", "hist", "add", "800", "-20", "12", "fb"])).hist;
+assert.equal(k.length, 2); assert.equal(k[0].kind, "fb"); assert.equal(k[0].n, 1);
+assert.equal(k[1].kind, "ring"); assert.equal(k[1].n, 0); assert.equal(k[1].s, 1); assert.equal(k[1].r, 1);
+k = J(command(["audio", "hist", "add", "4000", "-10", "10"])).hist;      // no kind = feedback
+assert.equal(k[0].f > 3900 && k[0].kind, "fb");
 console.log("ok: todos os testes passaram");
 process.exit(0);

@@ -126,6 +126,11 @@
   td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
   tbody tr:hover td { background: #0b1118; }
   tr.cut td { color: #5d7284; }
+  #histTable td.fq small { display: block; font: 400 12px var(--sans, system-ui); color: #8892a6; }
+  .kd { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 2px; background: #ff3b3b; }
+  tr.k-ring .kd { background: #ff8c32; }
+  tr.k-maybe .kd { background: #ffc828; }
+  tr.cut .kd { background: #5d7284; }
   tr.cut td.fq { text-decoration: line-through; }
   tr.hl td { background: #0b2433; }
   td.fq { font: 600 16px var(--mono); white-space: nowrap; }
@@ -295,13 +300,16 @@
       <span class="lbl">Histórico de frequências · <span id="histProf" style="color:var(--fg)"></span></span>
       <button class="btn small" id="histClear">Limpar este perfil</button>
     </div>
+    <div class="seg" id="histSeg" role="group" aria-label="Mostrar" style="margin:0 0 10px">
+      <button data-k="all" data-t="Todos">Todos</button><button data-k="fb" data-t="Feedback">Feedback</button><button data-k="ring" data-t="Ressoa">Ressoa</button><button data-k="maybe" data-t="Suspeitos">Suspeitos</button>
+    </div>
     <div style="overflow-x:auto">
       <table id="histTable">
         <thead><tr><th>Frequência</th><th>Vezes</th><th>Última</th><th>Conselho de EQ</th><th><span style="position:absolute;left:-9999px">Ações</span></th></tr></thead>
         <tbody id="hist"></tbody>
       </table>
     </div>
-    <div id="histEmpty" class="empty">Ainda nenhum feedback registado neste perfil.</div>
+    <div id="histEmpty" class="empty">Ainda nenhum pico registado neste perfil.</div>
   </section>
 
   <section class="card" id="helpSection">
@@ -315,7 +323,8 @@
         <li>No telemóvel que capta: ecrã sempre ligado (a página pede isso), não troques de app nem atendas chamadas, senão o iPhone corta o micro (a página avisa).</li>
         <li><b>Perfis</b>: um por micro e sala (ex.: «Mic roxo · Salão»). Cada perfil guarda as suas frequências e notas (no PC do QLC+ ou no servidor do site): na próxima peça escolhes o perfil e a linha «Para a mesa» diz logo os cortes a fazer antes de começar. ＋ NOVO pode partir do perfil atual (mesmo micro noutra sala).</li>
         <li><b>Antes do espetáculo</b> (ring-out): micros abertos no sítio, sobe o ganho devagar. Usa o assistente RING-OUT: ele apanha cada feedback, diz o corte a fazer e no fim mostra a margem ganha. Repete até teres margem.</li>
-        <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
+        <li><b>Vermelho</b> = pico estreito, estável e a manter-se ou a crescer: quase de certeza feedback. <b>Laranja</b> = a sala ressoa ali (quase feedback). <b>Amarelo</b> = suspeito (pode ser uma nota longa da música).</li>
+        <li><b>Histórico</b>: guarda todos os picos do perfil, cada um com quantas vezes foi feedback, ressoou ou foi só suspeito. Filtra por tipo no topo da tabela. A linha «Para a mesa» só usa os feedbacks e as ressonâncias.</li>
         <li><b>Gerador</b>: ruído rosa/branco, tom ou sweep pela saída deste aparelho (PC → entrada de linha da mesa) para afinar o PA com o RTA. Entra sempre devagar desde o silêncio, no máximo −6 dBFS, e pára sozinho aos 5 min. Qualquer aparelho com o Audio Lab aberto o pode PARAR.</li>
         <li><b>Modo ESPETÁCULO</b> (botão no topo): só o estado (tudo calmo ou feedback), a recomendação e o nível, em grande. Ideal durante a peça.</li>
         <li><b>Medição: boa / limitada</b>: diz se o micro está mesmo sem processamento de voz. «Micro sem sinal» = há 5 s que não chega som. O PC avisa em grande se perder o telemóvel.</li>
@@ -457,7 +466,8 @@
     // frequencies already in the history: faint ticks
     for (const h of history) {
       const x = Math.round(xOf(h.f, W)) + .5;
-      rctx.strokeStyle = h.cut ? "rgba(93,114,132,.35)" : "rgba(255,59,59,.28)";
+      const k = hKind(h);
+      rctx.strokeStyle = h.cut ? "rgba(93,114,132,.35)" : k === "fb" ? "rgba(255,59,59,.28)" : k === "ring" ? "rgba(255,140,50,.24)" : "rgba(255,200,40,.16)";
       rctx.setLineDash([3 * dpr, 4 * dpr]);
       rctx.beginPath(); rctx.moveTo(x, 0); rctx.lineTo(x, H); rctx.stroke();
       rctx.setLineDash([]);
@@ -867,21 +877,29 @@
            (age >= 0.8 && sl >= 6))) st = "fb";
       if (t.st === "fb" && st === "maybe") st = "fb";   // stays red while it lasts
       t.st = st;
+      // every suspicious peak goes to the history too (marked as suspect), at most two per second
+      if (st === "maybe" && !t.loggedMaybe && Date.now() - lastMaybeLog > 500) {
+        t.loggedMaybe = true; lastMaybeLog = Date.now();
+        live("audio", "hist", "add", t.f.toFixed(1), t.maxDb.toFixed(1), Math.min(60, t.q).toFixed(1), "maybe");
+      }
       if (st === "fb" && !t.logged) {
         t.logged = true;
         if (window.__audiolabDebug) console.log("FB " + t.f.toFixed(1) + " age=" + age.toFixed(2) + " sl=" + sl.toFixed(1) + " harm=" + harmRatio.toFixed(2) + " drift=" + drift.toFixed(4) + " pnpr=" + t.pnpr.toFixed(1) + " db=" + t.db.toFixed(1));
-        live("audio", "hist", "add", t.f.toFixed(1), t.maxDb.toFixed(1), Math.min(60, t.q).toFixed(1));
+        live("audio", "hist", "add", t.f.toFixed(1), t.maxDb.toFixed(1), Math.min(60, t.q).toFixed(1), "fb");
         if (navigator.vibrate) try { navigator.vibrate([200, 100, 200]); } catch (e) {}
       }
     }
   }
 
+  let lastMaybeLog = 0;
   let rings = [];   // { f, n, last } frequencies that ring (ms since epoch)
   function noteRing(f, nowMs) {
     let r = rings.find((x) => Math.abs(x.f - f) / f < 0.03);
     if (!r) { r = { f, n: 0, first: nowMs, last: nowMs }; rings.push(r); }
     if (nowMs - r.last > 120000) r.n = 0;
     r.f = (r.f * r.n + f) / (r.n + 1); r.n++; r.last = nowMs;
+    // the room rang there again: keep it in the history (near feedback)
+    if (r.n >= 2 && nowMs - (r.logged || 0) > 10000) { r.logged = nowMs; live("audio", "hist", "add", r.f.toFixed(1), "-60", "0", "ring"); }
     rings = rings.filter((x) => nowMs - x.last < 120000).slice(-20);
   }
   function ringCands(nowMs) {
@@ -1104,27 +1122,55 @@
   });
   function renderDeskPlan() {
     // what to set on the desk before the show: every frequency of this profile, low to high
-    const list = history.slice().sort((a, b) => a.f - b.f);
+    const list = history.filter((h) => hKind(h) !== "maybe").sort((a, b) => a.f - b.f);
     $("deskPlan").innerHTML = list.length
       ? "<b style=\"color:#fff\">Para a mesa:</b> " + list.map((h) => (h.cut ? "corrigido " : "") + "<b style=\"color:#bfe3ff\">" + esc(h.label || fLabel(h.f)) + "</b> " + h.cutDb + " dB Q " + h.q).join(" · ")
+      : history.length ? "Só há picos suspeitos neste perfil: nada para cortar na mesa ainda."
       : "Este perfil ainda não tem frequências: faz o ring-out com este micro.";
   }
 
   // ---------- history ----------
   let hlFreq = 0;
+  function hKind(h) { return h.kind || ((h.n || 0) > 0 ? "fb" : (h.r || 0) > 0 ? "ring" : "maybe"); }
+  let histFilter = "all";
+  try { histFilter = localStorage.getItem("audiolab.hf") || "all"; } catch (e) {}
   function renderHistory() {
     const tb = $("hist");
-    $("histEmpty").style.display = history.length ? "none" : "";
-    tb.innerHTML = history.map((h) =>
-      '<tr class="' + (h.cut ? "cut" : "") + (hlFreq && Math.abs(h.f - hlFreq) < 0.5 ? " hl" : "") + '" data-f="' + h.f + '">' +
-      '<td class="fq">' + esc(h.label || fLabel(h.f)) + '</td>' +
-      '<td>' + h.n + '×<br><small style="color:#8892a6">' + nf(h.max, 0) + ' dBFS</small></td>' +
+    const cnt = { all: history.length, fb: 0, ring: 0, maybe: 0 };
+    for (const h of history) cnt[hKind(h)]++;
+    for (const b of $("histSeg").querySelectorAll("button")) {
+      const k = b.dataset.k;
+      b.textContent = b.dataset.t + " " + cnt[k];
+      b.classList.toggle("on", k === histFilter); b.setAttribute("aria-pressed", String(k === histFilter));
+    }
+    const rows = history.filter((h) => histFilter === "all" || hKind(h) === histFilter);
+    $("histEmpty").style.display = rows.length ? "none" : "";
+    $("histEmpty").textContent = history.length ? "Nada deste tipo neste perfil." : "Ainda nenhum pico registado neste perfil.";
+    const KIND = { fb: "Feedback", ring: "Ressoa", maybe: "Suspeito" };
+    tb.innerHTML = rows.map((h) => {
+      const k = hKind(h), parts = [];
+      if (h.n) parts.push(h.n + "× feedback");
+      if (h.r) parts.push(h.r + "× ressoou");
+      if (h.s) parts.push(h.s + "× suspeito");
+      const adv = k === "maybe"
+        ? 'Só suspeito: não cortes já. Se voltar a aparecer sem música, é para cortar <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b>'
+        : 'Corta <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b>';
+      return '<tr class="k-' + k + (h.cut ? " cut" : "") + (hlFreq && Math.abs(h.f - hlFreq) < 0.5 ? " hl" : "") + '" data-f="' + h.f + '">' +
+      '<td class="fq"><span class="kd" aria-hidden="true"></span>' + esc(h.label || fLabel(h.f)) + '<small>' + KIND[k] + '</small></td>' +
+      '<td>' + parts.join("<br>") + '<br><small style="color:#8892a6">máx ' + nf(h.max, 0) + ' dBFS</small></td>' +
       '<td>' + esc(ago(h.last)) + '</td>' +
-      '<td class="adv">Corta <b>' + h.cutDb + ' dB</b> · Q <b>' + h.q + '</b><small>' + esc(h.note || "") + '</small></td>' +
-      '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "Desmarcar" : "Corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px"><path d="M18 6 6 18M6 6l12 12"/></svg></button></td></tr>').join("");
+      '<td class="adv">' + adv + '<small>' + esc(h.note || "") + '</small></td>' +
+      '<td class="act" style="white-space:nowrap"><button class="btn small" data-act="cut">' + (h.cut ? "Desmarcar" : "Corrigido") + '</button> <button class="btn small" data-act="del" title="Apagar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px"><path d="M18 6 6 18M6 6l12 12"/></svg></button></td></tr>';
+    }).join("");
     renderDeskPlan();
     if (!capturing && !remote) grid();
   }
+  $("histSeg").addEventListener("click", (ev) => {
+    const k = ev.target.dataset && ev.target.dataset.k; if (!k) return;
+    histFilter = k;
+    try { localStorage.setItem("audiolab.hf", k); } catch (e) {}
+    renderHistory();
+  });
   $("hist").addEventListener("click", (ev) => {
     const tr = ev.target.closest("tr"); if (!tr) return;
     const f = +tr.dataset.f, act = ev.target.dataset && ev.target.dataset.act;
@@ -1406,7 +1452,7 @@
     else if (r === "catch") {
       const c = lastCands.filter((x) => x.st !== "ring").sort((a, b) => b.db - a.db)[0] || lastCands[0];
       if (!c) { alert("Não vejo nenhum pico estreito agora. Sobe um pouco mais o ganho."); return; }
-      live("audio", "hist", "add", String(c.f), String(c.db), String(c.q || 0));
+      live("audio", "hist", "add", String(c.f), String(c.db), String(c.q || 0), "fb");
       setRing(Object.assign({}, ring, { step: "cut", cur: { f: c.f, q: c.q, db: c.db, at: Date.now() } }));
     } else if (r === "done" && ring.cur) {
       const a = cutFor(ring.cur.f, ring.cur.q), fv = faderVal();

@@ -34,7 +34,11 @@ void AudioLabHistory::load(const QString &json)
         e.freq = o.value("f").toDouble();
         if (!(e.freq >= 20 && e.freq <= 20000))
             continue;
-        e.count = qMax(1, o.value("n").toInt(1));
+        e.count = qMax(0, o.value("n").toInt(1));
+        e.suspect = qMax(0, o.value("s").toInt(0));
+        e.ring = qMax(0, o.value("r").toInt(0));
+        if (e.count + e.suspect + e.ring == 0)
+            e.count = 1;
         e.maxDb = o.value("max").toDouble(-120);
         e.q = o.value("q").toDouble(0);
         e.first = qint64(o.value("first").toDouble());
@@ -50,7 +54,7 @@ QString AudioLabHistory::save() const
 {
     QJsonArray arr;
     for (const Entry &e : m_entries)
-        arr.append(QJsonObject{ { "f", std::round(e.freq * 10) / 10 }, { "n", e.count },
+        arr.append(QJsonObject{ { "f", std::round(e.freq * 10) / 10 }, { "n", e.count }, { "s", e.suspect }, { "r", e.ring },
                                 { "max", std::round(e.maxDb * 10) / 10 }, { "q", std::round(e.q * 10) / 10 },
                                 { "first", double(e.first) }, { "last", double(e.last) }, { "cut", e.cut } });
     return QString::fromUtf8(QJsonDocument(QJsonObject{ { "hist", arr } }).toJson(QJsonDocument::Compact));
@@ -72,7 +76,16 @@ int AudioLabHistory::indexOf(double freq) const
     return best;
 }
 
-int AudioLabHistory::add(double freq, double db, double q, qint64 nowMs)
+AudioLabHistory::Kind AudioLabHistory::kindFromString(const QString &k)
+{
+    if (k == "maybe" || k == "suspect")
+        return Suspect;
+    if (k == "ring")
+        return Ring;
+    return Feedback;
+}
+
+int AudioLabHistory::add(double freq, double db, double q, qint64 nowMs, Kind kind)
 {
     if (!(freq >= 20 && freq <= 20000))
         return -1;
@@ -85,31 +98,43 @@ int AudioLabHistory::add(double freq, double db, double q, qint64 nowMs)
     if (i >= 0)
     {
         Entry &e = m_entries[i];
+        const int seen = e.count + e.suspect + e.ring;
         // weighted average: the frequency of a feedback drifts a little
-        e.freq = (e.freq * e.count + freq) / (e.count + 1);
-        e.count++;
+        e.freq = (e.freq * seen + freq) / (seen + 1);
+        if (kind == Feedback)
+        {
+            e.count++;
+            e.cut = false;   // it came back: the correction was not enough
+        }
+        else if (kind == Suspect)
+            e.suspect++;
+        else
+            e.ring++;
         e.maxDb = qMax(e.maxDb, db);
         if (q > 0)
             e.q = e.q > 0 ? qMax(e.q, q) : q;
         e.last = nowMs;
-        e.cut = false;   // it came back: the correction was not enough
         return i;
     }
 
     Entry e;
     e.freq = freq;
-    e.count = 1;
+    e.count = kind == Feedback ? 1 : 0;
+    e.suspect = kind == Suspect ? 1 : 0;
+    e.ring = kind == Ring ? 1 : 0;
     e.maxDb = db;
     e.q = q;
     e.first = e.last = nowMs;
     if (m_entries.count() >= MaxEntries)
     {
-        // forget the one seen least (oldest on a tie)
+        // forget the least important: suspects before rings before feedbacks,
+        // then the one seen least, then the oldest
+        auto weight = [](const Entry &x) { return x.count * 100 + x.ring * 10 + x.suspect; };
         int drop = 0;
         for (int k = 1; k < m_entries.count(); k++)
         {
             const Entry &a = m_entries.at(k), &b = m_entries.at(drop);
-            if (a.count < b.count || (a.count == b.count && a.last < b.last))
+            if (weight(a) < weight(b) || (weight(a) == weight(b) && a.last < b.last))
                 drop = k;
         }
         m_entries.removeAt(drop);
@@ -196,13 +221,20 @@ QJsonArray AudioLabHistory::toJson() const
     {
         if (a.count != b.count)
             return a.count > b.count;
+        if (a.ring != b.ring)
+            return a.ring > b.ring;
+        if (a.suspect != b.suspect)
+            return a.suspect > b.suspect;
         return a.last > b.last;
     });
     QJsonArray arr;
     for (const Entry &e : sorted)
     {
-        QJsonObject o = advice(e.freq, e.q, e.count);
+        QJsonObject o = advice(e.freq, e.q, qMax(1, e.count));
         o.insert("n", e.count);
+        o.insert("s", e.suspect);
+        o.insert("r", e.ring);
+        o.insert("kind", e.count > 0 ? "fb" : e.ring > 0 ? "ring" : "maybe");
         o.insert("max", std::round(e.maxDb * 10) / 10);
         o.insert("first", double(e.first));
         o.insert("last", double(e.last));

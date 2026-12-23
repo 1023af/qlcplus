@@ -2964,13 +2964,42 @@ void WebAccessLive_Test::audioLab()
     // full: the one seen least goes
     AudioLabHistory full;
     for (int i = 0; i < AudioLabHistory::MaxEntries; i++)
-        full.add(100 * std::pow(1.07, i), -20, 10, 1000 + i);
+        full.add(100 * std::pow(1.05, i), -20, 10, 1000 + i);
     full.add(100, -20, 10, 9000);   // the first one, seen twice
     full.add(19000, -20, 10, 9001); // new: the oldest of those seen once goes
     QCOMPARE(full.entries().count(), int(AudioLabHistory::MaxEntries));
     QVERIFY(full.indexOf(100) >= 0);
-    QCOMPARE(full.indexOf(107), -1);
+    QCOMPARE(full.indexOf(105), -1);
     QVERIFY(full.indexOf(19000) >= 0);
+
+    // --- suspects and ringing are kept too, without changing the EQ advice ---
+    {
+        AudioLabHistory k;
+        QCOMPARE(k.add(1000, -30, 10, 1, AudioLabHistory::Suspect), 0);
+        QCOMPARE(k.entries().at(0).count, 0);
+        QCOMPARE(k.entries().at(0).suspect, 1);
+        k.add(1010, -28, 10, 2, AudioLabHistory::Ring);
+        k.add(1005, -20, 12, 3, AudioLabHistory::Ring);
+        QCOMPARE(k.entries().count(), 1);
+        QCOMPARE(k.entries().at(0).ring, 2);
+        QCOMPARE(k.toJson().at(0).toObject().value("kind").toString(), QString("ring"));
+        QCOMPARE(k.toJson().at(0).toObject().value("cutDb").toDouble(), -3.0);
+        k.setCut(1000, true);
+        k.add(1000, -30, 10, 4, AudioLabHistory::Suspect);       // a suspect does not undo "corrected"
+        QVERIFY(k.entries().at(0).cut);
+        k.add(1000, -15, 10, 5, AudioLabHistory::Feedback);      // a feedback does
+        QVERIFY(!k.entries().at(0).cut);
+        QCOMPARE(k.toJson().at(0).toObject().value("kind").toString(), QString("fb"));
+        k.add(3000, -40, 10, 6, AudioLabHistory::Suspect);
+        QCOMPARE(k.toJson().at(1).toObject().value("kind").toString(), QString("maybe"));   // feedbacks first
+        AudioLabHistory k2;
+        k2.load(k.save());
+        QCOMPARE(k2.entries().at(0).ring, 2);
+        QCOMPARE(k2.entries().at(1).count, 0);
+        QCOMPARE(k2.entries().at(1).suspect, 1);
+        QCOMPARE(AudioLabHistory::kindFromString("maybe"), AudioLabHistory::Suspect);
+        QCOMPARE(AudioLabHistory::kindFromString(""), AudioLabHistory::Feedback);
+    }
 
     // --- EQ advice ---
     QCOMPARE(AudioLabHistory::nearestThirdOctave(2520), 2500.0);
